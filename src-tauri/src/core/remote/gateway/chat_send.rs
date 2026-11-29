@@ -12,6 +12,7 @@ use crate::core::remote::protocol::ServerMessage;
 pub(super) async fn handle_chat_send(
     app: &AppHandle,
     ws: &Outbound,
+    device_id: Option<&str>,
     request_id: String,
     session_id: Option<String>,
     message: String,
@@ -90,6 +91,7 @@ pub(super) async fn handle_chat_send(
         crate::core::remote::compose::get(&sid)
     };
     let overrides = crate::models::chat::ChatSendOverrides {
+        scheduled: false,
         captured_context: None,
         model_id: if compose.chat_model.is_empty() {
             None
@@ -118,7 +120,9 @@ pub(super) async fn handle_chat_send(
             workspace_id,
             quick_ask,
             overrides,
-            crate::core::chat::session_origin::RequestOrigin::Companion,
+            crate::core::chat::session_origin::RequestOrigin::from_phone(
+                device_id.map(str::to_owned),
+            ),
         )
         .await
     {

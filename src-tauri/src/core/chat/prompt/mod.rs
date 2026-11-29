@@ -160,7 +160,7 @@ impl PromptBuilder {
                 preferences.companion_origin,
                 preferences.image_mode.as_ref(),
             );
-        } else if preferences.image_mode.is_some() {
+        } else if preferences.image_mode.is_some() || preferences.companion_origin {
             // DeepSeek keeps its stable dsh preamble, but image turns still
             // need the required generate_image call and pinned arguments.
             inject_optional_policy_suffix(
@@ -170,7 +170,7 @@ impl PromptBuilder {
                 false,
                 false,
                 false,
-                false,
+                preferences.companion_origin,
                 preferences.image_mode.as_ref(),
             );
         }
@@ -187,16 +187,13 @@ impl PromptBuilder {
         );
         if !cfg!(test) && preferences.image_mode.is_none() {
             let catalog = crate::core::computer::prompt_context();
-            inject_system_block(&mut messages, session_id, "computer-playbooks", catalog.as_deref());
+            inject_system_block(
+                &mut messages,
+                session_id,
+                "computer-playbooks",
+                catalog.as_deref(),
+            );
         }
-        let bot_persona = crate::core::bots::persona_block(session_id);
-        inject_system_block(
-            &mut messages,
-            session_id,
-            "bot-persona",
-            bot_persona.as_deref(),
-        );
-
         // [5..] History（排除 pending 的空 assistant）
         let (prior, current_user) = split_current_user(history);
         messages.extend(prior.into_iter().filter(ChatMessage::contributes_to_api));

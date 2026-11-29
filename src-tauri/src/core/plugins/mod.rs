@@ -27,6 +27,7 @@ mod sidecar;
 pub mod host;
 pub mod protocol;
 
+pub use crate::core::computer::{finish_computer_turn, stop_computer_turn};
 pub use bundle::read_plugin_ui_source;
 pub use bundled::ensure_bundled_plugins as bundled_ensure;
 #[allow(unused_imports)]
@@ -34,7 +35,6 @@ pub use capability::{
     capability_label, is_known_capability, validate_capability_decl, CapabilityDecl,
     KNOWN_CAPABILITY_CATEGORIES,
 };
-pub use crate::core::computer::{finish_computer_turn, stop_computer_turn};
 pub(crate) use deno::deno_path;
 
 /// Whether a plugin agent tool requires the tool-approval picker.

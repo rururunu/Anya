@@ -75,6 +75,17 @@ describe("PresentedFiles", () => {
     expect(wrapper.findAll(".delivery-card")).toHaveLength(0);
     wrapper.unmount();
   });
+  it("shows every scheduled attachment as its own visible card, including file-only replies", () => {
+    const names = ["1.pdf", "2.pdf", "3.pdf", "4.pdf", "5.pdf"];
+    const wrapper = mount(PresentedFiles, {
+      props: { message: message(names), separateBubbles: true },
+    });
+    expect(
+      wrapper.findAll(".separate-bubbles .delivery-card .delivery-name").map((card) => card.text()),
+    ).toEqual(names);
+    expect(wrapper.find(".delivery-toggle").exists()).toBe(false);
+    wrapper.unmount();
+  });
   it("shows a recoverable error when the file was moved or deleted", async () => {
     actions.open.mockRejectedValueOnce(new Error("missing"));
     const wrapper = mount(PresentedFiles, { props: { message: message() } });

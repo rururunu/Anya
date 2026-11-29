@@ -23,7 +23,7 @@ const WINDOW_BLUR_GUARD_MS: u64 = 200;
 const WINDOW_MINIMIZE_BLUR_GUARD_MS: u64 = 800;
 /// Logical height of the idle Alt+Alt overlay (compact bar + dock borders).
 /// Keep in sync with Overlay.vue `INPUT_HEIGHT`.
-const OVERLAY_INPUT_HEIGHT: f64 = 86.0;
+pub(crate) const OVERLAY_INPUT_HEIGHT: f64 = 66.0;
 
 static OVERLAY_IGNORE_BLUR_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 

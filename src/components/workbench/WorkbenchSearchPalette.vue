@@ -64,7 +64,9 @@
                 >
                   <SquarePen :size="15" aria-hidden="true" />
                   <span class="search-item-title">{{ copy.newChat }}</span>
-                  <kbd class="search-shortcut">{{ shortcutPrefix }}N</kbd>
+                  <kbd v-if="binding('newChat', shortcuts)" class="search-shortcut">
+                    {{ binding("newChat", shortcuts) }}
+                  </kbd>
                 </li>
               </ul>
             </section>
@@ -82,9 +84,15 @@ import type { Workspace } from "@/commands/workspace";
 import { formatSessionPreview } from "@/services/chat/sessionPreview";
 import type { ChatSessionSummary } from "@/types/chat";
 import type { AppLanguage } from "@/types/setting";
+import {
+  binding,
+  boundAction,
+  type ShortcutOverrides,
+} from "@/services/settings/workbenchShortcuts";
 import { tr } from "@/services/i18n";
 
 const props = defineProps<{
+  shortcuts?: ShortcutOverrides;
   open: boolean;
   sessions: ChatSessionSummary[];
   workspaces: Workspace[];
@@ -204,6 +212,12 @@ function onKeydown(event: KeyboardEvent) {
     activateSelected();
     return;
   }
+  if (boundAction(event, props.shortcuts) === "newChat") {
+    event.preventDefault();
+    event.stopPropagation();
+    createNewChat();
+    return;
+  }
   if (!mod) return;
   const key = event.key.toLowerCase();
   if (key >= "1" && key <= "9") {
@@ -214,10 +228,6 @@ function onKeydown(event: KeyboardEvent) {
       selectSession(session.sessionId);
     }
     return;
-  }
-  if (key === "n") {
-    event.preventDefault();
-    createNewChat();
   }
 }
 </script>

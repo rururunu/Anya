@@ -9,8 +9,10 @@
           'is-archiving': archiveVisual(session.sessionId) === 'shown',
           'is-archive-leaving': archiveVisual(session.sessionId) === 'leaving',
           'is-title-generating': isTitleGenerating(session.sessionId),
+          'is-running': runningMascotState(session.sessionId),
         }"
         role="button"
+        :aria-current="session.sessionId === activeSessionId ? 'true' : undefined"
         tabindex="0"
         :title="draggedSessionId ? undefined : sessionHoverText(session)"
         @pointerdown="onRowPointerDown($event, session)"
@@ -19,25 +21,34 @@
         @keydown.space.self.prevent="onSelect(session.sessionId)"
         @dragstart.prevent
       >
-        <strong>
+        <WorkbenchSessionActivity
+          :state="runningMascotState(session.sessionId)"
+          :activity="runningSessionActivities?.get(session.sessionId)"
+          :interaction="pendingInteractions?.[session.sessionId]?.kind"
+          :status-label="sessionStatusLabel(session.sessionId)"
+        >
           <span
             class="session-preview"
             :class="{ 'is-generating': isTitleGenerating(session.sessionId) }"
           >
             {{ sessionPreviewText(session) }}
           </span>
+          <ScheduleUnreadBadge
+            v-if="scheduleUnread"
+            dot
+            :count="scheduleUnread.get(session.sessionId)?.count ?? 0"
+            :language="language"
+          />
+          <small v-if="schedulesBySession && !schedulesBySession.has(session.sessionId)">
+            {{ language === "zh-CN" ? "历史对话" : "History" }}
+          </small>
           <span v-if="archiveVisual(session.sessionId)" class="session-archived-mark">
             {{ archivedLabel }}
           </span>
-        </strong>
+        </WorkbenchSessionActivity>
         <span
+          v-if="!runningMascotState(session.sessionId)"
           class="session-status"
-          :class="{
-            'has-mascot':
-              !archiveVisual(session.sessionId) && runningMascotState(session.sessionId),
-            'has-attention':
-              !archiveVisual(session.sessionId) && interactionLabel(session.sessionId),
-          }"
           role="status"
           :title="sessionStatusLabel(session.sessionId)"
           :aria-label="sessionStatusLabel(session.sessionId) || undefined"
@@ -48,32 +59,15 @@
             class="archived-icon"
             aria-hidden="true"
           />
-          <span
-            v-else-if="interactionLabel(session.sessionId)"
-            class="session-attention"
-            :class="{ approval: pendingInteractions?.[session.sessionId]?.kind !== 'ask_user' }"
-          >
-            <CircleHelp
-              v-if="pendingInteractions?.[session.sessionId]?.kind === 'ask_user'"
-              :size="12"
-              aria-hidden="true"
-            />
-            <ShieldAlert v-else :size="12" aria-hidden="true" />
-            <span>{{ interactionLabel(session.sessionId) }}</span>
-          </span>
-          <MascotFace
-            v-else-if="runningMascotState(session.sessionId)"
-            eyes-only
-            :state="runningMascotState(session.sessionId)"
-            :follow-pointer="false"
-            :turn-on-change="false"
-          />
           <LoaderCircle
             v-else-if="isTitleGenerating(session.sessionId)"
             :size="13"
             class="running-icon title-generating-icon"
           />
-          <span v-else-if="unreadSessionIds.includes(session.sessionId)" class="unread-dot" />
+          <span
+            v-else-if="!scheduleUnread && unreadSessionIds.includes(session.sessionId)"
+            class="unread-dot"
+          />
           <PenLine v-else-if="hasDraft(session.sessionId)" :size="12" class="draft-icon" />
         </span>
         <button
@@ -110,6 +104,7 @@
           :class="{
             active: child.sessionId === activeSessionId,
             dragging: child.sessionId === draggedSessionId,
+            'is-running': runningMascotState(child.sessionId),
           }"
           role="button"
           tabindex="0"
@@ -120,23 +115,27 @@
           @keydown.space.self.prevent="onSelect(child.sessionId)"
           @dragstart.prevent
         >
-          <SubagentIcon :size="12" class="subagent-leading" />
-          <strong class="session-subagent-preview">{{ displaySubagentPreview(child) }}</strong>
-          <span
-            class="session-status"
-            role="status"
-            :title="sessionStatusLabel(child.sessionId)"
-            :aria-label="sessionStatusLabel(child.sessionId) || undefined"
+          <WorkbenchSessionActivity
+            v-if="runningMascotState(child.sessionId)"
+            :state="runningMascotState(child.sessionId)!"
+            :activity="runningSessionActivities?.get(child.sessionId)"
+            :interaction="pendingInteractions?.[child.sessionId]?.kind"
+            :status-label="sessionStatusLabel(child.sessionId)"
           >
-            <MascotFace
-              v-if="runningMascotState(child.sessionId)"
-              eyes-only
-              :state="runningMascotState(child.sessionId)"
-              :follow-pointer="false"
-              :turn-on-change="false"
-            />
-            <span v-else-if="unreadSessionIds.includes(child.sessionId)" class="unread-dot" />
-          </span>
+            {{ displaySubagentPreview(child) }}
+          </WorkbenchSessionActivity>
+          <template v-else>
+            <SubagentIcon :size="12" class="subagent-leading" />
+            <strong class="session-subagent-preview">{{ displaySubagentPreview(child) }}</strong>
+            <span
+              class="session-status"
+              role="status"
+              :title="sessionStatusLabel(child.sessionId)"
+              :aria-label="sessionStatusLabel(child.sessionId) || undefined"
+            >
+              <span v-if="unreadSessionIds.includes(child.sessionId)" class="unread-dot" />
+            </span>
+          </template>
           <button
             type="button"
             class="session-action"
@@ -157,9 +156,17 @@
         @pointerdown.stop
         @click.stop
       >
-        <button type="button" @click="onRename(menuSession)">{{ renameLabel }}</button>
+        <button
+          v-if="editScheduleLabel && schedulesBySession?.has(menuSession.sessionId)"
+          type="button"
+          @click="onEditSchedule($event, menuSession.sessionId)"
+        >
+          {{ editScheduleLabel }}
+        </button>
+        <button v-else type="button" @click="onRename(menuSession)">{{ renameLabel }}</button>
         <button
           type="button"
+          v-if="!schedulesBySession?.has(menuSession.sessionId)"
           :disabled="isTitleGenerating(menuSession.sessionId)"
           @click="onRegenerate(menuSession.sessionId)"
         >
@@ -183,14 +190,16 @@
 </template>
 
 <script setup lang="ts">
+import ScheduleUnreadBadge from "./ScheduleUnreadBadge.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { Archive, CircleHelp, Ellipsis, LoaderCircle, PenLine, ShieldAlert, X } from "@lucide/vue";
+import { Archive, Ellipsis, LoaderCircle, PenLine, X } from "@lucide/vue";
 import type { PendingInteraction } from "@/composables/workbench/types";
 import SubagentIcon from "@/components/chat/SubagentIcon.vue";
-import MascotFace, { type MascotState } from "@/components/icons/MascotFace.vue";
+import WorkbenchSessionActivity from "./WorkbenchSessionActivity.vue";
+import type { MascotActivity, MascotState } from "@/types/mascot";
 import type { ArchiveVisualState } from "@/composables/workbench/useWorkbenchSessions";
 import { formatSessionPreview } from "@/services/chat/sessionPreview";
-import { MASCOT_STATE_LABEL_KEYS } from "@/services/chat/mascotState";
+import { MASCOT_ACTIVITY_LABEL_KEYS, MASCOT_STATE_LABEL_KEYS } from "@/services/chat/mascotState";
 import {
   isSubagentSessionId,
   parentSessionId,
@@ -214,10 +223,14 @@ const props = defineProps<{
   deleteLabel: string;
   generatingTitleLabel: string;
   sessionMenuLabel: string;
+  editScheduleLabel?: string;
+  schedulesBySession?: ReadonlyMap<string, unknown>;
+  scheduleUnread?: ReadonlyMap<string, { count: number }>;
   archiveVisualState?: Record<string, ArchiveVisualState>;
   dismissSubagentLabel?: string;
   runningSessionIds?: string[];
   runningSessionStates?: ReadonlyMap<string, MascotState>;
+  runningSessionActivities?: ReadonlyMap<string, MascotActivity>;
   titleGeneratingSessionIds?: string[];
   attentionSessionIds: string[];
   pendingInteractions?: Readonly<Record<string, PendingInteraction>>;
@@ -231,6 +244,7 @@ const emit = defineEmits<{
   select: [sessionId: string];
   archive: [sessionId: string];
   dismiss: [sessionId: string];
+  editSchedule: [id: string, event: MouseEvent];
   rename: [session: ChatSessionSummary];
   regenerateTitle: [sessionId: string];
   delete: [sessionId: string];
@@ -254,6 +268,11 @@ function openMenu(event: MouseEvent, session: ChatSessionSummary) {
     top: `${rect.bottom + 4}px`,
     left: `${Math.max(8, rect.right - 168)}px`,
   };
+}
+
+function onEditSchedule(event: MouseEvent, id: string) {
+  emit("editSchedule", id, event);
+  closeMenu();
 }
 
 function onRename(session: ChatSessionSummary) {
@@ -375,28 +394,20 @@ function formatSessionTime(timestamp: number) {
   }).format(new Date(timestamp));
 }
 
-function formatTurnCount(count: number) {
-  const category = new Intl.PluralRules(props.language).select(count);
-  const key =
-    category === "one"
-      ? "shell.session.turnOne"
-      : category === "few"
-        ? "shell.session.turnFew"
-        : "shell.session.turnMany";
-  return tr(props.language, key, { count });
-}
-
 function sessionHoverText(session: ChatSessionSummary) {
   const root = rootSessionId(session.sessionId);
   const rootNote =
     isSubagentSessionId(session.sessionId) && root !== session.sessionId
       ? `\n${tr(props.language, "subagent.parentSession")}: ${root}`
       : "";
-  return `${formatSessionTime(session.updatedAt)}\n${formatTurnCount(session.turnCount)}${rootNote}`;
+  return `${formatSessionTime(session.updatedAt)}${rootNote}`;
 }
 
 function runningMascotState(sessionId: string): MascotState | undefined {
-  if (props.attentionSessionIds.includes(sessionId)) return "waiting";
+  if (archiveVisual(sessionId)) return undefined;
+  if (props.pendingInteractions?.[sessionId] || props.attentionSessionIds.includes(sessionId)) {
+    return "waiting";
+  }
   return (
     props.runningSessionStates?.get(sessionId) ??
     (props.runningSessionIds?.includes(sessionId) ? "working" : undefined)
@@ -416,11 +427,15 @@ function sessionStatusLabel(sessionId: string) {
   if (archiveVisual(sessionId)) {
     return props.archivedLabel;
   }
-  if (props.attentionSessionIds.includes(sessionId)) {
+  if (props.pendingInteractions?.[sessionId] || props.attentionSessionIds.includes(sessionId)) {
     return interactionLabel(sessionId) || tr(props.language, "shell.session.actionRequired");
   }
   const state = runningMascotState(sessionId);
   if (state) {
+    const activity = props.runningSessionActivities?.get(sessionId);
+    if (state === "working" && activity) {
+      return tr(props.language, MASCOT_ACTIVITY_LABEL_KEYS[activity]);
+    }
     return tr(props.language, MASCOT_STATE_LABEL_KEYS[state]);
   }
   if (isTitleGenerating(sessionId)) {
@@ -513,6 +528,10 @@ function sessionStatusLabel(sessionId: string) {
   touch-action: none;
   text-align: left;
   transition:
+    height var(--sidebar-motion, 280ms ease-out),
+    padding var(--sidebar-motion, 280ms ease-out),
+    border-radius var(--sidebar-motion, 280ms ease-out),
+    box-shadow var(--motion-normal, 160ms) ease,
     background-color var(--motion-fast, 110ms) var(--motion-ease-out, ease),
     color var(--motion-fast, 110ms) var(--motion-ease-out, ease),
     opacity var(--motion-normal, 160ms) var(--motion-ease-out, ease);
@@ -542,13 +561,11 @@ function sessionStatusLabel(sessionId: string) {
     --workbench-navigation-selected,
     color-mix(in srgb, var(--peek-text) 3.5%, transparent)
   );
-}
-.session-row.active > strong {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--peek-active-fg, var(--peek-sidebar-text, var(--peek-text)));
 }
-.session-row.is-archiving > strong,
-.session-row.is-archive-leaving > strong {
+.session-row.is-archiving,
+.session-row.is-archive-leaving {
   font-weight: 500;
   color: var(--peek-sidebar-muted, var(--peek-muted));
 }
@@ -565,6 +582,33 @@ function sessionStatusLabel(sessionId: string) {
 }
 .is-quick .session-row-subagent {
   padding: 6px 30px 6px 8px;
+}
+.session-row.is-running:not(.session-row-subagent) {
+  border-radius: var(--peek-radius-md, 10px);
+  background: color-mix(in srgb, var(--peek-surface) 60%, var(--workbench-navigation-selected));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--peek-border) 62%, transparent);
+}
+.session-row:not(.session-row-subagent):focus-visible {
+  box-shadow: var(--peek-focus-ring);
+}
+.session-row.is-running {
+  height: 48px;
+  align-items: center;
+  padding: 0 8px 0 4px;
+  font-weight: 500;
+}
+.session-row.is-running.active {
+  color: var(--peek-active-fg, var(--peek-sidebar-text, var(--peek-text)));
+  font-weight: 600;
+}
+.session-row.is-running:is(:hover, :focus-within) {
+  padding-inline-end: 62px;
+}
+.session-row-subagent.is-running:is(:hover, :focus-within) {
+  padding-inline-end: 30px;
+}
+.session-row-subagent.is-running .session-action {
+  inset-block: 0;
 }
 .subagent-leading {
   flex: none;
@@ -667,52 +711,6 @@ function sessionStatusLabel(sessionId: string) {
   display: inline-grid;
   place-items: center;
   color: var(--peek-accent);
-}
-.session-status.has-mascot {
-  position: absolute;
-  inset-block: 0;
-  right: 8px;
-  width: 18px;
-  height: 18px;
-  margin-block: auto;
-}
-.session-row:hover .session-status.has-mascot,
-.session-row:focus-within .session-status.has-mascot {
-  right: 60px;
-}
-.session-status.has-attention {
-  width: auto;
-  max-width: 46%;
-}
-.session-row:has(.has-attention) {
-  padding-inline-end: max(62px, 50%);
-}
-.session-row:has(.has-attention):is(:hover, :focus-within) {
-  padding-inline-end: min(100%, calc(46% + 62px));
-}
-.session-attention {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  min-width: 0;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--peek-accent) 12%, var(--peek-bg));
-  color: var(--peek-text);
-  font-size: 11px;
-  font-weight: 600;
-}
-.session-attention.approval {
-  background: color-mix(in srgb, var(--peek-warning, #d97706) 20%, var(--peek-bg));
-}
-.session-attention svg {
-  flex: none;
-}
-.session-attention > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .archived-icon {
   color: var(--peek-muted);

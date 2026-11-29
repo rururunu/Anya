@@ -154,37 +154,56 @@ fn is_clearly_transient(original: &str, lower: &str) -> bool {
 
 struct LocalBackend {
     path: PathBuf,
-    entries: Mutex<Vec<MemoryEntry>>,
+    writer: Mutex<()>,
 }
 
 impl LocalBackend {
     fn new(path: PathBuf) -> Self {
-        let entries = fs::read_to_string(&path)
-            .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default();
         Self {
             path,
-            entries: Mutex::new(entries),
+            writer: Mutex::new(()),
+        }
+    }
+
+    fn entries(&self) -> Result<Vec<MemoryEntry>, ToolError> {
+        match fs::read(&self.path) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(err) => Err(err.into()),
         }
     }
 
     fn save(&self, title: String, content: String) -> Result<String, ToolError> {
-        let entry = MemoryEntry {
-            id: uuid::Uuid::new_v4().to_string(),
-            title,
-            content,
-            created_at: now_secs(),
+        self.put(None, title, content)
+    }
+
+    fn put(&self, id: Option<&str>, title: String, content: String) -> Result<String, ToolError> {
+        let _guard = lock_recover(&self.writer);
+        let mut entries = self.entries()?;
+        let saved_id = if let Some(id) = id {
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| ToolError::new(format!("memory not found: {id}")))?;
+            entry.title = title;
+            entry.content = content;
+            id.to_owned()
+        } else {
+            let id = uuid::Uuid::new_v4().to_string();
+            entries.push(MemoryEntry {
+                id: id.clone(),
+                title,
+                content,
+                created_at: now_secs(),
+            });
+            id
         };
-        let id = entry.id.clone();
-        let mut entries = lock_recover(&self.entries);
-        entries.push(entry);
         self.persist(&entries)?;
-        Ok(id)
+        Ok(saved_id)
     }
 
     fn search(&self, query: &str) -> Result<Vec<MemoryEntry>, ToolError> {
-        let entries = lock_recover(&self.entries);
+        let entries = self.entries()?;
         let terms = query
             .split(|ch: char| !ch.is_alphanumeric() && ch != '_')
             .filter(|term| term.chars().count() >= 2)
@@ -212,21 +231,19 @@ impl LocalBackend {
             .collect())
     }
 
-    fn delete(&self, id: &str) -> Result<(), ToolError> {
-        let mut entries = lock_recover(&self.entries);
-        let before = entries.len();
-        entries.retain(|entry| entry.id != id);
-        if entries.len() == before {
-            return Err(ToolError::new(format!("memory not found: {id}")));
-        }
-        self.persist(&entries)
+    fn remove(&self, id: &str) -> Result<bool, ToolError> {
+        let _guard = lock_recover(&self.writer);
+        let mut entries = self.entries()?;
+        let Some(index) = entries.iter().position(|entry| entry.id == id) else {
+            return Ok(false);
+        };
+        entries.remove(index);
+        self.persist(&entries)?;
+        Ok(true)
     }
 
     fn persist(&self, entries: &[MemoryEntry]) -> Result<(), ToolError> {
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&self.path, serde_json::to_string_pretty(entries)?)?;
+        super::file_io::atomic_write(&self.path, serde_json::to_vec_pretty(entries)?)?;
         Ok(())
     }
 }
@@ -396,24 +413,38 @@ impl MemoryStore {
         }
     }
 
+    pub fn local_entries(&self) -> Result<Vec<MemoryEntry>, ToolError> {
+        let mut entries = self.local.entries()?;
+        entries.reverse();
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.created_at));
+        Ok(entries)
+    }
+
+    pub fn put_local(
+        &self,
+        id: Option<&str>,
+        title: String,
+        content: String,
+    ) -> Result<String, ToolError> {
+        let title = title.trim();
+        let content = content.trim();
+        validate_memory(title, content)?;
+        self.local.put(id, title.to_owned(), content.to_owned())
+    }
+
+    pub fn delete_local(&self, id: &str) -> Result<(), ToolError> {
+        if self.local.remove(id)? {
+            Ok(())
+        } else {
+            Err(ToolError::new(format!("memory not found: {id}")))
+        }
+    }
+
     pub fn save(&self, title: String, content: String) -> Result<String, ToolError> {
         if !self.is_enabled() {
             return Err(ToolError::new("memory is disabled"));
         }
-        match MemoryRuleEngine::evaluate(&format!("{title}\n{content}"), true) {
-            MemoryDecision::Accept => {}
-            MemoryDecision::Infer => {
-                return Err(ToolError::new(
-                    "memory rejected: content requires inference",
-                ))
-            }
-            MemoryDecision::RejectSensitive => {
-                return Err(ToolError::new("memory rejected: sensitive content"))
-            }
-            MemoryDecision::RejectTransient => {
-                return Err(ToolError::new("memory rejected: invalid content"))
-            }
-        }
+        validate_memory(&title, &content)?;
         if let Some(mem0) = self.active_mem0() {
             match mem0.save(&title, &content) {
                 Ok(id) => Ok(id),
@@ -476,16 +507,15 @@ impl MemoryStore {
         if !self.is_enabled() {
             return Err(ToolError::new("memory is disabled"));
         }
-        if let Some(mem0) = self.active_mem0() {
-            if let Err(error) = mem0.delete(id) {
-                if !is_transport_error(&error) {
-                    return Err(error);
+        if !self.local.remove(id)? {
+            let mem0 = self
+                .active_mem0()
+                .ok_or_else(|| ToolError::new(format!("memory not found locally: {id}")))?;
+            mem0.delete(id).inspect_err(|error| {
+                if is_transport_error(error) {
+                    self.mark_mem0_unavailable();
                 }
-                self.mark_mem0_unavailable();
-                self.local.delete(id)?;
-            }
-        } else {
-            self.local.delete(id)?;
+            })?;
         }
         Ok("deleted".into())
     }
@@ -494,17 +524,34 @@ impl MemoryStore {
         if !self.is_enabled() {
             return Ok(Vec::new());
         }
-        if let Some(mem0) = self.active_mem0() {
-            match mem0.search(query) {
-                Ok(entries) => Ok(entries),
-                Err(error) if is_transport_error(&error) => {
-                    self.mark_mem0_unavailable();
-                    self.local.search(query)
+        let local = self.local.search(query);
+        let Some(mem0) = self.active_mem0() else {
+            return local;
+        };
+        match mem0.search(query) {
+            Ok(remote) => {
+                let mut entries = local.unwrap_or_default();
+                for entry in remote {
+                    if entries.len() == 8 {
+                        break;
+                    }
+                    if !entries
+                        .iter()
+                        .any(|item| item.id == entry.id || item.content == entry.content)
+                    {
+                        entries.push(entry);
+                    }
                 }
-                Err(error) => Err(error),
+                Ok(entries)
             }
-        } else {
-            self.local.search(query)
+            Err(error) if is_transport_error(&error) => {
+                self.mark_mem0_unavailable();
+                local
+            }
+            Err(error) => match local {
+                Ok(entries) if !entries.is_empty() => Ok(entries),
+                _ => Err(error),
+            },
         }
     }
 
@@ -522,6 +569,27 @@ impl MemoryStore {
         self.mem0_unavailable_until
             .store(now_secs() + MEM0_RETRY_COOLDOWN_SECS, Ordering::Relaxed);
     }
+}
+
+fn validate_memory(title: &str, content: &str) -> Result<(), ToolError> {
+    if title.trim().is_empty() || content.trim().is_empty() {
+        return Err(ToolError::new("memory needs a title and content"));
+    }
+    match MemoryRuleEngine::evaluate(&format!("{title}\n{content}"), true) {
+        MemoryDecision::Accept => {}
+        MemoryDecision::Infer => {
+            return Err(ToolError::new(
+                "memory rejected: content requires inference",
+            ))
+        }
+        MemoryDecision::RejectSensitive => {
+            return Err(ToolError::new("memory rejected: sensitive content"))
+        }
+        MemoryDecision::RejectTransient => {
+            return Err(ToolError::new("memory rejected: invalid content"))
+        }
+    }
+    Ok(())
 }
 
 fn lock_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -642,6 +710,41 @@ pub fn shared_memory_store() -> Arc<MemoryStore> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_management_preserves_existing_ids_and_updates_recall() {
+        let path = std::env::temp_dir().join(format!("anya-memory-{}.json", uuid::Uuid::new_v4()));
+        fs::write(
+            &path,
+            r#"[{"id":"old","title":"Editor","content":"Vim","created_at":42}]"#,
+        )
+        .unwrap();
+        let store = MemoryStore {
+            local: LocalBackend::new(path.clone()),
+            enabled: Mutex::new(true),
+            mem0: Mutex::new(None),
+            mem0_unavailable_until: AtomicU64::new(0),
+        };
+        assert_eq!(store.local_entries().unwrap()[0].id, "old");
+        let id = store.put_local(None, "Tool".into(), "pnpm".into()).unwrap();
+        assert_eq!(store.search_entries("pnpm").unwrap()[0].id, id);
+        store
+            .put_local(Some("old"), "Editor".into(), "Emacs".into())
+            .unwrap();
+        assert!(store.search_entries("Vim").unwrap().is_empty());
+        assert_eq!(store.search_entries("Emacs").unwrap()[0].created_at, 42);
+        assert!(store
+            .put_local(Some("old"), "Key".into(), "password = abc".into())
+            .is_err());
+        store.delete_local("old").unwrap();
+        assert_eq!(LocalBackend::new(path.clone()).entries().unwrap().len(), 1);
+        store.delete(&id).unwrap();
+        assert!(store.local_entries().unwrap().is_empty());
+        fs::write(&path, "broken").unwrap();
+        assert!(store.put_local(None, "Tool".into(), "pnpm".into()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "broken");
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn rules_accept_durable_preferences() {

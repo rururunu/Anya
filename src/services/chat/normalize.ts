@@ -15,7 +15,7 @@ export type RawChatStarted = {
   sessionId?: string;
   session_id?: string;
   resumePlan?: boolean;
-  userMessage?: RawMessage;
+  userMessage?: RawMessage | null;
   user_message?: RawMessage;
   assistantMessage?: RawMessage;
   assistant_message?: RawMessage;
@@ -99,7 +99,7 @@ export function normalizeChatStarted(raw: RawChatStarted) {
     sessionId,
   );
 
-  if (!sessionId || !userMessage || !assistantMessage) {
+  if (!sessionId || (!userMessage && raw.userMessage !== null) || !assistantMessage) {
     return null;
   }
 

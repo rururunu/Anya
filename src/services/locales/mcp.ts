@@ -1,6 +1,24 @@
 import type { AppLanguage } from "@/types/setting";
 
 export const mcpEn = {
+  "mcp.searchLimited":
+    "Smithery full-text search is unavailable. Showing matches from name lookups and popular listings.",
+  "mcp.browserWaiting":
+    "Connecting to {name}. If a browser opens, sign in there. Anya will finish connecting automatically.",
+  "mcp.connectedTools": "{name} connected · {count} tools available",
+  "mcp.loadingTools": "Using your saved sign-in to load tools from {name}…",
+  "mcp.discoveryTimeout":
+    "Loading tools timed out. Select Connect to try again with your saved sign-in.",
+  "mcp.googleUnavailable": "Google sign-in is not available in this edition of Anya yet.",
+
+  "mcp.authDenied": "Sign-in was cancelled.",
+  "mcp.authTimeout": "The sign-in request expired. Select Connect to try again.",
+  "mcp.connectionFailed":
+    "The connection could not be completed. Check your network and try again.",
+  "mcp.runtimeMissing": "The Node.js runtime needed for this connection is unavailable.",
+  "mcp.builtinMissing": "The built-in connector files are missing. Reinstall Anya to restore them.",
+  "mcp.retiredEndpoint":
+    "This connection has retired. Edit it to use a direct URL from the provider.",
   "mcp.title": "MCP Servers",
   "mcp.description":
     "Connect stdio MCP servers. Tools register as mcp__{id}__{name} for the model.",
@@ -29,58 +47,35 @@ export const mcpEn = {
   "mcp.commandRequired": "Command is required",
   "mcp.tabInstalled": "Installed",
   "mcp.tabBuiltin": "Built-in",
-  "mcp.tabSmithery": "Smithery",
-  "mcp.catalogSearch": "Search the official MCP Registry…",
+
+  "mcp.catalogSearch": "Search built-in MCPs…",
   "mcp.search": "Search",
   "mcp.searching": "Searching…",
-  "mcp.catalogHint":
-    "From registry.modelcontextprotocol.io. Only one-click local stdio packages are listed; items that need API keys/env, remote HTTP, or missing runtimes are hidden for now.",
+
   "mcp.curatedTitle": "Recommended",
   "mcp.curatedBadge": "Featured",
-  "mcp.registryTitle": "Online catalog",
-  "mcp.catalogEmpty": "No stdio servers found. Try another query.",
+
+  "mcp.catalogEmpty": "No matching built-in MCPs.",
   "mcp.install": "Add",
-  "mcp.installing": "Adding…",
+
   "mcp.added": "Added",
   "mcp.needsEnv": "Requires env: {names}",
-  "mcp.loadMore": "Load more",
-  "mcp.resultCount": "Showing {count} installable packages",
+
   "mcp.displayName": "Display name",
   "mcp.displayNamePlaceholder": "Optional; defaults to ID",
   "mcp.blurb": "Description",
   "mcp.blurbPlaceholder": "Optional short description",
-  "mcp.smitherySearch": "Search Smithery MCP servers…",
-  "mcp.smitheryHint":
-    "From registry.smithery.ai. Hosted servers install via npx mcp-remote (stdio bridge).",
-  "mcp.smitheryEmpty": "No remote MCP servers found. Try another query.",
-  "mcp.smitheryNoRemote":
-    "This server has no hosted HTTP endpoint. Only remote/hosted Smithery servers can be added for now.",
-  "mcp.verified": "Verified",
+
   "mcp.expand": "More",
   "mcp.collapse": "Less",
   "mcp.authConnected": "Connected",
-  "mcp.authSaved": "Signed in",
+  "mcp.authSaved": "Sign-in saved",
   "mcp.authNeeded": "Needs sign-in",
   "mcp.authLocal": "Local",
   "mcp.authDisabled": "Disabled",
-  "mcp.reauthenticate": "Authorize on Smithery",
+  "mcp.reauthenticate": "Sign in again",
   "mcp.connectNow": "Connect",
   "mcp.connecting": "Connecting…",
-  "mcp.authBrowserHint":
-    "For Smithery: set an API key, then link Google on smithery.ai → Manage Connections. Finish on cloud.arcade.dev — not example.com.",
-  "mcp.smitheryConfig": "Smithery",
-  "mcp.smitheryApiKey": "Smithery API Key",
-  "mcp.smitheryApiKeyPlaceholder": "smry_…",
-  "mcp.smitheryApiKeyHint": "Create an API key at https://smithery.ai/account/api-keys",
-  "mcp.smitheryGetApiKey": "Open API Keys page",
-  "mcp.smitheryApiKeyRequired":
-    "Add your Smithery API key first, authorize the service on smithery.ai, then click Connect again.",
-  "mcp.smitheryApiKeyMissingTitle": "Smithery API Key required",
-  "mcp.smitheryApiKeyMissingDesc":
-    "Enter your Smithery API key before browsing or connecting hosted MCP servers.\nGet one at https://smithery.ai/account/api-keys",
-  "mcp.smitheryAuthPending":
-    "Finish authorization in the Smithery browser page (not the Google/example.com link from chat), then click Connect again.",
-  "mcp.smitheryOpenConnections": "Open Smithery page",
 } as const;
 
 export type McpI18nKey = keyof typeof mcpEn;
@@ -90,6 +85,20 @@ export type McpLocalePartial = Partial<Record<McpI18nKey, string>>;
 export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
   "en-US": mcpEn,
   "zh-CN": {
+    "mcp.searchLimited": "Smithery 全文搜索暂不可用，当前只显示名称查询和热门目录中的匹配项。",
+    "mcp.browserWaiting":
+      "正在连接 {name}。如果浏览器打开登录页，请在那里授权，Anya 会自动完成连接。",
+    "mcp.connectedTools": "{name} 已连接 · {count} 个工具可用",
+    "mcp.loadingTools": "{name} 已保存授权，正在获取工具列表…",
+    "mcp.discoveryTimeout": "获取工具列表超时。点击「连接」可使用已有授权重试。",
+
+    "mcp.authDenied": "已取消授权。",
+    "mcp.authTimeout": "等待授权超时，可点击「连接」重试。",
+    "mcp.connectionFailed": "连接未完成，请检查网络后重试。",
+    "mcp.runtimeMissing": "此连接所需的 Node.js 运行环境不可用。",
+    "mcp.retiredEndpoint": "旧连接已停用，可在编辑中改为服务商提供的直连地址。",
+    "mcp.builtinMissing": "内置连接组件缺失，重新安装 Anya 可恢复。",
+    "mcp.googleUnavailable": "当前版本的 Anya 尚未开通 Google 登录。",
     "mcp.title": "MCP 服务器",
     "mcp.description": "通过 stdio 连接 MCP 服务器，工具会以 mcp__{id}__{name} 注册给模型。",
     "mcp.add": "手动添加",
@@ -117,57 +126,35 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.commandRequired": "请填写启动命令",
     "mcp.tabInstalled": "已安装",
     "mcp.tabBuiltin": "内置",
-    "mcp.tabSmithery": "Smithery",
-    "mcp.catalogSearch": "搜索官方 MCP Registry…",
+
+    "mcp.catalogSearch": "搜索内置 MCP…",
     "mcp.search": "搜索",
     "mcp.searching": "搜索中…",
-    "mcp.catalogHint":
-      "来自官方 registry.modelcontextprotocol.io。仅展示可一键安装的本地 stdio 包；需 API Key / 环境变量、远程 HTTP、缺少运行时的项暂不显示。",
+
     "mcp.curatedTitle": "推荐",
     "mcp.curatedBadge": "推荐",
-    "mcp.registryTitle": "在线目录",
-    "mcp.catalogEmpty": "未找到可用的 stdio 服务器，试试别的关键词。",
+
+    "mcp.catalogEmpty": "没有匹配的内置 MCP。",
     "mcp.install": "添加",
-    "mcp.installing": "添加中…",
+
     "mcp.added": "已添加",
     "mcp.needsEnv": "需要环境变量：{names}",
-    "mcp.loadMore": "加载更多",
-    "mcp.resultCount": "已显示 {count} 个可安装包",
+
     "mcp.displayName": "显示名称",
     "mcp.displayNamePlaceholder": "可选，默认与 ID 相同",
     "mcp.blurb": "简介",
     "mcp.blurbPlaceholder": "可选，简要说明此服务器",
-    "mcp.smitherySearch": "搜索 Smithery MCP 服务器…",
-    "mcp.smitheryHint":
-      "来自 registry.smithery.ai。托管服务器通过 npx mcp-remote 以 stdio 桥接接入。",
-    "mcp.smitheryEmpty": "没有找到远程 MCP 服务器，换个关键词试试。",
-    "mcp.smitheryNoRemote": "该服务器没有托管 HTTP 端点。目前仅支持添加 Smithery 远程/托管服务器。",
-    "mcp.verified": "已验证",
+
     "mcp.expand": "展开",
     "mcp.collapse": "收起",
     "mcp.authConnected": "已连接",
-    "mcp.authSaved": "已登录",
+    "mcp.authSaved": "已保存登录信息",
     "mcp.authNeeded": "需登录",
     "mcp.authLocal": "本地",
     "mcp.authDisabled": "已停用",
-    "mcp.reauthenticate": "去 Smithery 授权",
+    "mcp.reauthenticate": "重新登录",
     "mcp.connectNow": "连接",
     "mcp.connecting": "连接中…",
-    "mcp.authBrowserHint":
-      "Smithery：填好 API Key 后，在 smithery.ai 的 Manage Connections 里完成 Google 授权；成功页应是 cloud.arcade.dev，不能是 example.com。",
-    "mcp.smitheryConfig": "Smithery",
-    "mcp.smitheryApiKey": "Smithery API Key",
-    "mcp.smitheryApiKeyPlaceholder": "smry_…",
-    "mcp.smitheryApiKeyHint": "在 https://smithery.ai/account/api-keys 创建 API Key",
-    "mcp.smitheryGetApiKey": "打开获取页面",
-    "mcp.smitheryApiKeyRequired":
-      "请先填写 Smithery API Key，再到 smithery.ai 完成服务授权，然后重新点「连接」。",
-    "mcp.smitheryApiKeyMissingTitle": "需要 Smithery API Key",
-    "mcp.smitheryApiKeyMissingDesc":
-      "浏览或连接托管 MCP 前，请先填写 Smithery API Key。\n获取地址：https://smithery.ai/account/api-keys",
-    "mcp.smitheryAuthPending":
-      "请在刚打开的 Smithery 页面完成授权（不要用聊天里的 Google/example.com 链接），然后重新点击「连接」。",
-    "mcp.smitheryOpenConnections": "打开 Smithery 页面",
   },
   "ja-JP": {
     "mcp.title": "MCP サーバー",
@@ -198,27 +185,20 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.commandRequired": "コマンドを入力してください",
     "mcp.tabInstalled": "インストール済み",
     "mcp.tabBuiltin": "内蔵",
-    "mcp.tabSmithery": "Smithery",
-    "mcp.catalogSearch": "公式 MCP Registry を検索…",
+
+    "mcp.catalogSearch": "内蔵 MCP を検索…",
     "mcp.search": "検索",
     "mcp.searching": "検索中…",
-    "mcp.catalogHint": "公式 Registry から取得。stdio の npm/PyPI のみ表示します。",
+
     "mcp.curatedTitle": "おすすめ",
     "mcp.curatedBadge": "おすすめ",
-    "mcp.registryTitle": "オンライン",
+
     "mcp.catalogEmpty": "該当するサーバーがありません",
     "mcp.install": "追加",
-    "mcp.installing": "追加中…",
+
     "mcp.added": "追加済み",
     "mcp.needsEnv": "必要な環境変数: {names}",
-    "mcp.loadMore": "さらに読み込む",
-    "mcp.resultCount": "{count} 件のインストール可能なパッケージ",
-    "mcp.smitherySearch": "Smithery MCP サーバーを検索…",
-    "mcp.smitheryHint": "registry.smithery.ai から取得。ホスト型は npx mcp-remote で接続します。",
-    "mcp.smitheryEmpty": "リモート MCP サーバーが見つかりません",
-    "mcp.smitheryNoRemote":
-      "ホストされた HTTP エンドポイントがありません。現状はリモート/ホスト型のみ追加できます。",
-    "mcp.verified": "認証済み",
+
     "mcp.expand": "もっと見る",
     "mcp.collapse": "閉じる",
     "mcp.authConnected": "接続済み",
@@ -229,8 +209,6 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.reauthenticate": "再認証",
     "mcp.connectNow": "接続 / ログイン",
     "mcp.connecting": "接続中…",
-    "mcp.authBrowserHint":
-      "ログインが必要な場合はブラウザが開くことがあります。一度成功すれば認証情報は保存されます。",
   },
   "ru-RU": {
     "mcp.title": "MCP-серверы",
@@ -261,27 +239,20 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.commandRequired": "Укажите команду",
     "mcp.tabInstalled": "Установленные",
     "mcp.tabBuiltin": "Встроенные",
-    "mcp.tabSmithery": "Smithery",
-    "mcp.catalogSearch": "Поиск в официальном MCP Registry…",
+
+    "mcp.catalogSearch": "Поиск встроенных MCP…",
     "mcp.search": "Искать",
     "mcp.searching": "Поиск…",
-    "mcp.catalogHint": "Данные из registry.modelcontextprotocol.io. Только stdio npm/PyPI.",
+
     "mcp.curatedTitle": "Рекомендуемые",
     "mcp.curatedBadge": "Рекоменд.",
-    "mcp.registryTitle": "Онлайн",
+
     "mcp.catalogEmpty": "Ничего не найдено",
     "mcp.install": "Добавить",
-    "mcp.installing": "Добавление…",
+
     "mcp.added": "Добавлено",
     "mcp.needsEnv": "Нужны переменные: {names}",
-    "mcp.loadMore": "Ещё",
-    "mcp.resultCount": "Показано пакетов: {count}",
-    "mcp.smitherySearch": "Поиск MCP-серверов Smithery…",
-    "mcp.smitheryHint": "Из registry.smithery.ai. Хостинг через npx mcp-remote.",
-    "mcp.smitheryEmpty": "Удалённые MCP-серверы не найдены",
-    "mcp.smitheryNoRemote":
-      "Нет hosted HTTP. Пока можно добавить только remote/hosted серверы Smithery.",
-    "mcp.verified": "Проверен",
+
     "mcp.expand": "Ещё",
     "mcp.collapse": "Свернуть",
     "mcp.authConnected": "Подключен",
@@ -292,8 +263,6 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.reauthenticate": "Повторный вход",
     "mcp.connectNow": "Подключить / войти",
     "mcp.connecting": "Подключение…",
-    "mcp.authBrowserHint":
-      "Если нужен вход, может открыться браузер. После успешного входа данные сохраняются.",
   },
   "de-DE": {
     "mcp.title": "MCP-Server",
@@ -324,27 +293,20 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.commandRequired": "Befehl erforderlich",
     "mcp.tabInstalled": "Installiert",
     "mcp.tabBuiltin": "Eingebaut",
-    "mcp.tabSmithery": "Smithery",
-    "mcp.catalogSearch": "Offizielles MCP Registry durchsuchen…",
+
+    "mcp.catalogSearch": "Integrierte MCPs durchsuchen…",
     "mcp.search": "Suchen",
     "mcp.searching": "Suche…",
-    "mcp.catalogHint": "Aus registry.modelcontextprotocol.io. Nur stdio npm/PyPI.",
+
     "mcp.curatedTitle": "Empfohlen",
     "mcp.curatedBadge": "Empfohlen",
-    "mcp.registryTitle": "Online",
+
     "mcp.catalogEmpty": "Keine Server gefunden",
     "mcp.install": "Hinzufügen",
-    "mcp.installing": "Wird hinzugefügt…",
+
     "mcp.added": "Hinzugefügt",
     "mcp.needsEnv": "Benötigt Umgebungsvariablen: {names}",
-    "mcp.loadMore": "Mehr laden",
-    "mcp.resultCount": "{count} installierbare Pakete",
-    "mcp.smitherySearch": "Smithery-MCP-Server suchen…",
-    "mcp.smitheryHint": "Von registry.smithery.ai. Gehostete Server via npx mcp-remote.",
-    "mcp.smitheryEmpty": "Keine Remote-MCP-Server gefunden",
-    "mcp.smitheryNoRemote":
-      "Kein gehosteter HTTP-Endpunkt. Derzeit nur Remote/Hosted-Server von Smithery.",
-    "mcp.verified": "Verifiziert",
+
     "mcp.expand": "Mehr",
     "mcp.collapse": "Weniger",
     "mcp.authConnected": "Verbunden",
@@ -355,8 +317,6 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.reauthenticate": "Erneut anmelden",
     "mcp.connectNow": "Verbinden / anmelden",
     "mcp.connecting": "Verbinden…",
-    "mcp.authBrowserHint":
-      "Bei Bedarf öffnet sich ein Browser. Nach erfolgreicher Anmeldung bleiben die Zugangsdaten erhalten.",
   },
   "fr-FR": {
     "mcp.title": "Serveurs MCP",
@@ -387,27 +347,20 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.commandRequired": "Commande requise",
     "mcp.tabInstalled": "Installés",
     "mcp.tabBuiltin": "Intégrés",
-    "mcp.tabSmithery": "Smithery",
-    "mcp.catalogSearch": "Rechercher dans le MCP Registry officiel…",
+
+    "mcp.catalogSearch": "Rechercher un MCP intégré…",
     "mcp.search": "Rechercher",
     "mcp.searching": "Recherche…",
-    "mcp.catalogHint": "Depuis registry.modelcontextprotocol.io. Uniquement npm/PyPI stdio.",
+
     "mcp.curatedTitle": "Recommandés",
     "mcp.curatedBadge": "Reco",
-    "mcp.registryTitle": "En ligne",
+
     "mcp.catalogEmpty": "Aucun serveur trouvé",
     "mcp.install": "Ajouter",
-    "mcp.installing": "Ajout…",
+
     "mcp.added": "Ajouté",
     "mcp.needsEnv": "Variables requises : {names}",
-    "mcp.loadMore": "Charger plus",
-    "mcp.resultCount": "{count} paquets installables",
-    "mcp.smitherySearch": "Rechercher des serveurs MCP Smithery…",
-    "mcp.smitheryHint": "Depuis registry.smithery.ai. Serveurs hébergés via npx mcp-remote.",
-    "mcp.smitheryEmpty": "Aucun serveur MCP distant trouvé",
-    "mcp.smitheryNoRemote":
-      "Pas d’endpoint HTTP hébergé. Seuls les serveurs remote/hosted Smithery pour l’instant.",
-    "mcp.verified": "Vérifié",
+
     "mcp.expand": "Plus",
     "mcp.collapse": "Moins",
     "mcp.authConnected": "Connecté",
@@ -418,8 +371,6 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.reauthenticate": "Se reconnecter",
     "mcp.connectNow": "Connecter / se connecter",
     "mcp.connecting": "Connexion…",
-    "mcp.authBrowserHint":
-      "Une fenêtre de navigateur peut s’ouvrir. Après une connexion réussie, les identifiants sont enregistrés.",
   },
   "ko-KR": {
     "mcp.title": "MCP 서버",
@@ -450,29 +401,20 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.commandRequired": "명령을 입력하세요",
     "mcp.tabInstalled": "설치됨",
     "mcp.tabBuiltin": "내장",
-    "mcp.tabSmithery": "Smithery",
-    "mcp.catalogSearch": "공식 MCP Registry 검색…",
+
+    "mcp.catalogSearch": "내장 MCP 검색…",
     "mcp.search": "검색",
     "mcp.searching": "검색 중…",
-    "mcp.catalogHint":
-      "registry.modelcontextprotocol.io에서 가져옵니다. stdio npm/PyPI만 표시합니다.",
+
     "mcp.curatedTitle": "추천",
     "mcp.curatedBadge": "추천",
-    "mcp.registryTitle": "온라인",
+
     "mcp.catalogEmpty": "서버를 찾지 못했습니다",
     "mcp.install": "추가",
-    "mcp.installing": "추가 중…",
+
     "mcp.added": "추가됨",
     "mcp.needsEnv": "필요한 환경 변수: {names}",
-    "mcp.loadMore": "더 보기",
-    "mcp.resultCount": "설치 가능 {count}개 표시",
-    "mcp.smitherySearch": "Smithery MCP 서버 검색…",
-    "mcp.smitheryHint":
-      "registry.smithery.ai에서 가져옵니다. 호스팅 서버는 npx mcp-remote로 연결합니다.",
-    "mcp.smitheryEmpty": "원격 MCP 서버를 찾지 못했습니다",
-    "mcp.smitheryNoRemote":
-      "호스팅 HTTP 엔드포인트가 없습니다. 현재는 Smithery 원격/호스팅 서버만 추가할 수 있습니다.",
-    "mcp.verified": "인증됨",
+
     "mcp.expand": "더 보기",
     "mcp.collapse": "접기",
     "mcp.authConnected": "연결됨",
@@ -483,7 +425,5 @@ export const mcpLocales: Record<AppLanguage, McpLocalePartial> = {
     "mcp.reauthenticate": "다시 인증",
     "mcp.connectNow": "연결 / 로그인",
     "mcp.connecting": "연결 중…",
-    "mcp.authBrowserHint":
-      "로그인이 필요하면 브라우저가 열릴 수 있습니다. 한 번 성공하면 인증 정보가 저장됩니다.",
   },
 };

@@ -11,7 +11,9 @@
     :aria-hidden="alt ? undefined : true"
     @click="handleClick"
   >
+    <slot v-if="$slots.default" :gaze="gaze" :blinking="blinking" :pleased="pleased" />
     <svg
+      v-else
       :viewBox="eyesOnly ? '112 160 288 216' : '64 76 384 384'"
       xmlns="http://www.w3.org/2000/svg"
       focusable="false"

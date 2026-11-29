@@ -3,6 +3,8 @@
     class="workbench"
     :class="{
       'has-mica': hasMica && !hasCustomBg,
+      'has-titlebar-portrait': showTitlebarPortrait,
+      'is-docking-portrait': dockingPortrait,
       'chat-under-titlebar':
         !settingsOpen &&
         settingStore.chatPageStyle === 'chat' &&
@@ -106,8 +108,8 @@
             type="button"
             class="icon-button nav-toggle"
             data-tauri-drag-region="false"
-            :title="labels.toggleNavigation"
-            :aria-label="labels.toggleNavigation"
+            :title="navigationOpen ? labels.closeNavigation : labels.openNavigation"
+            :aria-label="navigationOpen ? labels.closeNavigation : labels.openNavigation"
             :aria-pressed="navigationOpen"
             @click="navigationOpen = !navigationOpen"
           >
@@ -129,8 +131,25 @@
             <ChatPageStyleSwitch />
           </div>
           <div class="titlebar-conversation-center" data-tauri-drag-region>
-            <div class="titlebar-title-group" data-tauri-drag-region>
+            <div
+              v-if="hasConversationMessages || viewingSubagent || pluginMainView"
+              ref="titleCapsuleRef"
+              class="titlebar-title-group"
+              :title="titlebarTooltip"
+              data-tauri-drag-region="deep"
+            >
+              <WelcomePortrait
+                v-if="showTitlebarPortrait"
+                compact
+                class="titlebar-mascot"
+                :state="activeMascotState"
+                :activity="portraitActivity"
+                :look-at="focusedComposerEditor"
+                role="img"
+                :aria-label="portraitStatusLabel"
+              />
               <MascotFace
+                v-else
                 :key="activeSessionId"
                 class="titlebar-mascot"
                 :state="activeMascotState"
@@ -140,7 +159,7 @@
                 eyes-only
                 idle-glance
               />
-              <p class="conversation-title" :title="activeTitle" data-tauri-drag-region>
+              <p class="conversation-title" data-tauri-drag-region>
                 {{ activeTitle }}
               </p>
             </div>
@@ -305,8 +324,10 @@
                           <Tooltip :disabled="Boolean(draggedSessionId)">
                             <TooltipTrigger as-child>
                               <span class="workspace-group-header">
-                                <Folder v-if="collapsedWorkspaceIds.has(workspace.id)" :size="14" />
-                                <FolderOpen v-else :size="14" />
+                                <i class="workspace-folder" aria-hidden="true">
+                                  <Folder :size="14" />
+                                  <FolderOpen :size="14" />
+                                </i>
                                 <span>{{ workspace.name }}</span>
                               </span>
                             </TooltipTrigger>
@@ -360,6 +381,7 @@
                           tr(settingStore.language, 'subagent.hideFromSidebar')
                         "
                         :running-session-states="runningSessionStates"
+                        :running-session-activities="runningSessionActivities"
                         :title-generating-session-ids="titleGeneratingSessionIds"
                         :attention-session-ids="attentionSessionIds"
                         :pending-interactions="pendingInteractions"
@@ -380,33 +402,62 @@
                 </NavCollapse>
               </section>
 
-              <section class="navigation-section quick-ask-section">
+              <section
+                v-for="section in conversationSections"
+                :key="section.id"
+                class="navigation-section conversation-section"
+              >
                 <header class="navigation-section-header">
                   <button
                     type="button"
                     class="navigation-section-toggle"
-                    :aria-expanded="!collapsedNavigationSections.has('quick')"
-                    @click="onToggleNavigationSection('quick')"
+                    :aria-expanded="!collapsedNavigationSections.has(section.id)"
+                    @click="onToggleNavigationSection(section.id)"
                   >
-                    <span>{{ navigationLabels.quickAsk }}</span>
+                    <AlarmClock v-if="section.id === 'schedules'" :size="14" aria-hidden="true" />
+                    <span>{{ section.label }}</span>
                     <ChevronRight
                       :size="13"
                       aria-hidden="true"
-                      :class="{ expanded: !collapsedNavigationSections.has('quick') }"
+                      :class="{ expanded: !collapsedNavigationSections.has(section.id) }"
+                    />
+                    <ScheduleUnreadBadge
+                      v-if="
+                        section.id === 'schedules' && collapsedNavigationSections.has(section.id)
+                      "
+                      :count="scheduleUnreadTotal"
+                      :language="settingStore.language"
                     />
                   </button>
                   <button
                     type="button"
                     class="section-action"
-                    :title="navigationLabels.newQuickAsk"
-                    @click="handleCreateQuickConversation"
+                    v-if="section.id === 'schedules'"
+                    :title="calendarLabel"
+                    :aria-label="calendarLabel"
+                    aria-haspopup="dialog"
+                    @click="openExtensionDialog('schedule-calendar', $event)"
                   >
-                    <SquarePen :size="13" />
+                    <CalendarDays :size="15" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    class="section-action"
+                    :title="section.createLabel"
+                    :aria-label="section.createLabel"
+                    @click="
+                      section.id === 'quick'
+                        ? handleCreateQuickConversation()
+                        : openScheduleEditor(null, $event)
+                    "
+                  >
+                    <SquarePen v-if="section.id === 'quick'" :size="13" />
+                    <Plus v-else :size="14" />
                   </button>
                 </header>
-                <NavCollapse :collapsed="collapsedNavigationSections.has('quick')">
+                <NavCollapse :collapsed="collapsedNavigationSections.has(section.id)">
                   <WorkbenchSessionList
-                    :sessions="quickAskSessions"
+                    :sessions="section.sessions"
                     :all-sessions="sessionsWithLiveTokens"
                     :active-session-id="activeSessionId"
                     :language="settingStore.language"
@@ -421,6 +472,7 @@
                     :archive-visual-state="archiveVisualBySessionId"
                     :dismiss-subagent-label="tr(settingStore.language, 'subagent.hideFromSidebar')"
                     :running-session-states="runningSessionStates"
+                    :running-session-activities="runningSessionActivities"
                     :title-generating-session-ids="titleGeneratingSessionIds"
                     :attention-session-ids="attentionSessionIds"
                     :pending-interactions="pendingInteractions"
@@ -428,6 +480,12 @@
                     :draft-session-ids="draftSessionIds"
                     :dragged-session-id="draggedSessionId"
                     variant="quick"
+                    :schedules-by-session="section.id === 'schedules' ? tasksBySession : undefined"
+                    :schedule-unread="section.id === 'schedules' ? scheduleUnread : undefined"
+                    :edit-schedule-label="
+                      section.id === 'schedules' ? editScheduleLabel : undefined
+                    "
+                    @edit-schedule="openScheduleEditor"
                     @select="handleSelectConversation"
                     @archive="archiveConversation"
                     @rename="renameConversation"
@@ -439,9 +497,13 @@
                 </NavCollapse>
               </section>
             </nav>
-            <SidebarUpdateButton @open="updateDialogRef?.open()" />
-            <SidebarProfileButton :settings-label="labels.settings" @open="openSettings('profile')">
+            <SidebarProfileButton
+              :settings-label="labels.settings"
+              @open="openSettings('profile')"
+              @select="openAccountDialog"
+            >
               <template #actions>
+                <SidebarUpdateButton @open="updateDialogRef?.open()" />
                 <button
                   type="button"
                   class="icon-button sidebar-footer-action"
@@ -490,6 +552,7 @@
         </div>
 
         <WorkbenchSearchPalette
+          :shortcuts="settingStore.workbenchShortcuts"
           v-model:open="searchPaletteOpen"
           :sessions="sessionsWithLiveTokens"
           :workspaces="workspaces"
@@ -506,6 +569,7 @@
               !hasConversationMessages &&
               settingStore.chatPageStyle !== 'stream',
             'extension-open': Boolean(pluginMainView),
+            'needs-provider': !hasProvider && !viewingSubagent,
             'page-style-chat': settingStore.chatPageStyle === 'chat',
             'page-style-stream': settingStore.chatPageStyle === 'stream',
           }"
@@ -523,6 +587,7 @@
           <Teleport :disabled="!pluginChatMountEl" :to="pluginChatMountEl || 'body'">
             <div
               v-show="pluginChatMountEl || !pluginMainView"
+              ref="conversationStackRef"
               class="conversation-stack"
               :class="{ 'is-embedded': Boolean(pluginChatMountEl) }"
             >
@@ -545,13 +610,13 @@
                     !hasConversationMessages &&
                     settingStore.chatPageStyle !== 'stream'
                   "
+                  ref="emptyHeroRef"
                   class="empty-conversation-hero is-guided"
                 >
                   <EmptyConversationHero
                     :has-provider="hasProvider"
                     :prompt="emptyConversationPrompt"
-                    :composer-focused="composerFocused"
-                    :look-at="composerFocused ? composerWrapRef : null"
+                    :look-at="focusedComposerEditor"
                     @open-providers="openProviderSettings"
                   />
                 </div>
@@ -587,6 +652,7 @@
                   @inspect-subagent="openAgentReview"
                   @preview-image="previewImage"
                   @edit-from-image="handleEditFromImage"
+                  @reply="inputRef?.selectReply($event)"
                 >
                   <template #composer>
                     <div
@@ -605,8 +671,8 @@
                 :class="{
                   'has-interaction-picker': Boolean(pathPermissionSession || toolApprovalSession),
                 }"
-                @focusin="composerFocused = true"
-                @focusout="composerFocused = false"
+                @focusin="onComposerFocus"
+                @focusout="focusedComposerEditor = null"
               >
                 <div
                   v-if="stagedMessages.length && settingStore.chatPageStyle !== 'stream'"
@@ -692,6 +758,7 @@
           <div
             v-show="reviewOpen"
             class="review-shell"
+            :inert="!reviewOpen"
             :style="{ '--review-pane-width': `${reviewWidth + REVIEW_RESIZE_HANDLE_WIDTH}px` }"
           >
             <div
@@ -711,7 +778,15 @@
               @dblclick="resetReviewWidth"
             />
             <aside id="workbench-review-pane" class="review-pane">
-              <header class="review-header">
+              <ScheduleCalendar
+                v-if="activeSchedule && reviewOpen"
+                :key="activeSchedule.id"
+                :task="activeSchedule"
+                :language="settingStore.language"
+                @changed="refreshSessions"
+                @edit="openScheduleEditor(activeSessionId, $event)"
+              />
+              <header v-if="!activeSchedule" class="review-header">
                 <TooltipProvider :delay-duration="220">
                   <div class="review-tabs" role="tablist" :aria-label="labels.views">
                     <Tooltip v-for="view in reviewViews" :key="view.id">
@@ -748,24 +823,29 @@
                 </TooltipProvider>
               </header>
               <CodeDiffSidebar
-                v-show="reviewView === 'diff'"
+                v-show="!activeSchedule && reviewView === 'diff'"
                 embedded
-                :active="reviewOpen && reviewView === 'diff'"
+                :active="!activeSchedule && reviewOpen && reviewView === 'diff'"
                 :messages="messages"
                 :width="reviewWidth"
                 :focus-path="reviewFocusPath"
                 :focus-at="reviewFocusAt"
               />
-              <ReadCodeSidebar v-if="codePreview.selection" v-show="reviewView === 'code'" />
+              <ReadCodeSidebar
+                v-if="codePreview.selection"
+                v-show="!activeSchedule && reviewView === 'code'"
+              />
               <PlanPreviewSidebar
-                v-show="reviewView === 'plan'"
+                v-show="!activeSchedule && reviewView === 'plan'"
                 embedded
                 :session-id="activeSessionId"
                 :messages="messages"
                 :width="reviewWidth"
               />
-              <AgentDebugPanel v-show="reviewView === 'runtime'" embedded />
+              <AgentDebugPanel v-show="!activeSchedule && reviewView === 'runtime'" embedded />
               <NativeTerminalPanel
+                ref="nativeTerminal"
+                :chat-id="activeSessionId"
                 v-if="terminalVisited"
                 v-show="terminalVisible"
                 :visible="terminalVisible"
@@ -778,7 +858,8 @@
                 anchor-id="sidebar.tabs"
                 exclude-main-pane
                 :active-id="reviewView"
-                :host-active="reviewOpen"
+                v-show="!activeSchedule"
+                :host-active="!activeSchedule && reviewOpen"
               />
             </aside>
           </div>
@@ -795,7 +876,11 @@
         <DialogOverlay class="extension-dialog-overlay" />
         <DialogContent
           class="extension-dialog"
-          :class="{ 'extension-dialog-phone': extensionView === 'phone' }"
+          :class="{
+            'extension-dialog-phone': extensionView === 'phone',
+            'extension-dialog-schedule': extensionView === 'schedules',
+            'extension-dialog-calendar': extensionView === 'schedule-calendar',
+          }"
           :aria-describedby="undefined"
           @close-auto-focus="restoreExtensionFocus"
         >
@@ -811,7 +896,20 @@
             class="extension-dialog-body peek-scrollbar"
             :class="{ 'extension-dialog-body-tabs': extensionView === 'plugins' }"
           >
-            <ConnectPhonePanel v-if="extensionView === 'phone'" />
+            <ScheduledTasksPanel
+              v-if="extensionView === 'schedules'"
+              :source-session-id="activeSessionId"
+              :language="settingStore.language"
+              :task="editingSchedule"
+              @cancel="extensionView = null"
+              @saved="onScheduleSaved"
+            />
+            <ConnectPhonePanel v-else-if="extensionView === 'phone'" />
+            <ScheduleOverview
+              v-else-if="extensionView === 'schedule-calendar'"
+              :language="settingStore.language"
+              @changed="refreshSessions"
+            />
             <PluginsPanel
               v-else-if="extensionView === 'plugins'"
               :plugins-label="navigationLabels.plugins"
@@ -820,6 +918,8 @@
         </DialogContent>
       </DialogPortal>
     </DialogRoot>
+
+    <AccountDialog v-model:open="accountOpen" v-model:category="accountCategory" />
 
     <ImageLightbox
       :open="imageLightboxOpen"
@@ -855,7 +955,7 @@
             </button>
           </header>
           <ul>
-            <li v-for="item in shortcutHelpItems" :key="item.keys">
+            <li v-for="item in shortcutHelpItems" :key="item.action">
               <kbd>{{ item.keys }}</kbd>
               <span>{{ item.label }}</span>
             </li>
@@ -867,9 +967,14 @@
 </template>
 
 <script setup lang="ts">
+import { useDocumentVisibility, useWindowFocus } from "@vueuse/core";
+import { useScheduleUnread } from "@/composables/workbench/useScheduleUnread";
+import ScheduleUnreadBadge from "@/components/workbench/ScheduleUnreadBadge.vue";
+import type { ScheduledTask } from "@/types/schedule";
 import ReadCodeSidebar from "@/components/chat/ReadCodeSidebar.vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useCodeReadPreviewStore } from "@/stores/codeReadPreview";
+import { animateFirstTurn } from "@/services/motion/firstTurn";
 import {
   computed,
   defineAsyncComponent,
@@ -880,7 +985,7 @@ import {
   watch,
   type CSSProperties,
 } from "vue";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   DialogClose,
   DialogContent,
@@ -891,6 +996,8 @@ import {
 } from "reka-ui";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
+  AlarmClock,
+  CalendarDays,
   ArrowLeft,
   Archive,
   CircleAlert,
@@ -924,7 +1031,7 @@ import ImageLightbox from "@/components/chat/ImageLightbox.vue";
 import MessageList from "@/components/chat/MessageList.vue";
 import ChatPageStyleSwitch from "@/components/chat/ChatPageStyleSwitch.vue";
 import MascotFace from "@/components/icons/MascotFace.vue";
-import { MASCOT_STATE_LABEL_KEYS } from "@/services/chat/mascotState";
+import { MASCOT_ACTIVITY_LABEL_KEYS, MASCOT_STATE_LABEL_KEYS } from "@/services/chat/mascotState";
 import SidebarProfileButton from "@/components/workbench/SidebarProfileButton.vue";
 import SidebarUpdateButton from "@/components/workbench/SidebarUpdateButton.vue";
 import WorkbenchUpdateDialog from "@/components/workbench/WorkbenchUpdateDialog.vue";
@@ -934,6 +1041,7 @@ import NavCollapse from "@/components/workbench/NavCollapse.vue";
 import WorkbenchSearchPalette from "@/components/workbench/WorkbenchSearchPalette.vue";
 import WorkbenchLoading from "@/components/workbench/WorkbenchLoading.vue";
 import EmptyConversationHero from "@/components/onboarding/EmptyConversationHero.vue";
+import WelcomePortrait from "@/components/onboarding/WelcomePortrait.vue";
 import { useProductTour } from "@/composables/useProductTour";
 import { finishProductTour } from "@/services/onboarding/productTour";
 import { hasConfiguredProvider } from "@/services/onboarding/providerReady";
@@ -987,6 +1095,10 @@ import {
 } from "@/composables/plugins/conversationSend";
 
 const SettingsPage = defineAsyncComponent(() => import("@/pages/Settings/index.vue"));
+import type { AccountCategory } from "@/components/workbench/AccountDialog.vue";
+const AccountDialog = defineAsyncComponent(
+  () => import("@/components/workbench/AccountDialog.vue"),
+);
 const NativeTerminalPanel = defineAsyncComponent(
   () => import("@/components/workbench/NativeTerminalPanel.vue"),
 );
@@ -995,12 +1107,55 @@ const ConnectPhonePanel = defineAsyncComponent(
   () => import("@/components/workbench/ConnectPhonePanel.vue"),
 );
 
-type ExtensionView = "plugins" | "phone";
+const ScheduleCalendar = defineAsyncComponent(
+  () => import("@/components/workbench/ScheduleCalendar.vue"),
+);
+const ScheduleOverview = defineAsyncComponent(
+  () => import("@/components/workbench/ScheduleOverview.vue"),
+);
+const calendarLabel = computed(() =>
+  settingStore.language === "zh-CN" ? "任务日历" : "Schedule calendar",
+);
+const ScheduledTasksPanel = defineAsyncComponent(
+  () => import("@/components/workbench/ScheduledTasksPanel.vue"),
+);
+const scheduleLabel = computed(() =>
+  settingStore.language === "zh-CN" ? "定时任务" : "Scheduled tasks",
+);
+const editingSchedule = ref<ScheduledTask | null>(null);
+const editScheduleLabel = computed(() =>
+  settingStore.language === "zh-CN" ? "编辑定时任务" : "Edit scheduled task",
+);
+const createScheduleLabel = computed(() =>
+  settingStore.language === "zh-CN" ? "新建定时任务" : "New scheduled task",
+);
+function openScheduleEditor(sessionId: string | null, event: MouseEvent) {
+  const task = sessionId ? tasksBySession.value.get(sessionId) : null;
+  if (sessionId && !task) return;
+  editingSchedule.value = task ?? null;
+  openExtensionDialog("schedules", event);
+}
+async function onScheduleSaved(task: ScheduledTask) {
+  const created = !editingSchedule.value;
+  extensionView.value = null;
+  await refreshSessions();
+  if (created) {
+    if (collapsedNavigationSections.value.has("schedules")) toggleNavigationSection("schedules");
+    await handleSelectConversation(task.sessionId);
+  }
+}
+type ExtensionView = "plugins" | "phone" | "schedules" | "schedule-calendar";
 const hasMica = ref(false);
 const extensionView = ref<ExtensionView | null>(null);
+const accountOpen = ref(false);
+const accountCategory = ref<AccountCategory>("profile");
 let extensionTrigger: HTMLElement | null = null;
 const remoteGatewayRunning = ref(false);
 let remoteGatewayUnlisten: UnlistenFn | null = null;
+const nativeTerminal = ref<{
+  snapshot(chatId: string, id: string | null, lines: number): unknown;
+} | null>(null);
+let terminalSnapshotUnlisten: UnlistenFn | undefined;
 
 const chatStore = useChatStore();
 const sessionsStore = useChatSessionsStore();
@@ -1026,9 +1181,19 @@ const confirmDialogRef = ref<InstanceType<typeof AppConfirmDialog> | null>(null)
 const editWorkspaceDialogRef = ref<InstanceType<typeof EditWorkspaceDialog> | null>(null);
 const renameSessionDialogRef = ref<InstanceType<typeof RenameSessionDialog> | null>(null);
 const composerWrapRef = ref<HTMLElement | null>(null);
+const conversationStackRef = ref<HTMLElement | null>(null);
+const emptyHeroRef = ref<HTMLElement | null>(null);
+const titleCapsuleRef = ref<HTMLElement | null>(null);
+const dockingPortrait = ref(false);
 const streamInputRowRef = ref<HTMLElement | null>(null);
-/** True while focus is inside the composer, so the mascot looks at the input. */
-const composerFocused = ref(false);
+const focusedComposerEditor = ref<HTMLElement | null>(null);
+function onComposerFocus(event: FocusEvent) {
+  const target = event.target;
+  focusedComposerEditor.value =
+    target instanceof HTMLElement && target.isContentEditable && target.matches('[role="textbox"]')
+      ? target
+      : null;
+}
 const composerFootprint = ref(0);
 
 function handleEditFromImage(payload: { images: string[]; draftText?: string; region?: boolean }) {
@@ -1168,6 +1333,11 @@ function openSettings(category?: Parameters<typeof openSettingsPanel>[0]) {
   openSettingsPanel(category);
 }
 
+function openAccountDialog(category: AccountCategory) {
+  accountCategory.value = category;
+  accountOpen.value = true;
+}
+
 const {
   labels,
   navigationLabels,
@@ -1176,7 +1346,9 @@ const {
   shortcutHelpItems,
   emptyConversationPrompt,
 } = useWorkbenchLabels({
+  shortcuts: computed(() => settingStore.workbenchShortcuts),
   language: computed(() => settingStore.language),
+  activeSessionId,
   workspaces,
   activeSessionWorkspaceId,
 });
@@ -1195,9 +1367,8 @@ const {
   resolvePendingInteraction,
   markSessionUnread,
   clearSessionUnread,
-  isWorkbenchClosed,
+  isSessionBeingViewed,
   sessionDisplayName,
-  showActionableWindowsNotification,
   notifyWhenNotViewed,
   dismissNotificationForInteraction,
   completeAskUser,
@@ -1243,19 +1414,10 @@ const {
   selectConversation: handleSelectConversation,
 });
 
-const terminalVisible = computed(
-  () => !settingsOpen.value && reviewOpen.value && reviewView.value === "terminal",
-);
-const terminalVisited = ref(terminalVisible.value);
-watch(terminalVisible, (visible) => {
-  if (visible) terminalVisited.value = true;
-});
-
 const navigationShellStyle = computed(() => ({
-  "--nav-shell-width": navigationOpen.value
-    ? `${navigationWidth.value + NAVIGATION_RESIZE_HANDLE_WIDTH}px`
-    : "0px",
-  "--settings-nav-width": `${navigationWidth.value + NAVIGATION_RESIZE_HANDLE_WIDTH}px`,
+  "--navigation-open-width": `${navigationWidth.value + NAVIGATION_RESIZE_HANDLE_WIDTH}px`,
+  "--nav-shell-width": navigationOpen.value ? "var(--navigation-open-width)" : "0px",
+  "--settings-nav-width": "var(--navigation-open-width)",
   "--nav-resize-width": `${NAVIGATION_RESIZE_HANDLE_WIDTH}px`,
 }));
 
@@ -1264,9 +1426,13 @@ const {
   sessionsWithLiveTokens,
   draftSessionIds,
   quickAskSessions,
+  scheduledSessions,
+  tasksBySession,
   hasConversationMessages,
   sending,
   runningSessionStates,
+  runningSessionActivities,
+  activeAssistantMessageId,
   titleGeneratingSessionIds,
   stagedMessages,
   contextNotice,
@@ -1305,6 +1471,19 @@ const {
   clearSessionUnread,
 });
 
+const activeSchedule = computed(() => tasksBySession.value.get(activeSessionId.value));
+const terminalVisible = computed(
+  () =>
+    !settingsOpen.value &&
+    reviewOpen.value &&
+    reviewView.value === "terminal" &&
+    !activeSchedule.value,
+);
+const terminalVisited = ref(terminalVisible.value);
+watch(terminalVisible, (visible) => {
+  if (visible) terminalVisited.value = true;
+});
+
 watch(
   stagedMessages,
   () => {
@@ -1320,6 +1499,21 @@ watch(
   },
   { flush: "post" },
 );
+
+const conversationSections = computed(() => [
+  {
+    id: "quick",
+    label: navigationLabels.value.quickAsk,
+    createLabel: navigationLabels.value.newQuickAsk,
+    sessions: quickAskSessions.value,
+  },
+  {
+    id: "schedules",
+    label: scheduleLabel.value,
+    createLabel: createScheduleLabel.value,
+    sessions: scheduledSessions.value,
+  },
+]);
 
 function handleCreateQuickConversation() {
   extensionView.value = null;
@@ -1374,6 +1568,7 @@ const {
 
 function onToggleNavigationSection(id: string) {
   toggleNavigationSection(id);
+  if (id === "schedules" && !collapsedNavigationSections.value.has(id)) void refreshSessions();
 }
 
 function onWorkspaceHeaderClick(workspace: Workspace) {
@@ -1426,6 +1621,10 @@ watch(workspaceMenuId, (id) => {
 
 const extensionDialogTitle = computed(() => {
   switch (extensionView.value) {
+    case "schedule-calendar":
+      return calendarLabel.value;
+    case "schedules":
+      return editingSchedule.value ? editScheduleLabel.value : createScheduleLabel.value;
     case "phone":
       return navigationLabels.value.connectPhone;
     default:
@@ -1538,6 +1737,7 @@ function handleCreateWorkspaceConversation(workspace: Workspace) {
 
 const { searchPaletteOpen, shortcutHelpOpen, openSearchPalette, handleWorkbenchHotkey } =
   useWorkbenchHotkeys({
+    shortcuts: computed(() => settingStore.workbenchShortcuts),
     settingsOpen,
     initializing,
     navigationOpen,
@@ -1566,13 +1766,76 @@ const activeTitle = computed(() => {
   return formatSessionPreview(preview) || labels.value.untitled;
 });
 
+const finishedMascotState = ref<"done" | "error" | "cancelled" | null>(null);
+const showTitlebarPortrait = computed(
+  () =>
+    hasConversationMessages.value &&
+    !settingsOpen.value &&
+    !viewingSubagent.value &&
+    !pluginMainView.value,
+);
+watch(
+  [activeSessionId, activeAssistantMessageId],
+  ([sessionId, currentId], [previousSession, previousId], onCleanup) => {
+    finishedMascotState.value = null;
+    if (sessionId !== previousSession || currentId || !previousId) return;
+    const status = messages.value.find((message) => message.id === previousId)?.status;
+    if (status !== "done" && status !== "error" && status !== "cancelled") return;
+    finishedMascotState.value = status;
+    const timer = setTimeout(() => (finishedMascotState.value = null), 2200);
+    onCleanup(() => clearTimeout(timer));
+  },
+);
 const activeMascotState = computed(() => {
   const sessionId = activeSessionId.value;
   if (pendingInteractions.value[sessionId]) return "waiting";
-  return runningSessionStates.value.get(sessionId) ?? "idle";
+  return runningSessionStates.value.get(sessionId) ?? finishedMascotState.value ?? "idle";
 });
+const portraitActivity = computed(() =>
+  activeMascotState.value === "working"
+    ? (runningSessionActivities.value.get(activeSessionId.value) ?? null)
+    : null,
+);
+const portraitLabelKey = computed(() => {
+  if (portraitActivity.value) return MASCOT_ACTIVITY_LABEL_KEYS[portraitActivity.value];
+  if (activeMascotState.value === "idle" && focusedComposerEditor.value) {
+    return "mascotState.watchingInput";
+  }
+  return MASCOT_STATE_LABEL_KEYS[activeMascotState.value];
+});
+const portraitStatusLabel = computed(() => tr(settingStore.language, portraitLabelKey.value));
+const titlebarTooltip = computed(() =>
+  showTitlebarPortrait.value
+    ? `${activeTitle.value}\n${portraitStatusLabel.value}`
+    : activeTitle.value,
+);
 
 const windowFocused = ref(true);
+const documentVisible = useDocumentVisibility();
+const chatFocused = useWindowFocus();
+const { rows: scheduleUnread, refresh: refreshScheduleUnread } = useScheduleUnread(
+  () =>
+    windowFocused.value &&
+    chatFocused.value &&
+    documentVisible.value === "visible" &&
+    !initializing.value &&
+    !settingsOpen.value &&
+    !extensionView.value &&
+    !accountOpen.value &&
+    !pluginMainView.value &&
+    !searchPaletteOpen.value &&
+    !shortcutHelpOpen.value
+      ? activeSessionId.value
+      : "",
+  () => messages.value,
+);
+const scheduleUnreadTotal = computed(() =>
+  scheduledSessions.value.reduce(
+    (sum, session) => sum + (scheduleUnread.value.get(session.sessionId)?.count ?? 0),
+    0,
+  ),
+);
+watch(tasksBySession, refreshScheduleUnread);
 
 useWorkbenchLifecycle({
   appWindow,
@@ -1584,6 +1847,7 @@ useWorkbenchLifecycle({
   inputRef,
   settingsOpen,
   windowFocused,
+  refreshScheduleUnread,
   openSettings,
   syncMaximizedState,
   refreshSessions,
@@ -1592,8 +1856,7 @@ useWorkbenchLifecycle({
   refreshCheckpoints,
   clearSessionUnread,
   markSessionUnread,
-  isWorkbenchClosed,
-  showActionableWindowsNotification,
+  isSessionBeingViewed,
   notifyWhenNotViewed,
   dismissNotificationForInteraction,
   pendingInteractions,
@@ -1605,7 +1868,7 @@ useWorkbenchLifecycle({
   updateReviewWidth,
   updateNavigationWidth,
   handleWorkbenchHotkey: (event) => {
-    if (!extensionView.value) handleWorkbenchHotkey(event);
+    if (!extensionView.value && !accountOpen.value) handleWorkbenchHotkey(event);
   },
   moveWorkspacePointerDrag,
   finishWorkspacePointerDrag,
@@ -1621,9 +1884,73 @@ async function refreshRemoteGatewayRunning() {
   }
 }
 
+let submittedFromHero = false;
+watch(
+  () => settingStore.chatPageStyle,
+  (_style, _previousStyle, onCleanup) => {
+    if (initializing.value || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = conversationStackRef.value?.animate([{ opacity: 0.82 }, { opacity: 1 }], {
+      duration: 150,
+      easing: "ease-out",
+    });
+    onCleanup(() => animation?.cancel());
+  },
+  { flush: "post" },
+);
+
+function submitWorkbenchMessage(text: string) {
+  submittedFromHero = Boolean(emptyHeroRef.value && text.trim());
+  return submitMessage(text);
+}
+
+watch(
+  [showTitlebarPortrait, activeSessionId, () => settingStore.chatPageStyle],
+  async ([visible, session, style], [, previousSession, previousStyle], onCleanup) => {
+    const submitted = submittedFromHero;
+    submittedFromHero = false;
+    const source = emptyHeroRef.value?.querySelector<HTMLElement>(".welcome-mascot");
+    if (
+      !submitted ||
+      !visible ||
+      session !== previousSession ||
+      style !== previousStyle ||
+      !source ||
+      !composerWrapRef.value ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    // Read the welcome layout before Vue moves the composer and removes the hero.
+    const portraitStart = source.getBoundingClientRect();
+    const composerStart = composerWrapRef.value.getBoundingClientRect();
+    if (!portraitStart.width || !portraitStart.height) return;
+    const animations: Animation[] = [];
+    dockingPortrait.value = true;
+    onCleanup(() => {
+      dockingPortrait.value = false;
+      animations.forEach((animation) => animation.cancel());
+    });
+    await nextTick();
+    if (!dockingPortrait.value || !titleCapsuleRef.value || !composerWrapRef.value) return;
+    animations.push(
+      ...animateFirstTurn(
+        titleCapsuleRef.value,
+        composerWrapRef.value,
+        portraitStart,
+        composerStart,
+      ),
+    );
+    await Promise.allSettled(animations.map((animation) => animation.finished));
+    if (animations.every((animation) => animation.playState === "finished")) {
+      dockingPortrait.value = false;
+    }
+  },
+);
+
 function submitFromComposer(text: string) {
   finishProductTour();
-  void submitMessage(text);
+  void submitWorkbenchMessage(text);
 }
 
 function focusProviderSetup() {
@@ -1654,7 +1981,7 @@ onMounted(async () => {
       hasMica.value = enabled;
     })
     .catch((error) => console.debug("Workbench backdrop unavailable", error));
-  bindPluginConversationSend((text) => submitMessage(text));
+  bindPluginConversationSend(submitWorkbenchMessage);
   bindPluginAgentSession(() => activeSessionId.value);
   window.addEventListener("resize", closeWorkspaceMenu);
   await refreshRemoteGatewayRunning();
@@ -1666,6 +1993,20 @@ onMounted(async () => {
   try {
     remoteGatewayUnlisten = await listen<GatewayStatus>("remote-gateway-status", (event) => {
       remoteGatewayRunning.value = Boolean(event.payload?.running);
+    });
+    terminalSnapshotUnlisten = await listen<{
+      sessionId: string;
+      reply: string;
+      id: string | null;
+      lines: number;
+    }>("terminal-snapshot-request", ({ payload }) => {
+      if (!/^terminal-snapshot-[a-f0-9-]{36}$/.test(payload.reply)) return;
+      const view = activeSessionId.value === payload.sessionId ? nativeTerminal.value : null;
+      void emitTo(
+        { kind: "App" },
+        payload.reply,
+        view?.snapshot(payload.sessionId, payload.id, payload.lines) ?? (payload.id ? null : []),
+      );
     });
   } catch {
     /* event bridge unavailable in some shells */
@@ -1679,6 +2020,7 @@ onUnmounted(() => {
   workspaceMenuScrollTarget?.removeEventListener("scroll", onWorkspaceMenuScroll);
   workspaceMenuScrollTarget = null;
   remoteGatewayUnlisten?.();
+  terminalSnapshotUnlisten?.();
   remoteGatewayUnlisten = null;
   composerResizeObserver?.disconnect();
   composerResizeObserver = null;
@@ -1742,12 +2084,14 @@ watch(activeSessionId, () => {
   }
 }
 .workbench {
+  --sidebar-motion: 280ms cubic-bezier(0.22, 0.72, 0.22, 1);
   --workbench-navigation-selected: color-mix(in srgb, var(--peek-text) 3.5%, transparent);
   --workbench-chrome-bg: color-mix(in srgb, var(--peek-sidebar) 92%, var(--peek-bg));
   --workbench-navigation-bg: var(--peek-sidebar);
   --nav-col: 258px;
   --titlebar-h: 32px;
   --titlebar-top-inset: 8px;
+  --workbench-titlebar-height: calc(var(--titlebar-h) + var(--titlebar-top-inset));
   /*
    * Scale via transform (not CSS zoom): WebView2/Chromium zoom on a subtree
    * shrinks layout without reliably expanding paint into the leftover space,
@@ -1797,7 +2141,7 @@ watch(activeSessionId, () => {
 .titlebar.titlebar-compact {
   grid-template-columns: auto minmax(0, 1fr) auto;
   box-sizing: border-box;
-  height: calc(var(--titlebar-h) + var(--titlebar-top-inset));
+  height: var(--workbench-titlebar-height);
   padding-top: var(--titlebar-top-inset);
 }
 
@@ -1864,7 +2208,8 @@ watch(activeSessionId, () => {
 }
 
 .workbench.has-custom-bg.is-settings .titlebar {
-  background: color-mix(in srgb, var(--workbench-chrome-bg) 82%, transparent) !important;
+  --titlebar-content-bg: color-mix(in srgb, var(--peek-list-bg) 40%, transparent);
+  background: var(--titlebar-split-fill) transparent !important;
   border-bottom: 0 !important;
 }
 
@@ -1950,9 +2295,10 @@ button {
   padding: 0 8px 0 10px;
 }
 .titlebar-navigation {
-  width: max(80px, var(--titlebar-navigation-width, var(--nav-shell-width)));
+  width: var(--titlebar-navigation-width, var(--nav-shell-width));
+  min-width: 80px;
   gap: 4px;
-  transition: width 220ms cubic-bezier(0.2, 0.72, 0.25, 1);
+  transition: width var(--sidebar-motion);
 }
 .workbench.navigation-resizing .titlebar-navigation {
   transition: none;
@@ -2138,9 +2484,10 @@ button {
   width: var(--nav-shell-width, 265px);
   max-width: 100%;
   display: flex;
+  justify-content: flex-end;
   overflow: hidden;
   transition:
-    width 220ms cubic-bezier(0.2, 0.72, 0.25, 1),
+    width var(--sidebar-motion),
     opacity 160ms ease;
 }
 .workbench.navigation-resizing .navigation-shell {
@@ -2153,7 +2500,9 @@ button {
 }
 
 .navigation-pane {
-  flex: 1;
+  /* Clip the full-width drawer as it slides, keeping its text and footer stable. */
+  box-sizing: border-box;
+  flex: 0 0 var(--navigation-open-width);
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2191,10 +2540,6 @@ button {
 .navigation-resize-handle.active::after {
   background: color-mix(in srgb, var(--peek-accent) 68%, var(--peek-border));
   transform: scaleY(1.15);
-}
-.workspace-grid.navigation-closed .navigation-pane {
-  padding-left: 0;
-  padding-right: 0;
 }
 .navigation-search-button {
   flex: none;
@@ -2330,7 +2675,7 @@ button {
   flex: none;
   color: var(--peek-faint);
   opacity: 0.9;
-  transition: transform 140ms ease;
+  transition: transform var(--sidebar-motion);
 }
 .navigation-section-toggle > svg.expanded {
   transform: rotate(90deg);
@@ -2368,12 +2713,9 @@ button {
   padding-top: 0;
 }
 
-.navigation-section-body :deep(.nav-collapse-inner) {
-  padding-top: 3px;
-}
-
-.quick-ask-section :deep(.nav-collapse-inner) {
-  padding-top: 3px;
+.navigation-section-body,
+.conversation-section {
+  --nav-collapse-gap: 3px;
 }
 .workspace-group {
   position: relative;
@@ -2461,9 +2803,21 @@ button {
   font-size: var(--peek-font-sm);
   text-align: left;
 }
-.workspace-group-header > svg {
+.workspace-folder {
+  display: grid;
   flex: none;
   color: color-mix(in srgb, var(--peek-accent) 55%, var(--peek-sidebar-muted, var(--peek-muted)));
+}
+.workspace-folder > svg {
+  grid-area: 1 / 1;
+  transition:
+    opacity 160ms ease,
+    transform var(--sidebar-motion);
+}
+.workspace-row[aria-expanded="true"] .workspace-folder > :first-child,
+.workspace-row[aria-expanded="false"] .workspace-folder > :last-child {
+  opacity: 0;
+  transform: translateY(1px) scale(0.88);
 }
 .workspace-group-header span {
   min-width: 0;
@@ -2608,6 +2962,62 @@ button {
   height: 22px;
   pointer-events: none;
 }
+.workbench.has-titlebar-portrait {
+  --portrait-height: clamp(36px, 5.25vh, 42px);
+  --workbench-titlebar-height: calc(var(--portrait-height) + 6px);
+}
+.has-titlebar-portrait .titlebar-title-group {
+  padding: 0 10px 0 0;
+  gap: 4px;
+  height: 28px;
+}
+.titlebar-title-group .titlebar-mascot.compact {
+  width: auto;
+  height: var(--portrait-height);
+  aspect-ratio: 4 / 3;
+  margin-top: calc(-1 * var(--titlebar-top-inset));
+  pointer-events: auto;
+}
+.is-docking-portrait .titlebar {
+  position: relative;
+  z-index: 10;
+}
+.is-docking-portrait .empty-hero-leave-active :deep(.welcome-mascot) {
+  visibility: hidden;
+}
+.is-docking-portrait .titlebar-title-group {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+.is-docking-portrait .titlebar-title-group::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--titlebar-control-bg);
+  animation: capsule-unfold 240ms 270ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
+}
+.is-docking-portrait .conversation-title {
+  animation: capsule-title-in 180ms 330ms ease-out backwards;
+}
+@keyframes capsule-unfold {
+  from {
+    opacity: 0;
+    clip-path: inset(0 max(0px, calc(100% - var(--portrait-height))) 0 0 round 14px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 round 14px);
+  }
+}
+@keyframes capsule-title-in {
+  from {
+    opacity: 0;
+    transform: translateX(-5px);
+  }
+}
 .titlebar-conversation-actions {
   display: flex;
   gap: 2px;
@@ -2631,55 +3041,6 @@ button {
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.conversation-pane.page-style-chat .workbench-messages :deep(.message-item.user) {
-  justify-content: flex-end;
-  padding-right: 18px;
-}
-.conversation-pane.page-style-chat .workbench-messages :deep(.user-turn) {
-  width: auto;
-  max-width: min(78%, 560px);
-}
-.conversation-pane.page-style-chat .workbench-messages :deep(.user-turn.is-editing) {
-  width: min(100%, 640px);
-  min-width: min(100%, 420px);
-  max-width: min(100%, 640px);
-}
-.conversation-pane.page-style-chat
-  .workbench-messages
-  :deep(.user-turn.is-editing .user-message-footer),
-.conversation-pane.page-style-chat
-  .workbench-messages
-  :deep(.user-turn.is-editing .input-footer-primary) {
-  flex-wrap: nowrap;
-}
-.conversation-pane.page-style-chat .workbench-messages :deep(.assistant-bubble) {
-  width: 100%;
-  max-width: none;
-  margin-left: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.conversation-pane.page-style-chat
-  .workbench-messages
-  :deep(.assistant-bubble:has(.generated-image-card)),
-.conversation-pane.page-style-chat .workbench-messages :deep(.assistant-bubble:has(.agent-work)),
-.conversation-pane.page-style-chat
-  .workbench-messages
-  :deep(.assistant-bubble:has(.provider-setup-card)) {
-  max-width: none;
-}
-.conversation-pane.page-style-chat .workbench-messages :deep(.chat-turn-head),
-.conversation-pane.page-style-stream .workbench-messages :deep(.chat-turn-head) {
-  position: static;
-  background: transparent;
-}
-.conversation-pane.page-style-chat .workbench-messages :deep(.chat-turn-head.is-stuck::before),
-.conversation-pane.page-style-stream .workbench-messages :deep(.chat-turn-head.is-stuck::before) {
-  content: none;
 }
 .conversation-pane.page-style-stream {
   --chat-column-max: 100cqw;
@@ -2761,6 +3122,15 @@ button {
   box-shadow: 0 20px 64px rgb(0 0 0 / 22%);
   color: var(--peek-text);
 }
+.extension-dialog-schedule {
+  width: min(540px, calc(100vw - 32px));
+  height: auto;
+  max-height: calc(100dvh - 32px);
+}
+.extension-dialog-calendar {
+  width: min(1280px, calc(100vw - 32px));
+  height: min(900px, calc(100dvh - 32px));
+}
 .extension-dialog-phone {
   width: min(500px, calc(100vw - 32px));
   height: auto;
@@ -2839,6 +3209,10 @@ button {
   gap: 20px;
   scroll-behavior: auto;
 }
+.workbench-messages.has-history :deep(.message-list) {
+  padding-left: max(var(--history-gutter), calc((100cqw - var(--chat-column-max)) / 2));
+  padding-right: min(12px, calc(var(--chat-column-gutter) / 2));
+}
 .workbench-messages :deep(.message-list-content) {
   width: min(calc(100cqw - var(--chat-column-gutter)), var(--chat-column-max));
   max-width: 100%;
@@ -2846,9 +3220,8 @@ button {
 .workbench-messages :deep(.chat-turn.is-first-turn) {
   --chat-sticky-top: 0px;
 }
-.workbench-messages :deep(.message-preview-rail) {
-  right: 8px;
-  bottom: var(--composer-fade-height);
+.workbench-messages {
+  --history-bottom: calc(var(--composer-fade-height) + 6px);
 }
 .workbench-messages :deep(.scroll-to-bottom) {
   bottom: calc(var(--composer-fade-height) + 10px);
@@ -3040,6 +3413,16 @@ button {
   pointer-events: auto;
   user-select: auto;
 }
+.empty-conversation-hero.empty-hero-leave-active {
+  pointer-events: none;
+}
+.conversation-pane.empty-conversation.needs-provider {
+  --setup-composer-top: max(calc(50% - 64px), min(460px, calc(100% - 150px)));
+}
+.conversation-pane.empty-conversation.needs-provider .empty-conversation-hero.is-guided {
+  top: 52px;
+  height: calc(var(--setup-composer-top) - 64px);
+}
 .empty-hero-enter-active,
 .empty-hero-leave-active {
   transition:
@@ -3075,11 +3458,11 @@ button {
 .conversation-pane.empty-conversation .composer-wrap {
   /* Anchor the top edge: a growing composer must expand downward, never creep
      up over the hero title. Past the cap it scrolls internally. */
-  top: calc(50% - 64px);
+  top: var(--setup-composer-top, calc(50% - 64px));
   bottom: auto;
   width: min(calc(100% - 48px), 680px);
   transform: translate(-50%, 0);
-  max-height: min(280px, calc(50% + 48px));
+  max-height: min(280px, calc(100% - var(--setup-composer-top, calc(50% - 64px)) - 16px));
 }
 
 /* Ask / approval panels stack above the input, so keep that variant centered. */
@@ -3210,8 +3593,12 @@ button {
 .review-panel-enter-active,
 .review-panel-leave-active {
   transition:
-    width 220ms cubic-bezier(0.2, 0.72, 0.25, 1),
+    width var(--sidebar-motion),
     opacity 160ms ease;
+}
+.review-panel-enter-active .review-pane,
+.review-panel-leave-active .review-pane {
+  flex: 0 0 calc(var(--review-pane-width) - 7px);
 }
 .review-panel-enter-from,
 .review-panel-leave-to {
@@ -3508,11 +3895,15 @@ button {
 }
 
 .titlebar-compact {
-  background: linear-gradient(
-    to right,
-    var(--workbench-navigation-bg) var(--titlebar-navigation-width, var(--nav-shell-width)),
-    var(--peek-list-bg) var(--titlebar-navigation-width, var(--nav-shell-width))
-  );
+  /* Paint the content side only so Mica can show through the navigation side. */
+  --titlebar-content-bg: var(--peek-list-bg);
+  --titlebar-split-fill: linear-gradient(var(--titlebar-content-bg), var(--titlebar-content-bg))
+    right / calc(100% - var(--titlebar-navigation-width, var(--nav-shell-width))) 100% no-repeat;
+  background: var(--titlebar-split-fill) var(--workbench-navigation-bg);
+  transition: background-size var(--sidebar-motion);
+}
+.navigation-resizing .titlebar-compact {
+  transition: none;
 }
 
 .workbench.is-settings .titlebar-compact {
@@ -3545,7 +3936,34 @@ button {
 }
 
 .workbench.chat-under-titlebar {
-  --chat-titlebar-overlay-height: calc(var(--titlebar-h) + var(--titlebar-top-inset));
+  --chat-titlebar-overlay-height: var(--workbench-titlebar-height);
+  --chat-top-fade: 28px;
+}
+
+.workbench.chat-under-titlebar .conversation-pane::before {
+  content: "";
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: calc(var(--chat-titlebar-overlay-height) + var(--chat-top-fade));
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    var(--peek-list-bg) 0,
+    var(--peek-list-bg) var(--chat-titlebar-overlay-height),
+    transparent 100%
+  );
+}
+
+.workbench.chat-under-titlebar.has-custom-bg .conversation-pane::before {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--peek-list-bg) 94%, transparent) 0,
+    color-mix(in srgb, var(--peek-list-bg) 94%, transparent) var(--chat-titlebar-overlay-height),
+    transparent 100%
+  );
 }
 
 .workbench.chat-under-titlebar .main-stage {
@@ -3579,8 +3997,12 @@ button {
 }
 
 .workbench.chat-under-titlebar .conversation-pane .workbench-messages :deep(.message-list) {
-  padding-top: var(--chat-titlebar-overlay-height);
-  scroll-padding-top: var(--chat-titlebar-overlay-height);
+  padding-top: calc(var(--chat-titlebar-overlay-height) + var(--chat-top-fade));
+  scroll-padding-top: calc(var(--chat-titlebar-overlay-height) + var(--chat-top-fade));
+}
+
+.workbench.chat-under-titlebar .conversation-pane .workbench-messages {
+  --history-top: calc(var(--chat-titlebar-overlay-height) + var(--chat-top-fade));
 }
 
 .workbench.chat-under-titlebar

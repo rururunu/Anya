@@ -22,7 +22,10 @@ pub fn apply_from_settings(app: &AppHandle, settings: &AppSettings) -> bool {
         let hwnd = HWND(raw.0);
         let dark = i32::from(settings.is_dark_mode());
         let backdrop = DWMSBT_MAINWINDOW.0;
-        let margins = MARGINS { cxLeftWidth: -1, ..Default::default() };
+        let margins = MARGINS {
+            cxLeftWidth: -1,
+            ..Default::default()
+        };
         unsafe {
             let _ = DwmSetWindowAttribute(
                 hwnd,

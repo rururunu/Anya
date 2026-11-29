@@ -1,3 +1,4 @@
+import { searchRegistry } from "@/services/smitherySearch";
 /**
  * Smithery Skills Registry client (https://registry.smithery.ai).
  * Browse/search prompt skills and install them into the local Anya skills dir.
@@ -41,6 +42,7 @@ export type SmitherySkillSummary = {
 };
 
 export type SmitherySkillsPage = {
+  limited: boolean;
   skills: SmitherySkillSummary[];
   pagination: {
     currentPage: number;
@@ -161,7 +163,12 @@ export function formatSmitheryUses(count: number): string {
 
 export async function searchSmitherySkills(
   query: string,
-  options: { page?: number; pageSize?: number; category?: string | null } = {},
+  options: {
+    signal?: AbortSignal;
+    page?: number;
+    pageSize?: number;
+    category?: string | null;
+  } = {},
 ): Promise<SmitherySkillsPage> {
   const params = new URLSearchParams();
   const q = query.trim();
@@ -171,21 +178,11 @@ export async function searchSmitherySkills(
   params.set("page", String(options.page ?? 1));
   params.set("pageSize", String(options.pageSize ?? 20));
 
-  const response = await fetch(`${REGISTRY_BASE}/skills?${params.toString()}`);
-  if (!response.ok) {
-    throw new Error(`Smithery registry error (${response.status})`);
-  }
-  const data = (await response.json()) as SmitherySkillsPage;
-  const skills = Array.isArray(data.skills) ? data.skills : [];
+  const result = await searchRegistry<SmitherySkillSummary>("skills", params, options.signal);
   return {
-    // Prefer GitHub stars, then activations.
-    skills: sortSmitherySkillsByStars(skills),
-    pagination: data.pagination ?? {
-      currentPage: options.page ?? 1,
-      pageSize: options.pageSize ?? 20,
-      totalPages: 1,
-      totalCount: 0,
-    },
+    skills: sortSmitherySkillsByStars(result.items),
+    pagination: result.pagination,
+    limited: result.limited,
   };
 }
 

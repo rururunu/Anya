@@ -31,7 +31,10 @@ export type McpConnectResult = {
 };
 
 /** True when args launch the mcp-remote OAuth bridge. */
-export function isMcpRemoteServer(server: Pick<McpServerConfig, "args">): boolean {
+export function isMcpRemoteServer(
+  server: Pick<McpServerConfig, "args"> & Partial<Pick<McpServerConfig, "source" | "command">>,
+): boolean {
+  if (server.source === "builtin" && server.command === "anya-github-mcp") return true;
   return (server.args ?? []).some((arg) => {
     const base = arg.split("@")[0] ?? arg;
     return base.toLowerCase() === "mcp-remote";

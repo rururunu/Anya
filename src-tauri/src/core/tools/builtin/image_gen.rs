@@ -178,6 +178,12 @@ Requires a provider configured under Settings → Image whose Base URL is the Im
                 )
             }
         )];
+        // Image mode exposes only the generator. Deliver its own outputs through
+        // the normal authorized sharing tool without exposing a general file tool.
+        let phone_image_turn = crate::core::tools::image_mode::is_image_mode(ctx.root_session_id())
+            && crate::core::chat::session_origin::shared_session_origin_store()
+                .recipient(&ctx.assistant_message_id)
+                .is_some();
         let mut structured_images = Vec::with_capacity(images.len());
         for (index, image) in images.iter().enumerate() {
             let stem = unique_stem(index);
@@ -196,6 +202,25 @@ Requires a provider configured under Settings → Image whose Base URL is the Im
                         "Workspace copy: {}",
                         workspace_dir.join(&file_name).display()
                     ));
+                }
+            }
+            if phone_image_turn {
+                ctx.ensure_not_cancelled()?;
+                let result = app
+                    .try_state::<crate::app_state::AppState>()
+                    .ok_or_else(|| ToolError::new("Phone sharing unavailable"))
+                    .and_then(|state| {
+                        state.core.tools().registry().execute(
+                            ctx,
+                            "share_to_companion",
+                            json!({"path": display}),
+                        )
+                    });
+                match result {
+                    Ok(_) => lines.push(format!("Delivered {file_name} to the requesting phone.")),
+                    Err(error) => lines.push(format!(
+                        "Image saved, but phone delivery failed for {file_name}: {error}. Report this in the final reply."
+                    )),
                 }
             }
             let alt = image
@@ -220,10 +245,14 @@ Requires a provider configured under Settings → Image whose Base URL is the Im
                 "revised_prompt": revised,
             }));
         }
-        lines.push(
+        if phone_image_turn {
+            lines.push("Summarize the image and its delivery status. Do not regenerate it.".into());
+        } else {
+            lines.push(
             "The chat already displays this image. Write a short text caption only. Do not paste the markdown image, the file path, or base64, and do not call generate_image again for this request."
                 .into(),
         );
+        }
         // Machine-readable trailer for the UI; markdown above stays for the model.
         let structured = json!({
             "version": 1,

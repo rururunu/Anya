@@ -1,4 +1,6 @@
+use std::collections::BTreeMap;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -13,6 +15,7 @@ use crate::core::tools::error::ToolError;
 use crate::runtime::ToolManager;
 use tracing::Instrument;
 
+use super::post_edit_verify::VerificationQueue;
 use super::types::{now_millis, StartedTool, ToolOutcome};
 
 /// Runs tool calls for one step, either serially (default, needed when any
@@ -22,6 +25,7 @@ pub struct ToolExecutor {
     tools: Arc<ToolManager>,
     tool_output_max_chars: usize,
     allowed_tools: Option<HashSet<String>>,
+    pub(in crate::core::chat) verification: BTreeMap<PathBuf, VerificationQueue>,
 }
 
 impl ToolExecutor {
@@ -30,6 +34,7 @@ impl ToolExecutor {
             tools,
             tool_output_max_chars,
             allowed_tools: None,
+            verification: BTreeMap::new(),
         }
     }
 
@@ -66,7 +71,7 @@ impl ToolExecutor {
     }
 
     pub async fn execute_tools_serial(
-        &self,
+        &mut self,
         tool_calls: &[ToolCallPayload],
         tool_ctx: &ToolContext,
         cancelled: &Arc<AtomicBool>,
@@ -76,13 +81,20 @@ impl ToolExecutor {
             if cancelled.load(Ordering::Relaxed) {
                 return Err(ProviderError::cancelled());
             }
-            outcomes.push(self.execute_one_tool(call, tool_ctx).await?);
+            let effective = crate::core::tools::dsh::worktree::context(tool_ctx)
+                .map_err(|error| ProviderError::message(error.to_string()))?;
+            let outcome = self.execute_one_tool(call, &effective).await?;
+            self.verification
+                .entry(effective.workspace_root.clone())
+                .or_default()
+                .record(std::slice::from_ref(&outcome), &effective.workspace_root);
+            outcomes.push(outcome);
         }
         Ok(outcomes)
     }
 
     pub async fn execute_tools_parallel(
-        &self,
+        &mut self,
         tool_calls: &[ToolCallPayload],
         tool_ctx: &ToolContext,
         cancelled: &Arc<AtomicBool>,
@@ -140,6 +152,10 @@ impl ToolExecutor {
         for (started, execution, max_chars) in finished {
             outcomes.push(self.finish_tool_activity(started, execution, tool_ctx, max_chars));
         }
+        self.verification
+            .entry(tool_ctx.workspace_root.clone())
+            .or_default()
+            .record(&outcomes, &tool_ctx.workspace_root);
         Ok(outcomes)
     }
 

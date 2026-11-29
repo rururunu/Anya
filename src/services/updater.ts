@@ -1,10 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 
 export type UpdaterCheckResult =
-  | { status: "available"; update: Update; version: string; notes: string }
+  | { status: "available"; version: string; notes: string; downloaded: boolean }
   | { status: "up-to-date" }
   | { status: "unavailable"; reason: string };
 
@@ -19,7 +18,12 @@ type NativeProgressEvent =
   | { event: "Progress"; data: { chunkLength: number } }
   | { event: "Finished" };
 
-let cachedUpdate: Update | null = null;
+type NativeUpdateCheck = {
+  status: "available" | "up-to-date";
+  version: string;
+  notes: string;
+  downloaded: boolean;
+};
 
 function isUpdaterSupported() {
   return import.meta.env.PROD && "__TAURI_INTERNALS__" in window;
@@ -30,40 +34,34 @@ function normalizeError(error: unknown): string {
   return String(error);
 }
 
-export async function checkForAppUpdate(): Promise<UpdaterCheckResult> {
+/** Check GitCode first, then GitHub. Pass `download` to prefetch the installer before returning. */
+export async function checkForAppUpdate(options?: {
+  download?: boolean;
+}): Promise<UpdaterCheckResult> {
   if (!isUpdaterSupported()) {
     return { status: "unavailable", reason: "updater-not-supported" };
   }
 
   try {
-    const update = await check();
-    if (!update) {
-      cachedUpdate = null;
-      return { status: "up-to-date" };
-    }
-
-    cachedUpdate = update;
+    const result = await invoke<NativeUpdateCheck>("check_app_update", {
+      download: Boolean(options?.download),
+    });
+    if (result.status === "up-to-date") return { status: "up-to-date" };
     return {
       status: "available",
-      update,
-      version: update.version,
-      notes: update.body ?? "",
+      version: result.version,
+      notes: result.notes ?? "",
+      downloaded: result.downloaded,
     };
   } catch (error) {
-    cachedUpdate = null;
     return { status: "unavailable", reason: normalizeError(error) };
   }
 }
 
+/** Install the prefetched package, downloading it first when prefetch has not finished. */
 export async function installCachedUpdate(
   onProgress?: (progress: UpdaterProgress) => void,
 ): Promise<void> {
-  if (!cachedUpdate) {
-    throw new Error("No update is ready to install.");
-  }
-
-  onProgress?.({ phase: "downloading", downloadedBytes: 0, totalBytes: 0 });
-
   let downloadedBytes = 0;
   let totalBytes = 0;
   let unlisten: UnlistenFn | undefined;
@@ -86,8 +84,6 @@ export async function installCachedUpdate(
       }
     });
 
-    // Custom Rust command: skips plugin cleanup_before_exit which deadlocks against
-    // tray prevent_exit/prevent_close on Windows after download finishes.
     await invoke("download_and_install_update");
 
     onProgress?.({ phase: "relaunching", downloadedBytes, totalBytes });
@@ -95,8 +91,4 @@ export async function installCachedUpdate(
   } finally {
     unlisten?.();
   }
-}
-
-export function clearCachedUpdate() {
-  cachedUpdate = null;
 }

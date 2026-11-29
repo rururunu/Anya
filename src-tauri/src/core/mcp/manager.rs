@@ -61,15 +61,17 @@ impl McpManager {
 
     /// Reloads server configs from application settings.
     pub fn configure(&self, settings: &AppSettings) {
-        remote_auth::configure_smithery_api_key(&settings.smithery_api_key);
         let mut servers = settings.mcp_servers.clone();
         servers.retain(|server| !is_legacy_anya_ghost(server));
         let _ = remote_auth::normalize_mcp_servers(&mut servers);
-        if let Ok(mut s) = self.servers.lock() {
-            *s = servers;
-        }
-        if let Ok(mut p) = self.processes.lock() {
-            p.clear();
+        if let (Ok(mut previous), Ok(mut processes)) = (self.servers.lock(), self.processes.lock())
+        {
+            processes.retain(|id, _| {
+                servers
+                    .iter()
+                    .any(|server| &server.id == id && server.enabled && previous.contains(server))
+            });
+            *previous = servers;
         }
     }
 
@@ -131,11 +133,6 @@ impl McpManager {
             .lock()
             .map_err(|_| ToolError::new("mcp connect lock"))?;
 
-        registry.unregister_dynamic_prefix("mcp__");
-        if let Ok(mut procs) = self.processes.lock() {
-            procs.clear();
-        }
-
         let servers = self
             .servers
             .lock()
@@ -143,12 +140,25 @@ impl McpManager {
             .clone();
         let mut count = 0usize;
         let mut budget = crate::core::chat::limits::MCP_MAX_TOTAL_TOOLS;
+        let names = registry.names();
+        let processes = self
+            .processes
+            .lock()
+            .map_err(|_| ToolError::new("mcp lock"))?;
+        let live_prefixes: Vec<_> = processes.keys().map(|id| format!("mcp__{id}__")).collect();
+        for name in names.iter().filter(|name| name.starts_with("mcp__")) {
+            if live_prefixes.iter().any(|prefix| name.starts_with(prefix)) {
+                budget = budget.saturating_sub(1);
+            } else {
+                registry.unregister_dynamic(name);
+            }
+        }
+        drop(processes);
         for server in servers.into_iter().filter(|s| s.enabled) {
-            if remote_auth::uses_mcp_remote(&server) {
-                eprintln!(
-                    "MCP server `{}` skipped auto-connect (mcp-remote; use Connect in Settings)",
-                    server.id
-                );
+            if remote_auth::uses_mcp_remote(&server)
+                || remote_auth::is_builtin_github(&server)
+                || self.is_server_connected(&server.id)
+            {
                 continue;
             }
             if budget == 0 {
@@ -195,17 +205,31 @@ impl McpManager {
         remaining_budget: usize,
     ) -> Result<usize, ToolError> {
         if is_legacy_anya_ghost(server) {
-            return Err(ToolError::new("Ghost MCP is now managed by Anya Computer Use"));
+            return Err(ToolError::new(
+                "Ghost MCP is now managed by Anya Computer Use",
+            ));
         }
-        let mut proc = McpProcess::spawn(server)?;
-        let tools = proc.list_tools()?;
-        {
-            let mut procs = self
-                .processes
-                .lock()
-                .map_err(|_| ToolError::new("mcp lock"))?;
-            procs.insert(server.id.clone(), proc);
+        if !server.enabled || self.find_server(&server.id).as_ref() != Some(server) {
+            return Err(ToolError::new(
+                "MCP server is disabled or its configuration changed",
+            ));
         }
+        let (proc, tools) = McpProcess::spawn(server)?;
+        // Settings may have changed while the browser was awaiting consent.
+        let servers = self
+            .servers
+            .lock()
+            .map_err(|_| ToolError::new("mcp lock"))?;
+        if !server.enabled || !servers.contains(server) {
+            return Err(ToolError::new(
+                "MCP configuration changed during connection",
+            ));
+        }
+        self.processes
+            .lock()
+            .map_err(|_| ToolError::new("mcp lock"))?
+            .insert(server.id.clone(), proc);
+        registry.unregister_dynamic_prefix(&format!("mcp__{}__", server.id));
         let per_server_cap =
             crate::core::chat::limits::MCP_MAX_TOOLS_PER_SERVER.min(remaining_budget);
         let mut registered = 0usize;

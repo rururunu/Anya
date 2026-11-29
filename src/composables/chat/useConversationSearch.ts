@@ -17,7 +17,9 @@ import { provideConversationFind } from "./useConversationFind";
 import { tr } from "@/services/i18n";
 import type { ChatMessage } from "@/types/chat";
 import type { AppLanguage } from "@/types/setting";
+import { boundAction, type ShortcutOverrides } from "@/services/settings/workbenchShortcuts";
 interface ConversationSearchOptions {
+  shortcuts?: Ref<ShortcutOverrides>;
   listRef: Ref<HTMLElement | null>;
   stickToBottom: Ref<boolean>;
   sessionId: ComputedRef<string | undefined>;
@@ -121,9 +123,12 @@ export function useConversationSearch(options: ConversationSearchOptions) {
   }
 
   function onFindWindowKeydown(event: KeyboardEvent) {
-    const mod = event.ctrlKey || event.metaKey;
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (mod && !event.altKey && !event.shiftKey && key === "f") {
+    if (
+      event.isComposing ||
+      (event.target instanceof Element && event.target.closest(".account-dialog"))
+    )
+      return;
+    if (boundAction(event, options.shortcuts?.value) === "find") {
       event.preventDefault();
       openFind();
       return;

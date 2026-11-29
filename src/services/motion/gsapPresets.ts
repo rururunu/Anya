@@ -29,15 +29,17 @@ function onceDone(done: () => void): () => void {
 export function gsapScrollContainerTo(
   container: HTMLElement,
   target: HTMLElement,
-  opts?: { offsetY?: number; duration?: number },
+  opts?: { offsetY?: number; duration?: number; onUpdate?: () => void },
 ) {
   const offsetY = opts?.offsetY ?? 12;
+  let tween: gsap.core.Tween | undefined;
   const snap = () => {
     const next =
       container.scrollTop +
       (target.getBoundingClientRect().top - container.getBoundingClientRect().top) -
       offsetY;
     container.scrollTop = Math.max(0, next);
+    opts?.onUpdate?.();
   };
 
   safeGsap(
@@ -48,13 +50,15 @@ export function gsapScrollContainerTo(
         snap();
         return;
       }
-      gsap.to(container, {
+      tween = gsap.to(container, {
         duration: opts?.duration ?? 0.22,
-        scrollTo: { y: target, offsetY },
+        scrollTo: { y: target, offsetY, autoKill: true },
+        onUpdate: opts?.onUpdate,
       });
     },
     snap,
   );
+  return () => tween?.kill();
 }
 
 /**

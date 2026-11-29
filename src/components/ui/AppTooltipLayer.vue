@@ -121,6 +121,10 @@ onMounted(() => {
     for (const record of records) {
       if (record.type === "attributes" && record.target instanceof HTMLElement) {
         adoptTitle(record.target);
+        if (record.target === activeTarget && visible.value) {
+          text.value = activeTarget.dataset.uiTooltip ?? "";
+          void positionBubble(activeTarget);
+        }
       }
       record.addedNodes.forEach((node) => {
         if (node instanceof HTMLElement) adoptTitles(node);
@@ -174,6 +178,7 @@ onUnmounted(() => {
   box-shadow: 0 6px 18px color-mix(in srgb, #000 18%, transparent);
   font-size: 11px;
   line-height: 16px;
+  white-space: pre-line;
   pointer-events: none;
 }
 

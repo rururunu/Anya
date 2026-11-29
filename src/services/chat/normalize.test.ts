@@ -65,7 +65,7 @@ describe("normalizeChatStarted", () => {
       assistant_message: { id: "a1", role: "assistant", content: "" },
     });
     expect(started?.sessionId).toBe("s1");
-    expect(started?.userMessage.id).toBe("u1");
+    expect(started?.userMessage?.id).toBe("u1");
     expect(started?.assistantMessage.id).toBe("a1");
   });
 

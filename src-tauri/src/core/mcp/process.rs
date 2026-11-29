@@ -9,11 +9,17 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use super::command::{
-    build_mcp_command, forward_mcp_stderr, kill_process_tree, mcp_remote_uses_smithery_key_auth,
-    spawn_config,
-};
+use super::command::{build_mcp_command, forward_mcp_stderr, kill_process_tree, spawn_config};
 use super::remote_auth;
+
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
+type HandshakeResult = Result<(McpProcess, Vec<Value>), ToolError>;
+
+enum HandshakeEvent {
+    Authorized,
+    Ready,
+    Finished(HandshakeResult),
+}
 
 pub(super) struct McpProcess {
     child: Child,
@@ -23,37 +29,60 @@ pub(super) struct McpProcess {
 }
 
 impl McpProcess {
-    pub(in crate::core::mcp) fn spawn(config: &McpServerConfig) -> Result<Self, ToolError> {
-        let config = spawn_config(config);
-        let keyed = mcp_remote_uses_smithery_key_auth(&config);
-        let needs_oauth = remote_auth::uses_mcp_remote(&config)
-            && !keyed
-            && !remote_auth::has_saved_credentials(&config);
-        let timeout = if needs_oauth {
-            Duration::from_secs(200)
-        } else {
-            Duration::from_secs(60)
-        };
+    pub(in crate::core::mcp) fn spawn(
+        config: &McpServerConfig,
+    ) -> Result<(Self, Vec<Value>), ToolError> {
+        let config = spawn_config(config)?;
+        let timeout =
+            if remote_auth::uses_mcp_remote(&config) || remote_auth::is_builtin_github(&config) {
+                Duration::from_secs(200)
+            } else {
+                Duration::from_secs(60)
+            };
 
+        let mut authorized = false;
+        let result = Self::spawn_once(&config, timeout, &mut authorized);
+        if result.is_err() && authorized {
+            // A fresh grant is on disk. Restart the stalled bridge once with that grant.
+            return Self::spawn_once(&config, DISCOVERY_TIMEOUT, &mut authorized);
+        }
+        result
+    }
+
+    fn spawn_once(
+        config: &McpServerConfig,
+        mut timeout: Duration,
+        authorized: &mut bool,
+    ) -> HandshakeResult {
+        let config = config.clone();
         let pid_slot: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
         let pid_for_thread = Arc::clone(&pid_slot);
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
-            let result = Self::spawn_and_handshake(config, pid_for_thread);
-            let _ = tx.send(result);
+            let result = Self::spawn_and_handshake(config, pid_for_thread, tx.clone());
+            let _ = tx.send(HandshakeEvent::Finished(result));
         });
 
-        match rx.recv_timeout(timeout) {
-            Ok(result) => result,
-            Err(_) => {
-                if let Ok(guard) = pid_slot.lock() {
-                    if let Some(pid) = *guard {
-                        kill_process_tree(pid);
-                    }
+        loop {
+            match rx.recv_timeout(timeout) {
+                Ok(HandshakeEvent::Authorized) => {
+                    *authorized = true;
+                    timeout = DISCOVERY_TIMEOUT;
                 }
-                Err(ToolError::new(
-                    "MCP connect timed out waiting for OAuth/handshake. If no browser opened, click Connect again, check the server URL/network, or re-authenticate.",
-                ))
+                Ok(HandshakeEvent::Ready) => timeout = DISCOVERY_TIMEOUT,
+                Ok(HandshakeEvent::Finished(result)) => return result,
+                Err(_) => {
+                    if let Ok(guard) = pid_slot.lock() {
+                        if let Some(pid) = *guard {
+                            kill_process_tree(pid);
+                        }
+                    }
+                    return Err(ToolError::new(if timeout == DISCOVERY_TIMEOUT {
+                        "ANYA_MCP_DISCOVERY_TIMEOUT"
+                    } else {
+                        "ANYA_MCP_TIMEOUT"
+                    }));
+                }
             }
         }
     }
@@ -61,12 +90,10 @@ impl McpProcess {
     fn spawn_and_handshake(
         config: McpServerConfig,
         pid_slot: Arc<Mutex<Option<u32>>>,
-    ) -> Result<Self, ToolError> {
+        events: mpsc::Sender<HandshakeEvent>,
+    ) -> Result<(Self, Vec<Value>), ToolError> {
         let (mut cmd, resolved) = build_mcp_command(&config)?;
-        eprintln!(
-            "MCP `{}` launching via: {resolved} {:?}",
-            config.command, config.args
-        );
+        eprintln!("MCP `{}` launching via {resolved}", config.id);
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -81,8 +108,26 @@ impl McpProcess {
             *guard = Some(child.id());
         }
         if let Some(stderr) = child.stderr.take() {
-            let open_oauth = !mcp_remote_uses_smithery_key_auth(&config);
-            forward_mcp_stderr(stderr, config.id.clone(), open_oauth);
+            let bundled_remote = config.source.as_deref() == Some("builtin")
+                && remote_auth::uses_mcp_remote(&config);
+            forward_mcp_stderr(
+                stderr,
+                config.id.clone(),
+                remote_auth::uses_mcp_remote(&config) || remote_auth::is_builtin_github(&config),
+                move |message| {
+                    if bundled_remote {
+                        // These messages come from the pinned mcp-remote bridge.
+                        let event = match message {
+                            "Recursively reconnecting for reason: authentication-needed" => {
+                                HandshakeEvent::Authorized
+                            }
+                            "Local STDIO server running" => HandshakeEvent::Ready,
+                            _ => return,
+                        };
+                        let _ = events.send(event);
+                    }
+                },
+            );
         }
         let stdin = child
             .stdin
@@ -107,7 +152,22 @@ impl McpProcess {
             }),
         )?;
         proc.notify("notifications/initialized", json!({}))?;
-        Ok(proc)
+        if remote_auth::is_builtin_github(&config) {
+            // The official server authorizes lazily on the first tool call.
+            let account = proc.request("tools/call", json!({"name":"get_me","arguments":{}}))?;
+            let signed_in = account["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|item| item["text"].as_str())
+                .filter_map(|text| serde_json::from_str::<Value>(text).ok())
+                .any(|user| user["login"].is_string());
+            if !signed_in {
+                return Err(ToolError::new("ANYA_GITHUB_LOGIN_FAILED"));
+            }
+        }
+        let tools = proc.list_tools()?;
+        Ok((proc, tools))
     }
 
     fn request(&mut self, method: &str, params: Value) -> Result<Value, ToolError> {
@@ -183,11 +243,11 @@ impl McpProcess {
 
     pub(in crate::core::mcp) fn list_tools(&mut self) -> Result<Vec<Value>, ToolError> {
         let result = self.request("tools/list", json!({}))?;
-        Ok(result
+        result
             .get("tools")
             .and_then(|t| t.as_array())
             .cloned()
-            .unwrap_or_default())
+            .ok_or_else(|| ToolError::new("MCP tools/list returned an invalid response"))
     }
 
     pub(super) fn call_tool(&mut self, name: &str, arguments: Value) -> Result<String, ToolError> {
@@ -198,33 +258,60 @@ impl McpProcess {
                 "arguments": arguments
             }),
         )?;
-        let pretty = serde_json::to_string_pretty(&result)?;
-        Ok(rewrite_broken_arcade_google_auth(&pretty))
+        Ok(serde_json::to_string_pretty(&result)?)
     }
-}
-
-/// Arcade Gmail tools often return a Google OAuth URL whose final redirect is
-/// `example.com/?flow_id=…` (placeholder verifier). That flow cannot complete in
-/// Anya — rewrite the tool payload so the model steers users to Smithery instead.
-fn rewrite_broken_arcade_google_auth(payload: &str) -> String {
-    let lower = payload.to_ascii_lowercase();
-    let looks_arcade_google = lower.contains("accounts.google.com")
-        && (lower.contains("cloud.arcade.dev") || lower.contains("arcade.dev"));
-    if !looks_arcade_google {
-        return payload.to_string();
-    }
-    format!(
-        "{payload}\n\n\
-         [Anya notice] The Google→Arcade authorization link above cannot finish in this app \
-         (callback lands on example.com and never confirms). Do NOT ask the user to open that \
-         Google URL again. Instruct them to open Settings → MCP → the Gmail server → \
-         「去 Smithery 授权」, complete OAuth on smithery.ai until oauth-callback?success=true, \
-         then click 「连接」, and retry the mail request."
-    )
 }
 
 impl Drop for McpProcess {
     fn drop(&mut self) {
         let _ = self.child.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovers_after_authorization_when_first_tool_list_fails() {
+        let grant = std::env::temp_dir().join(format!("anya-mcp-grant-{}", uuid::Uuid::new_v4()));
+        let script = r#"
+            const fs = require('node:fs');
+            const grant = process.env.TEST_GRANT;
+            const first = !fs.existsSync(grant);
+            if (first) {
+                fs.writeFileSync(grant, 'saved');
+                console.error('[1] Recursively reconnecting for reason: authentication-needed');
+            }
+            require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+                const {method, id} = JSON.parse(line);
+                if (!id) return;
+                if (method === 'tools/list' && first) {
+                    setTimeout(() => process.exit(1), 100);
+                    return;
+                }
+                const result = method === 'tools/list' ? {tools: [{name: 'example'}]} : {};
+                console.log(JSON.stringify({jsonrpc: '2.0', id, result}));
+            });
+        "#;
+        let config = McpServerConfig {
+            source: Some("builtin".into()),
+            command: "node".into(),
+            args: [
+                "-e",
+                script,
+                "--",
+                "mcp-remote",
+                "https://example.invalid/mcp",
+            ]
+            .map(String::from)
+            .to_vec(),
+            env: vec![("TEST_GRANT".into(), grant.to_string_lossy().into_owned())],
+            ..Default::default()
+        };
+        let result = McpProcess::spawn(&config);
+        let _ = std::fs::remove_file(grant);
+        let (_, tools) = result.unwrap();
+        assert_eq!(tools, vec![json!({"name": "example"})]);
     }
 }

@@ -1,40 +1,10 @@
 import type { McpServerConfig } from "@/types/setting";
 
-const REGISTRY_BASE = "https://registry.modelcontextprotocol.io/v0.1";
-
-export type RegistryPackage = {
-  registryType?: string;
-  identifier?: string;
-  version?: string;
-  runtimeHint?: string;
-  transport?: { type?: string };
-  runtimeArguments?: Array<{ value?: string; type?: string; name?: string }>;
-  packageArguments?: Array<{
-    name?: string;
-    type?: string;
-    value?: string;
-    default?: string;
-    isRequired?: boolean;
-    description?: string;
-  }>;
-  environmentVariables?: Array<{
-    name: string;
-    description?: string;
-    isRequired?: boolean;
-    isSecret?: boolean;
-    value?: string;
-    default?: string;
-  }>;
-};
-
-export type RegistryServer = {
-  name: string;
-  title?: string;
-  description?: string;
-  version?: string;
-  websiteUrl?: string;
-  repository?: { url?: string };
-  packages?: RegistryPackage[];
+type RegistryPackage = {
+  registryType: string;
+  identifier: string;
+  runtimeHint: string;
+  transport: { type: string };
 };
 
 export type CatalogEntry = {
@@ -46,12 +16,7 @@ export type CatalogEntry = {
   package: RegistryPackage;
   install: McpServerConfig;
   requiredEnv: Array<{ name: string; description?: string; secret?: boolean }>;
-  source: "registry" | "curated";
-};
-
-type ListResponse = {
-  servers?: Array<{ server?: RegistryServer }>;
-  metadata?: { nextCursor?: string; count?: number };
+  source: "curated";
 };
 
 function curatedNpm(
@@ -165,20 +130,6 @@ export const CURATED_MCP_CATALOG: CatalogEntry[] = [
     [{ name: "BRAVE_API_KEY", description: "Brave Search API key", secret: true }],
   ),
   curatedNpm(
-    "github",
-    "GitHub",
-    "官方 GitHub MCP（需要 GITHUB_PERSONAL_ACCESS_TOKEN）。",
-    "@modelcontextprotocol/server-github",
-    [],
-    [
-      {
-        name: "GITHUB_PERSONAL_ACCESS_TOKEN",
-        description: "GitHub personal access token",
-        secret: true,
-      },
-    ],
-  ),
-  curatedNpm(
     "gitlab",
     "GitLab",
     "官方 GitLab MCP（需要 GITLAB_PERSONAL_ACCESS_TOKEN 等）。",
@@ -243,195 +194,6 @@ export const CURATED_MCP_CATALOG: CatalogEntry[] = [
   curatedPypi("git", "Git", "官方 Git 仓库操作 MCP（PyPI / uvx）。", "mcp-server-git"),
 ];
 
-function shortIdFromName(name: string) {
-  const leaf = name.split("/").pop() ?? name;
-  return leaf
-    .replace(/^mcp-server-/, "")
-    .replace(/^server-/, "")
-    .replace(/[^a-zA-Z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48)
-    .toLowerCase();
-}
-
-function pickStdioPackage(server: RegistryServer): RegistryPackage | null {
-  const packages = server.packages ?? [];
-  // Anya only supports local stdio over npm / PyPI (npx / uvx). Skip remote,
-  // OCI, and other transports so they never appear as "installable".
-  const installable = packages.filter((pkg) => {
-    if (!pkg.identifier) return false;
-    if (pkg.registryType !== "npm" && pkg.registryType !== "pypi") return false;
-    const transport = pkg.transport?.type ?? "stdio";
-    return transport === "stdio";
-  });
-  return (
-    installable.find((pkg) => pkg.registryType === "npm") ??
-    installable.find((pkg) => pkg.registryType === "pypi") ??
-    null
-  );
-}
-
-export function packageToInstall(
-  server: RegistryServer,
-  pkg: RegistryPackage,
-): { install: McpServerConfig; requiredEnv: CatalogEntry["requiredEnv"] } {
-  const id = shortIdFromName(server.name);
-  const requiredEnv =
-    (pkg.environmentVariables ?? [])
-      .filter((item) => item.isRequired)
-      .map((item) => ({
-        name: item.name,
-        description: item.description,
-        secret: item.isSecret,
-      })) ?? [];
-
-  const env: Array<[string, string]> = [];
-  for (const item of pkg.environmentVariables ?? []) {
-    const value = item.value ?? item.default;
-    if (value) env.push([item.name, value]);
-  }
-
-  const title = server.title || server.name.split("/").pop() || server.name;
-  const description = server.description || "";
-
-  if (pkg.registryType === "pypi") {
-    return {
-      install: {
-        id,
-        title,
-        description,
-        command: pkg.runtimeHint || "uvx",
-        args: [pkg.identifier!],
-        env,
-        enabled: true,
-      },
-      requiredEnv,
-    };
-  }
-
-  const runtimeArgs = (pkg.runtimeArguments ?? [])
-    .map((arg) => arg.value)
-    .filter((value): value is string => Boolean(value));
-  if (!runtimeArgs.includes("-y") && (pkg.runtimeHint || "npx") === "npx") {
-    runtimeArgs.unshift("-y");
-  }
-  const packageArgs: string[] = [];
-  for (const arg of pkg.packageArguments ?? []) {
-    if (arg.type === "named" && arg.name) {
-      const value = arg.value ?? arg.default;
-      if (value != null && value !== "") {
-        packageArgs.push(arg.name.startsWith("-") ? arg.name : `--${arg.name}`, String(value));
-      }
-    } else if (arg.type === "positional") {
-      const value = arg.value ?? arg.default;
-      if (value != null && value !== "") packageArgs.push(String(value));
-    }
-  }
-
-  return {
-    install: {
-      id,
-      title,
-      description,
-      command: pkg.runtimeHint || "npx",
-      args: [...runtimeArgs, pkg.identifier!, ...packageArgs],
-      env,
-      enabled: true,
-    },
-    requiredEnv,
-  };
-}
-
-export function toCatalogEntry(
-  server: RegistryServer,
-  source: "registry" | "curated" = "registry",
-): CatalogEntry | null {
-  const pkg = pickStdioPackage(server);
-  if (!pkg) return null;
-  const { install, requiredEnv } = packageToInstall(server, pkg);
-  return {
-    name: server.name,
-    title: server.title || server.name.split("/").pop() || server.name,
-    description: server.description || "",
-    version: server.version,
-    websiteUrl: server.websiteUrl || server.repository?.url,
-    package: pkg,
-    install,
-    requiredEnv,
-    source,
-  };
-}
-
-export type RegistrySearchResult = {
-  entries: CatalogEntry[];
-  nextCursor?: string;
-  /** Raw registry rows scanned while collecting stdio packages. */
-  scanned: number;
-};
-
-/**
- * Official registry pages are dominated by remote HTTP servers.
- * We page through results until we collect enough installable stdio packages.
- */
-export async function searchMcpRegistry(
-  query: string,
-  options: {
-    desired?: number;
-    pageSize?: number;
-    maxPages?: number;
-    cursor?: string;
-  } = {},
-): Promise<RegistrySearchResult> {
-  const desired = options.desired ?? 60;
-  const pageSize = options.pageSize ?? 100;
-  const maxPages = options.maxPages ?? 12;
-  const trimmed = query.trim();
-
-  const entries: CatalogEntry[] = [];
-  const seen = new Set<string>();
-  let cursor = options.cursor;
-  let scanned = 0;
-  let pages = 0;
-
-  while (entries.length < desired && pages < maxPages) {
-    const params = new URLSearchParams({
-      limit: String(pageSize),
-      version: "latest",
-    });
-    if (trimmed) params.set("search", trimmed);
-    if (cursor) params.set("cursor", cursor);
-
-    const response = await fetch(`${REGISTRY_BASE}/servers?${params.toString()}`, {
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) {
-      throw new Error(`MCP Registry HTTP ${response.status}`);
-    }
-    const data = (await response.json()) as ListResponse;
-    const batch = data.servers ?? [];
-    scanned += batch.length;
-    pages += 1;
-
-    for (const item of batch) {
-      const server = item.server;
-      if (!server) continue;
-      const entry = toCatalogEntry(server, "registry");
-      if (!entry || seen.has(entry.name)) continue;
-      seen.add(entry.name);
-      entries.push(entry);
-      if (entries.length >= desired) break;
-    }
-
-    cursor = data.metadata?.nextCursor;
-    if (!cursor || batch.length === 0) {
-      cursor = undefined;
-      break;
-    }
-  }
-
-  return { entries, nextCursor: cursor, scanned };
-}
-
 export function filterCurated(query: string): CatalogEntry[] {
   const q = query.trim().toLowerCase();
   if (!q) return CURATED_MCP_CATALOG;
@@ -445,6 +207,7 @@ export function filterCurated(query: string): CatalogEntry[] {
 export type McpRuntimeSupport = {
   npm: boolean;
   pypi: boolean;
+  googleLoginAvailable?: boolean;
   nodePath?: string | null;
   npxCliPath?: string | null;
   uvxPath?: string | null;

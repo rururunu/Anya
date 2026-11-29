@@ -23,6 +23,9 @@ pub struct ImageGenSendOptions {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatSendRequest {
+    /// Set by the local desktop dispatcher when it dequeues an authenticated phone request.
+    #[serde(default)]
+    pub staged_phone_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captured_context: Option<crate::core::runtime::RequestContext>,
     pub message: String,
@@ -57,6 +60,7 @@ pub struct ChatSendRequest {
 /// Optional per-send settings that override global settings for one conversation.
 #[derive(Debug, Clone, Default)]
 pub struct ChatSendOverrides {
+    pub scheduled: bool,
     pub captured_context: Option<crate::core::runtime::RequestContext>,
     pub model_id: Option<String>,
     pub model_provider: Option<String>,
@@ -70,6 +74,7 @@ pub struct ChatSendOverrides {
 impl ChatSendOverrides {
     pub fn from_request(request: &ChatSendRequest) -> Self {
         Self {
+            scheduled: false,
             captured_context: request.captured_context.clone(),
             model_id: request.model_id.clone(),
             model_provider: request.model_provider.clone(),
@@ -122,7 +127,7 @@ pub struct ChatCancelRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ChatStartedEvent {
     pub session_id: String,
-    pub user_message: ChatMessage,
+    pub user_message: Option<ChatMessage>,
     pub assistant_message: ChatMessage,
     #[serde(default)]
     pub resume_plan: bool,
@@ -472,7 +477,7 @@ mod tests {
         };
         let event = ChatStartedEvent {
             session_id: "s1".into(),
-            user_message: message.clone(),
+            user_message: Some(message.clone()),
             assistant_message: message,
             resume_plan: true,
         };

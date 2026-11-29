@@ -1,5 +1,5 @@
 <template>
-  <div v-if="files.length" class="presented-files">
+  <div v-if="files.length" class="presented-files" :class="{ 'separate-bubbles': separateBubbles }">
     <div class="delivery-grid">
       <div v-for="file in visible" :key="file.absolutePath" class="delivery-card">
         <button
@@ -20,6 +20,16 @@
             </span>
             <span class="delivery-meta">{{ sizeLabel(file.size) }}</span>
           </span>
+        </button>
+        <button
+          v-if="separateBubbles"
+          type="button"
+          class="delivery-reveal"
+          :aria-label="tr(settingStore.language, 'replyToMessage', { message: file.name })"
+          :title="tr(settingStore.language, 'quoteReply')"
+          @click="emit('reply', file.name + ' · ' + file.absolutePath)"
+        >
+          <Reply :size="15" />
         </button>
         <button
           v-if="isPreviewable(file.name)"
@@ -48,7 +58,7 @@
       </div>
     </div>
     <button
-      v-if="files.length > 4"
+      v-if="!separateBubbles && files.length > 4"
       class="delivery-toggle"
       type="button"
       :aria-expanded="expanded"
@@ -62,7 +72,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { FolderOpen, ExternalLink, ChevronDown, ChevronUp } from "@lucide/vue";
+import { FolderOpen, ExternalLink, ChevronDown, ChevronUp, Reply } from "@lucide/vue";
 import DeliveryFileIcon from "./DeliveryFileIcon.vue";
 import { presentedFiles, type PresentedFile } from "@/services/chat/presentedFiles";
 import { openInDefaultApp, revealInExplorer } from "@/services/ipc";
@@ -71,13 +81,15 @@ import { useSettingStore } from "@/stores/setting";
 import type { ChatMessage } from "@/types/chat";
 import type { UiI18nKey } from "@/services/locales/ui";
 
-const props = defineProps<{ message: ChatMessage }>();
-const emit = defineEmits<{ previewImage: [source: string] }>();
+const props = defineProps<{ message: ChatMessage; separateBubbles?: boolean }>();
+const emit = defineEmits<{ previewImage: [source: string]; reply: [text: string] }>();
 const settingStore = useSettingStore();
 const t = (key: UiI18nKey) => tr(settingStore.language, key);
 const files = computed(() => presentedFiles(props.message));
 const expanded = ref(false);
-const visible = computed(() => (expanded.value ? files.value : files.value.slice(0, 4)));
+const visible = computed(() =>
+  props.separateBubbles || expanded.value ? files.value : files.value.slice(0, 4),
+);
 const busy = ref(new Set<string>());
 const errors = ref<Record<string, boolean>>({});
 function extension(name: string) {
@@ -142,6 +154,19 @@ async function act(file: PresentedFile, action: "open" | "reveal") {
   text-align: left;
   color: var(--peek-text);
   cursor: pointer;
+}
+
+.separate-bubbles {
+  margin-top: 0;
+}
+.separate-bubbles .delivery-grid {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 24rem;
+}
+.separate-bubbles .delivery-card {
+  border: 0;
+  background: var(--schedule-bubble-bg);
+  border-radius: var(--schedule-bubble-radius);
 }
 .delivery-icon {
   flex: none;

@@ -202,6 +202,13 @@ pub fn get_anya_user_dir() -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn open_anya_user_dir(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_path(get_anya_user_dir()?, None::<String>)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn open_plugins_dir(app: AppHandle) -> Result<(), String> {
     let dir = plugins_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

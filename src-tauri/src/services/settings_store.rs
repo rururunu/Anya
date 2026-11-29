@@ -376,7 +376,10 @@ pub fn persist_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), S
 
 pub(crate) fn external_plugin_gateway_enabled(app: &AppHandle) -> bool {
     app.try_state::<SettingsState>().is_some_and(|state| {
-        state.settings.lock().is_ok_and(|settings| settings.external_plugin_gateway_enabled)
+        state
+            .settings
+            .lock()
+            .is_ok_and(|settings| settings.external_plugin_gateway_enabled)
     })
 }
 
@@ -442,6 +445,11 @@ pub fn update_settings<R>(
     )?;
     if previous != next {
         apply_changed_runtime_settings(Some(&previous), &next);
+        if previous.language != next.language {
+            if let Err(error) = crate::update_tray_language(app, next.language) {
+                tracing::warn!(%error, "failed to update tray menu language");
+            }
+        }
         if previous.external_plugin_gateway_enabled != next.external_plugin_gateway_enabled {
             crate::core::context::providers::local_api::configure_gateway(
                 app,
@@ -458,9 +466,7 @@ pub fn update_settings<R>(
         {
             crate::services::webview_theme::apply_webview_theme(app, &next);
         }
-        if previous.mcp_servers != next.mcp_servers
-            || previous.smithery_api_key != next.smithery_api_key
-        {
+        if previous.mcp_servers != next.mcp_servers {
             register_enabled_mcp_tools(app);
         }
         broadcast_settings(app, &next);
@@ -500,15 +506,17 @@ fn apply_changed_runtime_settings(previous: Option<&AppSettings>, settings: &App
     if changed!(primary_hotkey) {
         crate::services::hotkey::configure_primary_hotkey(&settings.primary_hotkey);
     }
-    if changed!(primary_hotkey_enabled) {
-        crate::services::hotkey::configure_primary_hotkey_enabled(settings.primary_hotkey_enabled);
+    if changed!(primary_hotkey_enabled, primary_hotkey) {
+        crate::services::hotkey::configure_primary_hotkey_enabled(
+            settings.primary_hotkey_enabled && !settings.primary_hotkey.is_empty(),
+        );
     }
     if changed!(secondary_hotkey) {
         crate::services::hotkey::configure_secondary_hotkey(&settings.secondary_hotkey);
     }
-    if changed!(secondary_hotkey_enabled) {
+    if changed!(secondary_hotkey_enabled, secondary_hotkey) {
         crate::services::hotkey::configure_secondary_hotkey_enabled(
-            settings.secondary_hotkey_enabled,
+            settings.secondary_hotkey_enabled && !settings.secondary_hotkey.is_empty(),
         );
     }
     if changed!(tool_approval_mode) {
@@ -531,7 +539,7 @@ fn apply_changed_runtime_settings(previous: Option<&AppSettings>, settings: &App
     if changed!(lsp_enabled, lsp_servers) {
         crate::core::lsp::shared_lsp_manager().configure(settings);
     }
-    if changed!(mcp_servers, smithery_api_key) {
+    if changed!(mcp_servers) {
         crate::core::mcp::shared_mcp_manager().configure(settings);
     }
     if changed!(enabled_builtin_skills) {

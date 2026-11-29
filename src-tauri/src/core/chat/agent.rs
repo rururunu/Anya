@@ -19,7 +19,7 @@ use super::agent_loop::challenge::push_challenge_message;
 use super::agent_loop::challenge::{ChallengeOutcome, CompletionGate};
 use super::agent_loop::failure::{FailureAction, FailureBreaker};
 use super::agent_loop::mid_turn_compact;
-use super::agent_loop::post_edit_verify::{verify_feedback_content, VerificationQueue};
+use super::agent_loop::post_edit_verify::{verify_feedback_content, VerificationReport};
 use super::agent_loop::soft_inject::drain_soft_injects;
 use super::agent_loop::stream_turn::{self, StreamTurnResult};
 use super::agent_loop::tools::ToolExecutor;
@@ -182,7 +182,6 @@ impl AgentRunner {
         let mut failure_breaker = FailureBreaker::new();
         let mut completion_gate = CompletionGate::new();
         completion_gate.set_workspace_root(tool_ctx.workspace_root.clone());
-        let mut verification_queue = VerificationQueue::default();
         let mut task_state = super::agent_loop::task_state::TaskState::new(&request);
         let mut criteria_retries = 0u32;
         let mut progress_evidence = std::collections::HashSet::new();
@@ -191,7 +190,7 @@ impl AgentRunner {
             completion_gate.require_image();
         }
         if crate::core::chat::session_origin::shared_session_origin_store()
-            .is_companion(tool_ctx.root_session_id())
+            .recipient(&tool_ctx.assistant_message_id).is_some()
         {
             completion_gate.require_share_deliverable();
         }
@@ -207,7 +206,24 @@ impl AgentRunner {
         // authorize, not by shrinking this frozen set.
         let mut frozen_tools: Option<std::sync::Arc<[serde_json::Value]>> = None;
 
+        let base_tool_ctx = tool_ctx;
         loop {
+            let tool_ctx = crate::core::tools::dsh::worktree::context(&base_tool_ctx)
+                .map_err(|error| ProviderError::message(error.to_string()))?;
+            completion_gate.set_workspace_root(tool_ctx.workspace_root.clone());
+            if tool_ctx.workspace_root != base_tool_ctx.workspace_root {
+                let text = format!("Current session Git worktree and working directory: {}", tool_ctx.workspace_root.display());
+                if !request.messages.iter().any(|m| m.id == "session-worktree" && m.content == text) {
+                    request.messages.retain(|m| m.id != "session-worktree");
+                    let mut message = crate::core::chat::conversation_manager::create_message(
+                        &request.session_id, Role::System, text, MessageStatus::Done,
+                    );
+                    message.id = "session-worktree".into();
+                    request.messages.insert(1.min(request.messages.len()), message);
+                }
+            } else {
+                request.messages.retain(|m| m.id != "session-worktree");
+            }
             let permission_mode = crate::core::tools::tool_approval::shared_tool_approval_store()
                 .mode_for_session(tool_ctx.root_session_id());
             let policy = match permission_mode {
@@ -419,10 +435,19 @@ impl AgentRunner {
                         .await;
                     break;
                 }
-                let mut pending = std::mem::take(&mut verification_queue);
-                let verify_ctx = tool_ctx.clone();
+                let pending = std::mem::take(&mut tool_executor.verification);
+                let mut verify_ctx = tool_ctx.clone();
                 let report =
-                    tauri::async_runtime::spawn_blocking(move || pending.run_pending(&verify_ctx))
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let mut combined = VerificationReport::default();
+                        for (root, mut queue) in pending {
+                            verify_ctx.workspace_root = root;
+                            let report = queue.run_pending(&verify_ctx);
+                            combined.outcomes.extend(report.outcomes);
+                            combined.verified_paths.extend(report.verified_paths);
+                        }
+                        combined
+                    })
                         .await
                         .map_err(|e| {
                             ProviderError::message(format!("verification task failed: {e}"))
@@ -565,13 +590,12 @@ impl AgentRunner {
                     .await?
             } else {
                 tool_executor
-                    .execute_tools_serial(&tool_calls, &tool_ctx, &cancelled)
+                    .execute_tools_serial(&tool_calls, &base_tool_ctx, &cancelled)
                     .await?
             };
 
             let mut user_denied = false;
             completion_gate.record_tool_outcomes(&self.tools, &outcomes);
-            verification_queue.record(&outcomes, &tool_ctx.workspace_root);
             for outcome in &outcomes {
                 if outcome.success
                     && !matches!(

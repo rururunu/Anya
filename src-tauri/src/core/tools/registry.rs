@@ -66,6 +66,13 @@ impl ToolRegistry {
         self.invalidate_schema_cache();
     }
 
+    pub fn unregister_dynamic(&self, name: &str) {
+        if let Ok(mut guard) = self.dynamic.write() {
+            guard.remove(name);
+        }
+        self.invalidate_schema_cache();
+    }
+
     pub fn unregister_dynamic_prefix(&self, prefix: &str) {
         if let Ok(mut guard) = self.dynamic.write() {
             guard.retain(|name, _| !name.starts_with(prefix));
@@ -78,7 +85,9 @@ impl ToolRegistry {
         if let Some(tool) = self.tools.get(name.trim()) {
             return Some(Arc::clone(tool));
         }
-        let legacy_computer = name.trim().strip_prefix("plugin_computer-use__")
+        let legacy_computer = name
+            .trim()
+            .strip_prefix("plugin_computer-use__")
             .map(|local| format!("computer_{local}"));
         let name = match legacy_computer.as_deref() {
             Some(alias) if self.tools.contains_key(alias) => alias,

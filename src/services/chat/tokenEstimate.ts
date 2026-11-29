@@ -1,6 +1,7 @@
 import type { ChatMessage } from "@/types/chat";
 
 const CHARS_PER_TOKEN = 4;
+export const CONTEXT_USAGE_WARNING_RATIO = 0.7;
 const IMAGE_TOKEN_ESTIMATE = 1000;
 
 export function estimateTextTokens(text: string | undefined): number {

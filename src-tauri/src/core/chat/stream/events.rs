@@ -42,7 +42,6 @@ pub(crate) fn finish_success(
         reasoning,
         finish_reason: finish_reason.clone().or(Some("stop".to_string())),
     });
-    crate::core::bots::note_run_finished(session_id, &content, true);
     if let Some(user) = current_user.clone() {
         let memory_session = session_id.to_string();
         tauri::async_runtime::spawn_blocking(move || {
@@ -75,7 +74,7 @@ pub(crate) fn enrich_from_work_timeline(
         match item {
             WorkTimelineItem::Content { content: text, .. } => timeline_content.push_str(text),
             WorkTimelineItem::Reasoning { content: text, .. } => timeline_reasoning.push_str(text),
-            WorkTimelineItem::Tool { .. } | WorkTimelineItem::Inject { .. } => {}
+            WorkTimelineItem::Tool { .. } | WorkTimelineItem::Inject { .. } | WorkTimelineItem::Progress { .. } => {}
         }
     }
 
@@ -120,7 +119,6 @@ pub(crate) fn finish_with_error(
         message_id: message_id.to_string(),
         message: content.clone(),
     });
-    crate::core::bots::note_run_finished(session_id, &content, false);
 }
 
 pub(crate) fn non_empty_string(value: String) -> Option<String> {
@@ -237,6 +235,11 @@ pub(crate) fn handle_stream_event(
             StreamEventOutcome::Continue
         }
         StreamEvent::Status { kind } => {
+            if let Some(note) = kind.strip_prefix("agent_progress:") {
+                ctx.conversation.append_work_timeline_text(
+                    ctx.session_id, ctx.assistant_message_id, TimelineTextKind::Progress, note,
+                );
+            }
             if kind.starts_with("stream_retry") {
                 ctx.content.truncate(*ctx.stable_content_len);
                 ctx.reasoning.truncate(*ctx.stable_reasoning_len);

@@ -1,16 +1,11 @@
 import { defineStore } from "pinia";
 
-import {
-  checkForAppUpdate,
-  clearCachedUpdate,
-  installCachedUpdate,
-  type UpdaterProgress,
-} from "@/services/updater";
+import { checkForAppUpdate, installCachedUpdate, type UpdaterProgress } from "@/services/updater";
 
 type UpdaterStatus = "idle" | "checking" | "available" | "up-to-date" | "downloading" | "error";
 
-/** How often to re-check while the app stays open. */
-const UPDATE_POLL_INTERVAL_MS = 4 * 60 * 60 * 1000;
+/** How often to look for a release while the app stays open. */
+const UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000;
 
 export const useUpdaterStore = defineStore("updater", {
   state: () => ({
@@ -18,6 +13,10 @@ export const useUpdaterStore = defineStore("updater", {
     latestVersion: "",
     releaseNotes: "",
     errorMessage: "",
+    packageReady: false,
+    prefetchedVersion: "",
+    prefetching: false,
+    manualEpoch: 0,
     progress: {
       phase: "idle",
       downloadedBytes: 0,
@@ -38,58 +37,87 @@ export const useUpdaterStore = defineStore("updater", {
   actions: {
     async check(options: { silent?: boolean } = {}) {
       if (this.status === "checking" || this.status === "downloading") return;
-      if (this.progress.phase === "installing") return;
+      if (this.progress.phase === "installing" || this.progress.phase === "relaunching") return;
 
       const silent = Boolean(options.silent);
+      if (silent && this.prefetching) return;
 
-      // Silent polls must not flash the "checking" UI or clear an available update.
+      const seenManual = this.manualEpoch;
+      if (!silent) this.manualEpoch += 1;
+
       if (!silent) {
         this.status = "checking";
         this.errorMessage = "";
         this.progress = { phase: "checking", downloadedBytes: 0, totalBytes: 0 };
+      } else {
+        this.prefetching = true;
       }
 
-      const result = await checkForAppUpdate();
-      this.lastCheckedAt = Date.now();
+      try {
+        const result = await checkForAppUpdate({ download: silent });
+        this.lastCheckedAt = Date.now();
 
-      // Ignore late results if install started while we were checking.
-      if (this.progress.phase === "downloading" || this.progress.phase === "installing") return;
-
-      if (result.status === "available") {
-        this.status = "available";
-        this.latestVersion = result.version;
-        this.releaseNotes = result.notes;
-        this.errorMessage = "";
-        if (!silent) {
-          this.progress = { phase: "idle", downloadedBytes: 0, totalBytes: 0 };
+        const statusNow = this.status as UpdaterStatus;
+        if (
+          statusNow === "downloading" ||
+          this.progress.phase === "installing" ||
+          this.progress.phase === "relaunching"
+        ) {
+          return;
         }
-        return;
-      }
 
-      if (result.status === "up-to-date") {
-        this.status = "up-to-date";
+        if (silent && seenManual !== this.manualEpoch) {
+          if (result.status === "available" && result.downloaded) {
+            this.prefetchedVersion = result.version;
+            if (this.latestVersion === result.version) this.packageReady = true;
+          }
+          return;
+        }
+
+        if (result.status === "available") {
+          if (result.downloaded) this.prefetchedVersion = result.version;
+          const ready = result.downloaded || this.prefetchedVersion === result.version;
+          if (silent && !ready) return;
+
+          this.status = "available";
+          this.latestVersion = result.version;
+          this.releaseNotes = result.notes;
+          this.errorMessage = "";
+          this.packageReady = ready;
+          if (!silent) {
+            this.progress = { phase: "idle", downloadedBytes: 0, totalBytes: 0 };
+          }
+          return;
+        }
+
+        if (result.status === "up-to-date") {
+          this.status = "up-to-date";
+          this.latestVersion = "";
+          this.releaseNotes = "";
+          this.errorMessage = "";
+          this.packageReady = false;
+          this.prefetchedVersion = "";
+          if (!silent) {
+            this.progress = { phase: "idle", downloadedBytes: 0, totalBytes: 0 };
+          }
+          return;
+        }
+
+        if (silent) {
+          if (this.status === "checking") this.status = "idle";
+          return;
+        }
+
+        this.packageReady = false;
+        this.prefetchedVersion = "";
+        this.status = "error";
         this.latestVersion = "";
         this.releaseNotes = "";
-        this.errorMessage = "";
-        clearCachedUpdate();
-        if (!silent) {
-          this.progress = { phase: "idle", downloadedBytes: 0, totalBytes: 0 };
-        }
-        return;
+        this.errorMessage = result.reason;
+        this.progress = { phase: "idle", downloadedBytes: 0, totalBytes: 0 };
+      } finally {
+        if (silent) this.prefetching = false;
       }
-
-      if (silent) {
-        // Keep prior UI + cached update on network blips; don't surface poll errors.
-        if (this.status === "checking") this.status = "idle";
-        return;
-      }
-
-      clearCachedUpdate();
-      this.status = "error";
-      this.latestVersion = "";
-      this.releaseNotes = "";
-      this.errorMessage = result.reason;
-      this.progress = { phase: "idle", downloadedBytes: 0, totalBytes: 0 };
     },
 
     async install() {
@@ -97,7 +125,9 @@ export const useUpdaterStore = defineStore("updater", {
 
       this.status = "downloading";
       this.errorMessage = "";
-      this.progress = { phase: "downloading", downloadedBytes: 0, totalBytes: 0 };
+      this.progress = this.packageReady
+        ? { phase: "installing", downloadedBytes: 0, totalBytes: 0 }
+        : { phase: "downloading", downloadedBytes: 0, totalBytes: 0 };
 
       try {
         await installCachedUpdate((progress) => {

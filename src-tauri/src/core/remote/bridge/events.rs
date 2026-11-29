@@ -6,7 +6,7 @@ use super::super::protocol::ServerMessage;
 use super::{broadcast_server_message, run_state_for, set_run_state, RemoteRunState};
 use crate::core::event::BusEvent;
 
-pub fn on_bus_event(event: &BusEvent) {
+pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
     match event {
         BusEvent::ChatStarted {
             session_id,
@@ -19,14 +19,14 @@ pub fn on_bus_event(event: &BusEvent) {
                 name: "chat.started".into(),
                 data: json!({
                     "sessionId": session_id,
-                    "userMessage": {
+                    "userMessage": (!user_message.is_schedule_trigger()).then(|| json!({
                         "id": user_message.id,
                         "sessionId": user_message.session_id,
                         "role": "User",
                         "content": user_message.content,
                         "status": "Complete",
                         "createdAtEpochMs": user_message.timestamp,
-                    },
+                    })),
                     "assistantMessage": {
                         "id": assistant_message.id,
                         "sessionId": assistant_message.session_id,
@@ -64,7 +64,7 @@ pub fn on_bus_event(event: &BusEvent) {
             message_id,
             content,
             reasoning,
-            ..
+            finish_reason,
         } => {
             let waiting_plan = crate::core::tools::plan_mode::shared_plan_mode_store()
                 .is_awaiting_approval(session_id)
@@ -73,6 +73,39 @@ pub fn on_bus_event(event: &BusEvent) {
                 set_run_state(session_id, RemoteRunState::WaitingApproval);
             } else {
                 set_run_state(session_id, RemoteRunState::Idle);
+            }
+            let recipient = crate::core::chat::session_origin::shared_session_origin_store()
+                .finish_turn(message_id);
+            if let Some(device) = recipient
+                .as_ref()
+                .filter(|_| should_notify_completion(waiting_plan, finish_reason.as_deref()))
+            {
+                let device = device.clone();
+                let app = app.clone();
+                let payload = json!({"sessionId": session_id, "messageId": message_id});
+                tauri::async_runtime::spawn(async move {
+                    let event = match super::super::delivery::enqueue_async(
+                        &app,
+                        "completion",
+                        Some(&device),
+                        payload.clone(),
+                    )
+                    .await
+                    {
+                        Ok(()) => "delivery.ready",
+                        Err(error) => {
+                            tracing::warn!(%error, "Could not persist phone completion");
+                            "chat.completion"
+                        }
+                    };
+                    super::send_to_companion(
+                        Some(device),
+                        &ServerMessage::Event {
+                            name: event.into(),
+                            data: payload.as_object().cloned().unwrap_or_default(),
+                        },
+                    );
+                });
             }
             let completed_at = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -86,6 +119,7 @@ pub fn on_bus_event(event: &BusEvent) {
                     "content": content,
                     "reasoning": reasoning,
                     "completedAtEpochMs": completed_at,
+                    "requestOrigin": if recipient.is_some() { "companion" } else { "desktop" },
                 })
                 .as_object()
                 .cloned()
@@ -213,6 +247,8 @@ pub fn on_bus_event(event: &BusEvent) {
             message_id,
             message,
         } => {
+            crate::core::chat::session_origin::shared_session_origin_store()
+                .finish_turn(message_id);
             set_run_state(session_id, RemoteRunState::Error);
             broadcast_server_message(&ServerMessage::Event {
                 name: "chat.error".into(),
@@ -278,6 +314,7 @@ pub fn on_bus_event(event: &BusEvent) {
             });
         }
         BusEvent::FileOffer {
+            recipient,
             session_id,
             offer_id,
             path,
@@ -287,42 +324,49 @@ pub fn on_bus_event(event: &BusEvent) {
             size,
             workspace_id,
         } => {
-            broadcast_server_message(&ServerMessage::Event {
-                name: "file.offer".into(),
-                data: json!({
-                    "sessionId": session_id,
-                    "offerId": offer_id,
-                    "path": path,
-                    "name": name,
-                    "mime": mime,
-                    "size": size,
-                    "workspaceId": workspace_id,
-                })
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
-            });
+            super::send_to_companion(
+                recipient.clone(),
+                &ServerMessage::Event {
+                    name: "file.offer".into(),
+                    data: json!({
+                        "sessionId": session_id,
+                        "offerId": offer_id,
+                        "path": path,
+                        "name": name,
+                        "mime": mime,
+                        "size": size,
+                        "workspaceId": workspace_id,
+                    })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                },
+            );
         }
         BusEvent::UrlOffer {
+            recipient,
             session_id,
             offer_id,
             label,
             origin_url,
             public_url,
         } => {
-            broadcast_server_message(&ServerMessage::Event {
-                name: "url.offer".into(),
-                data: json!({
-                    "sessionId": session_id,
-                    "offerId": offer_id,
-                    "label": label,
-                    "originUrl": origin_url,
-                    "publicUrl": public_url,
-                })
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
-            });
+            super::send_to_companion(
+                recipient.clone(),
+                &ServerMessage::Event {
+                    name: "url.offer".into(),
+                    data: json!({
+                        "sessionId": session_id,
+                        "offerId": offer_id,
+                        "label": label,
+                        "originUrl": origin_url,
+                        "publicUrl": public_url,
+                    })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                },
+            );
         }
         BusEvent::PathPermissionRequest {
             session_id,
@@ -444,5 +488,33 @@ pub fn on_bus_event(event: &BusEvent) {
             });
         }
         _ => {}
+    }
+}
+
+fn should_notify_completion(waiting_plan: bool, finish_reason: Option<&str>) -> bool {
+    !waiting_plan
+        && matches!(
+            finish_reason,
+            None | Some("stop" | "end_turn" | "stop_sequence" | "completed")
+        )
+}
+
+#[cfg(test)]
+mod completion_tests {
+    use super::should_notify_completion;
+
+    #[test]
+    fn only_finished_replies_notify() {
+        assert!(should_notify_completion(false, Some("end_turn")));
+        assert!(should_notify_completion(false, Some("stop")));
+        assert!(!should_notify_completion(true, Some("stop")));
+        for reason in [
+            "user_paused",
+            "cancelled",
+            "unverified_completion",
+            "max_steps",
+        ] {
+            assert!(!should_notify_completion(false, Some(reason)));
+        }
     }
 }

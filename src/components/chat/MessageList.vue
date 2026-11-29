@@ -1,7 +1,10 @@
 <template>
   <div
     class="message-list-shell"
-    :class="[{ 'has-find': findOpen }, `page-style-${pageStyle || 'work'}`]"
+    :class="[
+      { 'has-find': findOpen, 'has-history': hasMessageHistory },
+      `page-style-${pageStyle || 'work'}`,
+    ]"
   >
     <div
       v-if="findOpen"
@@ -56,28 +59,36 @@
       </button>
     </div>
 
-    <nav
-      v-if="userMessages.length"
-      ref="railRef"
-      class="message-preview-rail"
-      tabindex="0"
-      :aria-label="tr(settingStore.language, 'userMessageNav')"
-      @keydown="onRailKeydown($event, scrollToMessage)"
+    <MessageHistoryRail
+      v-if="hasMessageHistory && !findOpen"
+      :key="sessionId"
+      :messages="userMessages"
+      :active-id="activeUserMessageId"
+      :language="settingStore.language"
+      :message-title="messagePreview"
+      :reply-summary="replySummary"
+      @jump="jumpToHistory"
+      @wheel-list="scrollFromHistory"
     >
-      <button
-        v-for="(message, index) in userMessages"
-        :key="message.id"
-        type="button"
-        class="message-preview-mark"
-        :class="{ active: message.id === activeUserMessageId }"
-        :aria-label="tr(settingStore.language, 'jumpMessage', { count: index + 1 })"
-        :aria-current="message.id === activeUserMessageId ? 'true' : undefined"
-        @click="scrollToMessage(message.id)"
-      >
-        <span class="mark-line" aria-hidden="true"></span>
-        <span class="message-preview-tooltip">{{ messagePreview(message) }}</span>
-      </button>
-    </nav>
+      <template #actions="{ message }">
+        <button
+          v-if="userContent(message).message.trim()"
+          type="button"
+          class="message-preview-copy"
+          :class="copyButtonClass(message.id)"
+          :title="copyButtonLabel(message.id)"
+          :aria-label="copyButtonLabel(message.id)"
+          @click.stop="copyMessage(message, 'user')"
+        >
+          <Check
+            v-if="copyStatus?.id === message.id && copyStatus.state === 'copied'"
+            :size="13"
+            :stroke-width="2"
+          />
+          <Copy v-else :size="13" :stroke-width="2" />
+        </button>
+      </template>
+    </MessageHistoryRail>
 
     <Transition name="scroll-to-bottom">
       <button
@@ -96,6 +107,7 @@
       class="message-list peek-scrollbar"
       data-tauri-drag-region="false"
       @scroll="handleScroll"
+      @pointerdown.passive="endHistoryJump"
       @wheel.passive="handleWheel"
       @keydown="handleKeydown"
     >
@@ -126,6 +138,7 @@
           v-for="(turn, turnIndex) in renderedTurns.items"
           :key="turn.key"
           class="chat-turn"
+          :data-turn-user-id="turn.user?.message.id"
           :class="{ 'is-first-turn': renderedTurns.start + turnIndex === 0 }"
           v-memo="turnMemoDeps(turn, renderedTurns.start + turnIndex)"
           :ref="(el) => bindTurnHead(turn.key, el)"
@@ -168,6 +181,7 @@
                 :busy="rewindBusy"
                 :inline-edit="inlineConversation"
                 @preview="previewImage"
+                @jump-to-reply="jumpToHistory"
                 @resend="
                   (text) => {
                     const user = turn.user;
@@ -181,6 +195,24 @@
                   }
                 "
               />
+              <button
+                v-if="
+                  isScheduledSessionId(turn.user.message.sessionId) &&
+                  userContent(turn.user.message).message
+                "
+                type="button"
+                class="message-action-btn user-reply-action"
+                :title="tr(settingStore.language, 'quoteReply')"
+                :aria-label="tr(settingStore.language, 'quoteReply')"
+                @click="
+                  emit('reply', {
+                    id: turn.user.message.id,
+                    text: userContent(turn.user.message).message,
+                  })
+                "
+              >
+                <Reply :size="15" />
+              </button>
             </article>
             <template v-if="inlineConversation">
               <article
@@ -222,6 +254,7 @@
             <article
               v-else-if="item.kind === 'assistant'"
               class="message-item assistant"
+              :class="{ 'scheduled-reply': isScheduledSessionId(item.message.sessionId) }"
               :data-message-id="item.message.id"
             >
               <AvatarFrame
@@ -307,6 +340,8 @@
                 <PresentedFiles
                   v-if="item.message.status === 'done'"
                   :message="item.message"
+                  :separate-bubbles="isScheduledSessionId(item.message.sessionId)"
+                  @reply="emit('reply', { id: item.message.id, text: $event })"
                   @preview-image="emit('previewImage', $event)"
                 />
                 <div
@@ -319,6 +354,20 @@
                   "
                   class="message-actions assistant-message-actions"
                 >
+                  <button
+                    v-if="
+                      isScheduledSessionId(item.message.sessionId) &&
+                      item.message.content.trim() &&
+                      !isPending(item.message)
+                    "
+                    type="button"
+                    class="message-action-btn"
+                    :title="tr(settingStore.language, 'quoteReply')"
+                    :aria-label="tr(settingStore.language, 'quoteReply')"
+                    @click="emit('reply', { id: item.message.id, text: item.message.content })"
+                  >
+                    <Reply :size="15" />
+                  </button>
                   <template v-if="processingDuration(item.message)">
                     <span
                       class="turn-mascot"
@@ -466,11 +515,13 @@ import {
   Copy,
   GitBranch,
   Paintbrush,
+  Reply,
   X,
 } from "@lucide/vue";
 import AgentWorkDetails from "@/components/chat/AgentWorkDetails.vue";
 import CodeChangesSummary from "@/components/chat/CodeChangesSummary.vue";
 import PresentedFiles from "@/components/chat/PresentedFiles.vue";
+import { isScheduledSessionId } from "@/services/chat/subagentSession";
 import PlanApprovalCard from "@/components/chat/PlanApprovalCard.vue";
 import AssistantActivityIndicator from "@/components/chat/AssistantActivityIndicator.vue";
 import MascotFace from "@/components/icons/MascotFace.vue";
@@ -531,6 +582,7 @@ import {
 } from "@/services/chat/tokenEstimate";
 import { isConfigureProviderError } from "@/services/chat/ensureDefaultModel";
 import { useConversationSearch } from "@/composables/chat/useConversationSearch";
+import MessageHistoryRail from "./MessageHistoryRail.vue";
 import { useMessagePreviewRail } from "@/composables/chat/useMessagePreviewRail";
 import { useMessageScroll } from "@/composables/chat/useMessageScroll";
 import { useTurnHeadSticky } from "@/composables/chat/useTurnHeadSticky";
@@ -565,6 +617,7 @@ const props = defineProps<{
   workspaceRoot?: string;
   checkpoints?: CheckpointInfo[];
   inlineConversation?: boolean;
+  measureContentHeight?: boolean;
   showScrollToBottom?: boolean;
   pageStyle?: ChatPageStyle;
   askUser?: AskUserSession | null;
@@ -582,6 +635,7 @@ const emptyThreadPrompt = computed(() =>
     : tr(settingStore.language, "emptyThreadGeneral"),
 );
 const emit = defineEmits<{
+  reply: [target: import("@/services/chat/selectionAttachment").MessageReply];
   contentHeight: [height: number];
   rewound: [
     payload: {
@@ -948,6 +1002,10 @@ const displayTurns = computed((): DisplayTurn[] => {
       }
       continue;
     }
+    if (current && messageIsFollowupReminder(item.message, current)) {
+      turns.push(current);
+      current = null;
+    }
     if (!current) {
       current = { key: `turn-${item.key}`, user: null, body: [item] };
     } else {
@@ -957,6 +1015,13 @@ const displayTurns = computed((): DisplayTurn[] => {
   if (current) turns.push(current);
   return turns;
 });
+
+function messageIsFollowupReminder(message: ChatMessage, turn: DisplayTurn) {
+  return (
+    message.sessionId.startsWith("session-task-") &&
+    turn.body.some((item) => item.kind === "assistant")
+  );
+}
 
 const queuedMessages = computed<ChatMessage[]>(() => {
   const id = props.sessionId ?? "";
@@ -1024,11 +1089,34 @@ function turnMemoDeps(turn: DisplayTurn, turnIndex = 0) {
   ];
 }
 
+function replySummary(id: string) {
+  const turn = displayTurns.value.find((turn) => turn.user?.message.id === id);
+  if (!turn) return "";
+  return plainReplySummary(
+    turnAssistants(turn)
+      .map((item) => item.message.content)
+      .join("\n"),
+  );
+}
+
+function plainReplySummary(markdown: string) {
+  return markdown
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/[`*_~|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+}
+
 const userMessages = computed(() =>
   displayItems.value
     .filter((item): item is Extract<DisplayItem, { kind: "user" }> => item.kind === "user")
     .map((item) => item.message),
 );
+const hasMessageHistory = computed(() => userMessages.value.length > 1);
 /**
  * Hard ceiling on rendered turns. Paging bounds how much history is *fetched*;
  * this bounds how much of it reaches the DOM. Without it, a user who keeps
@@ -1036,7 +1124,7 @@ const userMessages = computed(() =>
  */
 const RENDER_WINDOW_STEP = 80;
 /** Keyed by session so switching conversations resets the window. */
-const renderWindowState = ref<{ sessionId: string; size: number }>({
+const renderWindowState = ref<{ sessionId?: string; size: number }>({
   sessionId: "",
   size: RENDER_WINDOW_STEP,
 });
@@ -1121,6 +1209,7 @@ const {
   closeFind,
   onFindInputKeydown,
 } = useConversationSearch({
+  shortcuts: computed(() => settingStore.workbenchShortcuts),
   listRef,
   stickToBottom,
   sessionId: computed(() => props.sessionId),
@@ -1141,17 +1230,38 @@ function userContent(message: ChatMessage) {
   return parseSelectionAttachment(stripSoftInjectMarker(message.content));
 }
 
-const { railRef, activeUserMessageId, messagePreview, onRailKeydown, updateActiveUserMessage } =
-  useMessagePreviewRail({
-    listRef,
-    userMessages,
-    stickToBottom,
-    findOpen,
-    userContent,
-  });
+const { activeUserMessageId, messagePreview, updateActiveUserMessage } = useMessagePreviewRail({
+  listRef,
+  userMessages,
+  stickToBottom,
+  userContent,
+});
+
+async function jumpToHistory(id: string) {
+  const turns = displayTurns.value;
+  const index = turns.findIndex(
+    (turn) => turn.user?.message.id === id || turn.body.some((item) => item.message.id === id),
+  );
+  if (index < 0) return;
+  if (index < renderedTurns.value.start) {
+    renderWindowState.value = { sessionId: props.sessionId, size: turns.length - index };
+    await nextTick();
+  }
+  scrollToMessage(id, true);
+}
+
+function scrollFromHistory(event: WheelEvent) {
+  const list = listRef.value;
+  if (!list || !event.deltaY) return;
+  event.preventDefault();
+  handleWheel(event);
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientHeight : 1;
+  list.scrollTop += event.deltaY * unit;
+}
 
 const {
   handleScroll,
+  endHistoryJump,
   handleWheel,
   handleKeydown,
   scrollToMessage,
@@ -1163,10 +1273,9 @@ const {
   messages: computed(() => props.messages),
   displayItems,
   activeUserMessageId,
-  railRef,
   sessionId: computed(() => props.sessionId),
   isSending: isSessionSending,
-  deferAutoScrollUntilGrowth: props.inlineConversation,
+  deferAutoScrollUntilGrowth: props.measureContentHeight || props.inlineConversation,
   updateActiveUserMessage,
 });
 
@@ -1463,7 +1572,10 @@ function activityIcon(message: ChatMessage): Component | undefined {
 const contentRef = ref<HTMLElement | null>(null);
 let contentObserver: ResizeObserver | null = null;
 onMounted(() => {
-  if (props.inlineConversation && typeof ResizeObserver !== "undefined") {
+  if (
+    (props.measureContentHeight || props.inlineConversation) &&
+    typeof ResizeObserver !== "undefined"
+  ) {
     contentObserver = new ResizeObserver(() => {
       const content = contentRef.value;
       const list = listRef.value;
@@ -1552,6 +1664,9 @@ defineExpose({ openFind, closeFind, scrollToLatest });
 }
 
 .message-list-shell {
+  --history-left: 12px;
+  --history-hit-width: 34px;
+  --history-gutter: calc(var(--history-left) + var(--history-hit-width) + 2px);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1681,27 +1796,6 @@ defineExpose({ openFind, closeFind, scrollToLatest });
   min-height: 0;
   pointer-events: none;
 }
-.message-preview-rail {
-  position: absolute;
-  z-index: 4;
-  top: 42px;
-  right: 2px;
-  bottom: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 28px;
-  min-width: 28px;
-  max-width: 28px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: none;
-  outline: none;
-  pointer-events: none;
-}
-.message-preview-rail::-webkit-scrollbar {
-  display: none;
-}
 .scroll-to-bottom {
   position: absolute;
   z-index: 6;
@@ -1732,62 +1826,22 @@ defineExpose({ openFind, closeFind, scrollToLatest });
 .scroll-to-bottom-leave-to {
   opacity: 0;
 }
-.message-preview-mark {
-  position: relative;
+.message-preview-copy {
   flex: none;
-  width: 28px;
-  height: 14px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
   padding: 0;
   border: 0;
+  border-radius: 6px;
   background: transparent;
+  color: var(--peek-muted);
   cursor: pointer;
-  pointer-events: auto;
 }
-.mark-line {
-  position: absolute;
-  top: 6px;
-  right: 7px;
-  width: 7px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--peek-faint);
-  transition:
-    width 120ms ease,
-    background 120ms ease;
-}
-.message-preview-mark:hover .mark-line,
-.message-preview-mark:focus-visible .mark-line,
-.message-preview-mark.active .mark-line {
-  width: 11px;
-  background: var(--peek-accent);
-}
-.message-preview-tooltip {
-  position: fixed;
-  z-index: 20;
-  right: 30px;
-  width: min(250px, calc(100vw - 48px));
-  padding: 6px 8px;
-  border: 1px solid var(--peek-border);
-  border-radius: var(--peek-radius-sm, 6px);
-  background: var(--peek-list-bg);
+.message-preview-copy:hover {
+  background: color-mix(in srgb, var(--peek-text) 7%, transparent);
   color: var(--peek-text);
-  box-shadow: var(--peek-elev-md);
-  font-size: var(--peek-font-xs, 11px);
-  line-height: 1.45;
-  text-align: left;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translateY(-4px);
-  transition:
-    opacity 100ms ease,
-    transform 100ms ease;
-}
-.message-preview-mark:hover .message-preview-tooltip,
-.message-preview-mark:focus-visible .message-preview-tooltip {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0);
 }
 .message-item.user {
   display: flex;
@@ -2025,6 +2079,34 @@ defineExpose({ openFind, closeFind, scrollToLatest });
   font-size: var(--peek-agent-font-size, 13px);
   line-height: 1.7;
 }
+
+.scheduled-reply {
+  --schedule-bubble-bg: color-mix(in srgb, var(--peek-text) 6%, var(--peek-bg));
+  --schedule-bubble-radius: 17px;
+}
+.user-reply-action {
+  align-self: center;
+}
+
+.scheduled-reply :deep(.agent-work > .agent-work-content),
+.scheduled-reply :deep(.generated-image-media) {
+  box-sizing: border-box;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: min(100%, 42rem);
+  padding: 9px 14px;
+  border: 0;
+  border-radius: var(--schedule-bubble-radius);
+  background: var(--schedule-bubble-bg);
+  overflow-wrap: anywhere;
+}
+
+.scheduled-reply :deep(.generated-image-card) {
+  flex-flow: column nowrap;
+}
+.scheduled-reply :deep(.agent-work) {
+  gap: 5px;
+}
 .assistant-bubble :deep(.agent-work),
 .assistant-bubble :deep(.tool-activity-list),
 .assistant-bubble :deep(.reasoning-block),
@@ -2044,5 +2126,46 @@ defineExpose({ openFind, closeFind, scrollToLatest });
 .message-item.inject :deep(.inject-card) {
   width: 100%;
   max-width: 100%;
+}
+.message-list-shell.page-style-chat :deep(.message-item.user) {
+  justify-content: flex-end;
+  padding-right: 18px;
+}
+.message-list-shell.page-style-chat :deep(.user-turn) {
+  width: auto;
+  max-width: min(78%, 560px);
+}
+.message-list-shell.page-style-chat :deep(.user-turn.is-editing) {
+  width: min(100%, 640px);
+  min-width: min(100%, 420px);
+  max-width: min(100%, 640px);
+}
+.message-list-shell.page-style-chat :deep(.user-turn.is-editing .user-message-footer),
+.message-list-shell.page-style-chat :deep(.user-turn.is-editing .input-footer-primary) {
+  flex-wrap: nowrap;
+}
+.message-list-shell.page-style-chat :deep(.assistant-bubble) {
+  width: 100%;
+  max-width: none;
+  margin-left: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.message-list-shell.page-style-chat :deep(.assistant-bubble:has(.generated-image-card)),
+.message-list-shell.page-style-chat :deep(.assistant-bubble:has(.agent-work)),
+.message-list-shell.page-style-chat :deep(.assistant-bubble:has(.provider-setup-card)) {
+  max-width: none;
+}
+.message-list-shell.page-style-chat :deep(.chat-turn-head),
+.message-list-shell.page-style-stream :deep(.chat-turn-head) {
+  position: static;
+  background: transparent;
+}
+.message-list-shell.page-style-chat :deep(.chat-turn-head.is-stuck::before),
+.message-list-shell.page-style-stream :deep(.chat-turn-head.is-stuck::before) {
+  content: none;
 }
 </style>

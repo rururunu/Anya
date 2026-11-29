@@ -11,6 +11,7 @@ import {
 import { AppConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useUserInformationActions } from "@/composables/settings/useUserInformationActions";
 import type { UserInformation } from "@/services/settings/userInformation";
+const props = defineProps<{ inline?: boolean }>();
 const emit = defineEmits<{ imported: [data: UserInformation] }>();
 const {
   zh,
@@ -65,7 +66,7 @@ const {
       </DialogContent>
     </DialogPortal>
   </DialogRoot>
-  <div class="profile-transfer-actions">
+  <div class="profile-transfer-actions" :class="{ 'is-inline': props.inline }">
     <button
       type="button"
       :disabled="transferBusy"
@@ -157,6 +158,11 @@ const {
 }
 .profile-transfer-actions .profile-reset-button {
   color: #df5c58;
+}
+.profile-transfer-actions.is-inline {
+  justify-content: center;
+  margin-top: 18px;
+  margin-bottom: 0;
 }
 .profile-transfer-actions {
   display: flex;

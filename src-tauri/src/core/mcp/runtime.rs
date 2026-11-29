@@ -112,6 +112,36 @@ pub(super) fn search_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+static RESOURCE_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn init_resource_dir(dir: PathBuf) {
+    let _ = RESOURCE_DIR.set(dir);
+}
+
+pub(super) fn resource_roots() -> Vec<PathBuf> {
+    let mut roots: Vec<_> = RESOURCE_DIR.get().cloned().into_iter().collect();
+    if cfg!(debug_assertions) {
+        roots.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("resources"));
+    }
+    roots
+}
+
+pub(super) fn builtin_runtime() -> Result<(PathBuf, PathBuf), crate::core::tools::error::ToolError>
+{
+    for root in resource_roots() {
+        let node = root
+            .join("office")
+            .join(if cfg!(windows) { "node.exe" } else { "node" });
+        let proxy = root.join("mcp/proxy.mjs");
+        if node.is_file() && proxy.is_file() {
+            return Ok((node, proxy));
+        }
+    }
+    Err(crate::core::tools::error::ToolError::new(
+        "ANYA_MCP_BUILTIN_MISSING",
+    ))
+}
+
 /// Locates a `node` executable on the current PATH.
 pub fn find_node_exe() -> Option<PathBuf> {
     look_for_command("node", &search_dirs())
@@ -141,6 +171,7 @@ pub struct McpRuntimeSupport {
     pub npm: bool,
     /// Can launch PyPI-based stdio servers (`uvx`).
     pub pypi: bool,
+    pub google_login_available: bool,
     pub node_path: Option<String>,
     pub npx_cli_path: Option<String>,
     pub uvx_path: Option<String>,
@@ -154,6 +185,7 @@ pub fn runtime_support() -> McpRuntimeSupport {
     McpRuntimeSupport {
         npm: node.is_some() && npx_cli.is_some(),
         pypi: uvx.is_some(),
+        google_login_available: super::command::google_client_id().is_some(),
         node_path: node.map(|p| p.to_string_lossy().into_owned()),
         npx_cli_path: npx_cli.map(|p| p.to_string_lossy().into_owned()),
         uvx_path: uvx.map(|p| p.to_string_lossy().into_owned()),

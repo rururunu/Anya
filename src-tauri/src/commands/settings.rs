@@ -114,3 +114,35 @@ pub async fn set_app_settings(
         .await
         .map_err(|error| error.to_string())?
 }
+
+use crate::core::tools::memory::{shared_memory_store, MemoryEntry};
+
+#[tauri::command]
+pub async fn list_local_memories() -> Result<Vec<MemoryEntry>, String> {
+    tauri::async_runtime::spawn_blocking(|| shared_memory_store().local_entries())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_local_memory(
+    id: Option<String>,
+    title: String,
+    content: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        shared_memory_store().put_local(id.as_deref(), title, content)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_local_memory(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || shared_memory_store().delete_local(&id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}

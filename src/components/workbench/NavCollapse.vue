@@ -1,7 +1,7 @@
 <template>
   <div class="nav-collapse" :class="{ 'is-collapsed': collapsed }">
-    <div class="nav-collapse-inner" :aria-hidden="collapsed || undefined">
-      <slot />
+    <div class="nav-collapse-inner" :inert="collapsed" :aria-hidden="collapsed || undefined">
+      <div class="nav-collapse-content"><slot /></div>
     </div>
   </div>
 </template>
@@ -20,8 +20,8 @@ defineProps<{
   max-width: 100%;
   opacity: 1;
   transition:
-    grid-template-rows 280ms var(--motion-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
-    opacity 220ms var(--motion-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+    grid-template-rows var(--sidebar-motion, 280ms ease-out),
+    opacity 180ms ease-out;
 }
 
 .nav-collapse.is-collapsed {
@@ -34,6 +34,14 @@ defineProps<{
   overflow: hidden;
   min-width: 0;
   min-height: 0;
+}
+.nav-collapse-content {
+  display: flow-root;
+  padding-top: var(--nav-collapse-gap, 0px);
+  transition: transform var(--sidebar-motion, 280ms ease-out);
+}
+.nav-collapse.is-collapsed > .nav-collapse-inner > .nav-collapse-content {
+  transform: translateY(-6px);
 }
 
 @media (prefers-reduced-motion: reduce) {

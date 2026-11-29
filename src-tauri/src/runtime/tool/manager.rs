@@ -82,9 +82,10 @@ impl ToolManager {
         name: &str,
         arguments: &Value,
     ) -> Option<ToolPreview> {
+        let context = crate::core::tools::dsh::worktree::context(context).ok()?;
         self.registry
             .get(name)
-            .and_then(|tool| tool.preview(context, arguments).ok().flatten())
+            .and_then(|tool| tool.preview(&context, arguments).ok().flatten())
     }
 
     pub fn dispatch(
@@ -93,7 +94,8 @@ impl ToolManager {
         name: &str,
         arguments: Value,
     ) -> Result<String, ToolError> {
-        self.registry.execute(context, name, arguments)
+        let context = crate::core::tools::dsh::worktree::context(context)?;
+        self.registry.execute(&context, name, arguments)
     }
 
     /// Prefer this from the agent loop: async tools avoid nested `block_on`,
@@ -105,6 +107,8 @@ impl ToolManager {
         arguments: Value,
     ) -> Result<String, ToolError> {
         context.ensure_not_cancelled()?;
+        let effective = crate::core::tools::dsh::worktree::context(context)?;
+        let context = &effective;
         if crate::core::tools::agent::is_async_runtime_tool(name) {
             let registry = Arc::clone(&self.registry);
             let auth_ctx = context.clone();

@@ -15,6 +15,63 @@ use super::helpers::{
 use super::ConversationManager;
 
 impl ConversationManager {
+    /// Persist the task chat and its optional opening message together before exposing it.
+    pub(crate) fn create_schedule_chat(
+        &self,
+        id: &str,
+        title: &str,
+        origin: &str,
+        introduction: Option<String>,
+    ) -> Result<(), String> {
+        let workspace = self.workspace_for_session(origin);
+        let pool = self.db_pool.clone();
+        let sid = id.to_owned();
+        let name = title.to_owned();
+        let ws = workspace.clone();
+        let greeting = introduction.map(|content| {
+            super::create_message(
+                id,
+                Role::Assistant,
+                content,
+                crate::core::runtime::MessageStatus::Done,
+            )
+        });
+        let inserted = block_on_compat(async move {
+            let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+            let result = sqlx::query("INSERT INTO chat_sessions(session_id,title,title_source,workspace_id,created_at,updated_at)
+                         VALUES(?,?,'user',?,unixepoch(),unixepoch()) ON CONFLICT(session_id) DO NOTHING")
+                .bind(&sid).bind(name).bind(ws).execute(&mut *tx).await.map_err(|e|e.to_string())?;
+            let inserted = result.rows_affected() == 1;
+            if let Some(msg) = greeting.filter(|_| inserted) {
+                sqlx::query("INSERT INTO chat_messages (id, session_id, role, content, status, timestamp, completed_at, estimated_tokens)
+                    VALUES (?, ?, 'assistant', ?, 'done', ?, ?, ?)")
+                    .bind(&msg.id).bind(&sid).bind(&msg.content).bind(msg.timestamp as i64)
+                    .bind(msg.timestamp as i64).bind(estimate_message_tokens(&msg) as i64)
+                    .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+            }
+            tx.commit().await.map_err(|e| e.to_string())?;
+            Ok::<bool, String>(inserted)
+        })?;
+        if !inserted {
+            return Ok(());
+        }
+        if let Some(ws) = workspace {
+            self.session_workspaces
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.into(), ws);
+        }
+        self.session_titles
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.into(), title.into());
+        self.session_title_sources
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.into(), SessionTitleSource::User);
+        Ok(())
+    }
+
     pub fn bind_workspace(&self, session_id: &str, workspace_id: &str) {
         if let Ok(mut workspaces) = self.session_workspaces.lock() {
             workspaces
@@ -282,7 +339,7 @@ impl ConversationManager {
                     .unwrap_or(0);
                 let turn_count = messages
                     .iter()
-                    .filter(|message| message.role == Role::User)
+                    .filter(|message| message.role == Role::User && !message.is_schedule_trigger())
                     .count();
                 let estimated_tokens = messages
                     .iter()
@@ -302,7 +359,7 @@ impl ConversationManager {
                             .and_then(|item| item.workspace_id.clone())
                     }),
                     preview,
-                    message_count: messages.len(),
+                    message_count: messages.iter().filter(|m| !m.is_schedule_trigger()).count(),
                     turn_count,
                     estimated_tokens,
                     updated_at,

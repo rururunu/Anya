@@ -4,9 +4,11 @@
 
 DeepSeek models select an independent dsh tool registry at the Rust agent entry point. Other models retain Anya's existing registry and prompts. Each child agent selects its contract from its own resolved model. This is source code implementation; it needs no Anya plugin and does not run or package a Node harness.
 
-Schemas, descriptions, tool guidance, section ordering and the default identity are imported from the local `deepseek-harness` checkout, currently revision `639ed015397290b3745d163aafe02ffee4aa3f84`. Snapshots, provenance and the MIT license live in `src-tauri/prompts/dsh/`; native executors live in `src-tauri/src/core/tools/dsh/`.
+Schemas, descriptions, tool guidance, section ordering and the default identity come from the local `deepseek-harness` revision recorded in [SOURCE.json](../src-tauri/prompts/dsh/SOURCE.json). Snapshots and the MIT license live in `src-tauri/prompts/dsh/`; native executors live in `src-tauri/src/core/tools/dsh/`.
 
 ## Tools and modes
+
+The mapped profile also includes 13 host-backed tools. `apply_patch` uses Anya’s patch preview and checkpoints. `enter_worktree` and `exit_worktree` switch the working directory for one session and retain the checkout on exit. `office_convert`, `office_recalculate` and `office_render` use the installed Office component. `list_session`, `list_workspace` and `session_send_message` use the desktop session registry. `user_terminal_list` and `user_terminal_read` inspect the user terminal opened for the active chat. In ordinary conversations, `schedule_view` and `schedule_edit` support inspection, timing, title or prompt edits, pause, resume and deletion. Create and list tasks with the existing `manage_schedule` tool. Each task has a dedicated conversation and appears under Scheduled tasks in the sidebar. Archiving or deleting the task conversation removes the schedule. Its source conversation can be archived or deleted independently.
 
 The core profile contains `read`, `read_image`, `write`, `edit`, `glob`, `grep`, `pwsh` on Windows or `bash`, `job_output`, `job_list`, `job_kill`, `todo_write`, `ask_user_question`, `skill`, `web_search`, `web_fetch`, `subagent`, `present` and `exit_plan_mode`. Tools without a corresponding host capability are omitted. Enabled Anya plugin tools (`plugin_*`), MCP tools (`mcp__*`), and `manage_plugin` retain their own schemas and executors in the DeepSeek tool list; disabled or unavailable tools remain hidden.
 
@@ -82,10 +84,10 @@ The report groups by model, task class, selected effort and policy mode. It summ
 Refresh snapshots from the upstream developer checkout:
 
 ```powershell
-node --import file:///C:/My/code/deepseek-harness/node_modules/tsx/dist/loader.mjs scripts/sync-dsh-contracts.mjs C:\My\code\deepseek-harness
+node scripts/sync-dsh-contracts.mjs C:\My\code\github\deepseek-harness
 ```
 
-This maintenance command is not an application runtime or build dependency. Review Rust behavior alongside schema changes when upgrading.
+Append `--check` to verify the snapshots against the checkout’s HEAD. Review Rust behavior alongside schema changes when upgrading.
 
 Local verification covers observation/stale edit guards, literal matching, Unicode paths, pagination, background promotion/incremental output, Plan review, schema fidelity, prompt prefixes, DeepSeek reasoning/tool continuation and stream retries. No live DeepSeek API call, production cost measurement or new release installer was performed.
 

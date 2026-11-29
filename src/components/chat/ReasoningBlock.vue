@@ -59,6 +59,7 @@ const props = defineProps<{
   summaryKey?: "think" | "executionDetails";
   /** When false, render as a continuation chunk without a second header. */
   showSummary?: boolean;
+  hidePreview?: boolean;
 }>();
 
 const isOpen = ref(false);
@@ -70,6 +71,7 @@ const showSummary = computed(() => props.showSummary !== false);
 const summaryLabel = computed(() => tr(props.language, props.summaryKey ?? "think"));
 
 const inlineSummary = computed(() => {
+  if (props.hidePreview) return "";
   const text = props.reasoning.trim();
   if (!text) return "";
   if (props.streaming && props.follow) return latestLine(text);

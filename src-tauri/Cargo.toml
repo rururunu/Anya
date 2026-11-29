@@ -1,6 +1,6 @@
 [package]
 name = "peek"
-version = "0.3.0"
+version = "0.3.1"
 license = "MIT"
 description = "Hand your work & questions to Anya anytime."
 authors = ["you"]
@@ -66,6 +66,7 @@ similar = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "bmp", "png", "gif", "webp"] }
+url = "2"
 urlencoding = "2.1"
 encoding_rs = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
@@ -104,6 +105,9 @@ tracing-appender = "0.2"
 tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
 tiktoken-rs = "0.12"
 tauri-plugin-process = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

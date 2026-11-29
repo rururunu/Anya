@@ -1,8 +1,9 @@
 //! Configurable global hotkeys for overlay activation.
 
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use rdev::Key;
+use rdev::{Button, Key};
 
 pub const DEFAULT_SECONDARY_HOTKEY: &str = "Ctrl+Alt+Space";
 /// Primary overlay gesture — double-tap `Alt` (configurable modifier).
@@ -48,6 +49,9 @@ pub fn parse_primary_hotkey(raw: &str) -> Result<PrimaryHotkey, String> {
 }
 
 pub fn normalize_primary_hotkey(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
     parse_primary_hotkey(raw)
         .map(|hotkey| hotkey.label().to_string())
         .unwrap_or_else(|_| DEFAULT_PRIMARY_HOTKEY.to_string())
@@ -165,6 +169,9 @@ pub fn format_hotkey(chord: &ParsedChord) -> String {
 }
 
 pub fn normalize_hotkey(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
     parse_hotkey(raw)
         .map(|chord| format_hotkey(&chord))
         .unwrap_or_else(|_| DEFAULT_SECONDARY_HOTKEY.to_string())
@@ -542,77 +549,67 @@ pub const TAP_MAX_HOLD_MS: u64 = 200;
 #[derive(Debug, Default)]
 pub struct DoubleModifierDetector {
     modifier: Option<PrimaryHotkey>,
-    modifier_down: bool,
-    chorded: bool,
-    /// Timestamp of the current modifier KeyPress.
+    held_keys: HashSet<Key>,
+    held_buttons: HashSet<Button>,
     press_ms: Option<u64>,
-    /// Timestamp of the previous clean tap's KeyRelease.
-    last_tap_release_ms: Option<u64>,
-    /// Second press landed inside the double-tap window; fire on its KeyRelease
-    /// so the modifier is up before clipboard capture simulates Ctrl+Insert.
-    pending_trigger: bool,
+    last_tap: Option<(Key, u64)>,
 }
 
 impl DoubleModifierDetector {
-    pub fn sync_modifier(&mut self, modifier: PrimaryHotkey) {
+    fn sync_modifier(&mut self, modifier: PrimaryHotkey) {
         if self.modifier != Some(modifier) {
-            *self = Self {
-                modifier: Some(modifier),
-                ..Self::default()
-            };
+            self.cancel_taps();
+            self.modifier = Some(modifier);
         }
+    }
+
+    pub fn cancel_taps(&mut self) {
+        self.press_ms = None;
+        self.last_tap = None;
+    }
+
+    pub fn button_press(&mut self, button: Button) {
+        self.held_buttons.insert(button);
+        self.cancel_taps();
+    }
+
+    pub fn button_release(&mut self, button: Button) {
+        self.held_buttons.remove(&button);
+        self.cancel_taps();
     }
 
     pub fn key_press(&mut self, key: Key, now: u64, modifier: PrimaryHotkey) {
         self.sync_modifier(modifier);
-        if modifier.matches(key) {
-            // Ignore OS key-repeat while the modifier is held.
-            if self.modifier_down {
-                return;
-            }
-            self.modifier_down = true;
-            self.chorded = false;
-            self.press_ms = Some(now);
-            self.pending_trigger = self.last_tap_release_ms.is_some_and(|last| {
-                let gap = now.saturating_sub(last);
-                (DOUBLE_TAP_GAP_MIN_MS..=DOUBLE_TAP_GAP_MAX_MS).contains(&gap)
-            });
-            return;
+        if !self.held_keys.insert(key) {
+            return; // OS key repeat
         }
-
-        // Any other key aborts — both mid-hold chords and between-tap typing.
-        self.chorded = self.modifier_down;
-        self.last_tap_release_ms = None;
-        self.pending_trigger = false;
+        if modifier.matches(key) && self.held_keys.len() == 1 && self.held_buttons.is_empty() {
+            self.press_ms = Some(now);
+        } else {
+            self.cancel_taps();
+        }
     }
 
     pub fn key_release(&mut self, key: Key, now: u64, modifier: PrimaryHotkey) -> bool {
         self.sync_modifier(modifier);
-        if !modifier.matches(key) || !self.modifier_down {
+        if !self.held_keys.remove(&key) || !modifier.matches(key) {
+            self.cancel_taps();
             return false;
         }
-
-        self.modifier_down = false;
-        let hold_ms = self
-            .press_ms
-            .map(|press| now.saturating_sub(press))
-            .unwrap_or(u64::MAX);
-        self.press_ms = None;
-
-        if self.chorded || hold_ms > TAP_MAX_HOLD_MS {
-            self.chorded = false;
-            self.last_tap_release_ms = None;
-            self.pending_trigger = false;
+        let Some(press) = self.press_ms.take() else {
+            return false;
+        };
+        if now.saturating_sub(press) > TAP_MAX_HOLD_MS {
+            self.cancel_taps();
             return false;
         }
-
-        if self.pending_trigger {
-            self.pending_trigger = false;
-            self.last_tap_release_ms = None;
-            return true;
+        if let Some((previous_key, release)) = self.last_tap.take() {
+            let gap = press.saturating_sub(release);
+            if previous_key == key && (DOUBLE_TAP_GAP_MIN_MS..=DOUBLE_TAP_GAP_MAX_MS).contains(&gap) {
+                return true;
+            }
         }
-
-        self.last_tap_release_ms = Some(now);
+        self.last_tap = Some((key, now));
         false
     }
 }
@@ -726,6 +723,44 @@ mod tests {
         d.key_press(Key::Alt, 1_000, m);
         d.key_press(Key::Tab, 1_050, m);
         assert!(!d.key_release(Key::Alt, 1_100, m));
+    }
+
+    #[test]
+    fn alt_taps_while_another_key_is_held_do_not_trigger() {
+        let mut detector = DoubleModifierDetector::default();
+        let modifier = PrimaryHotkey::Alt;
+        detector.key_press(Key::ControlLeft, 900, modifier);
+        for time in [1000, 1200] {
+            detector.key_press(Key::Alt, time, modifier);
+            assert!(!detector.key_release(Key::Alt, time + 80, modifier));
+        }
+    }
+
+    #[test]
+    fn mouse_input_interrupts_taps_and_dragging_blocks_taps() {
+        let mut detector = DoubleModifierDetector::default();
+        let modifier = PrimaryHotkey::Alt;
+        detector.key_press(Key::Alt, 1000, modifier);
+        assert!(!detector.key_release(Key::Alt, 1080, modifier));
+        detector.button_press(Button::Left);
+        detector.button_release(Button::Left);
+        detector.key_press(Key::Alt, 1200, modifier);
+        assert!(!detector.key_release(Key::Alt, 1280, modifier));
+        detector.button_press(Button::Left);
+        for time in [1400, 1600] {
+            detector.key_press(Key::Alt, time, modifier);
+            assert!(!detector.key_release(Key::Alt, time + 80, modifier));
+        }
+    }
+
+    #[test]
+    fn double_tap_requires_the_same_physical_modifier() {
+        let mut detector = DoubleModifierDetector::default();
+        let modifier = PrimaryHotkey::Alt;
+        detector.key_press(Key::Alt, 1000, modifier);
+        assert!(!detector.key_release(Key::Alt, 1080, modifier));
+        detector.key_press(Key::AltGr, 1200, modifier);
+        assert!(!detector.key_release(Key::AltGr, 1280, modifier));
     }
 
     #[test]

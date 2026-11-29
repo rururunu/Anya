@@ -4,9 +4,11 @@
 
 DeepSeek 模型在 Rust agent 入口使用独立的 dsh 工具注册表。普通模型保留 Anya 原来的注册表和提示词；子智能体根据自己的实际模型重新选择。此功能直接实现于源码，不需要 Anya 插件，也不启动或打包 Node harness。
 
-工具 schema、描述、工具提示词、段落顺序和默认身份文本从本地 `deepseek-harness` 导入，当前来源 revision 为 `639ed015397290b3745d163aafe02ffee4aa3f84`。快照、来源和 MIT 许可保存在 `src-tauri/prompts/dsh/`。执行器位于 `src-tauri/src/core/tools/dsh/`。
+工具 schema、描述、工具提示词、段落顺序和默认身份文本从本地 `deepseek-harness` 导入，来源版本记录在 [SOURCE.json](../src-tauri/prompts/dsh/SOURCE.json)。快照和 MIT 许可保存在 `src-tauri/prompts/dsh/`。执行器位于 `src-tauri/src/core/tools/dsh/`。
 
 ## 工具与模式
+
+另外 13 个映射使用 Anya 的宿主能力。`apply_patch` 复用补丁预览和检查点。`enter_worktree` 和 `exit_worktree` 切换当前会话的工作目录，退出后保留检出目录和分支。`office_convert`、`office_recalculate` 和 `office_render` 使用已安装的 Office 组件。`list_session`、`list_workspace` 和 `session_send_message` 接入桌面会话和工作区。`user_terminal_list` 和 `user_terminal_read` 读取当前聊天打开的用户终端。在普通会话中可以通过 `schedule_view` 和 `schedule_edit` 查看任务、修改时间、标题或指令、暂停、恢复或删除任务，创建和列举任务沿用 `manage_schedule`。每个任务都有独立对话，可以在侧栏「定时任务」中管理。归档或删除任务对话会移除该任务，归档或删除来源对话不影响执行。
 
 核心配置包含 `read`、`read_image`、`write`、`edit`、`glob`、`grep`、`pwsh`（Windows）或 `bash`、`job_output`、`job_list`、`job_kill`、`todo_write`、`ask_user_question`、`skill`、`web_search`、`web_fetch`、`subagent`、`present`、`exit_plan_mode`。缺少对应宿主能力时不公布该工具。已启用的 Anya 插件工具（`plugin_*`）、MCP 工具（`mcp__*`）和 `manage_plugin` 保留各自的 schema 与执行器，加入本轮 DeepSeek 工具列表；停用或不可用的工具仍不公布。
 
@@ -84,10 +86,10 @@ node scripts/deepseek-metrics-report.mjs "实际配置目录\logs" "outcomes.jso
 开发时从指定的 upstream 工作区刷新快照：
 
 ```powershell
-node --import file:///C:/My/code/deepseek-harness/node_modules/tsx/dist/loader.mjs scripts/sync-dsh-contracts.mjs C:\My\code\deepseek-harness
+node scripts/sync-dsh-contracts.mjs C:\My\code\github\deepseek-harness
 ```
 
-该命令仅用于维护快照；应用运行和打包不依赖该路径。升级快照时必须同时核对 Rust 行为，不能只替换 schema。
+添加 `--check` 可检查快照与上游工作区 HEAD 是否一致。升级时需同时核对 Rust 执行器支持的行为。
 
 本地验证覆盖文件观测与过期编辑、字面匹配、中文路径、分页、后台提升与增量输出、Plan 审批、schema 一致性、提示前缀、DeepSeek reasoning/工具续接和流重试。未调用真实 DeepSeek API，也未据此测量线上费用或打包发布新安装包。
 

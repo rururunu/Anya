@@ -234,8 +234,8 @@ pub async fn load_session_summaries(
             s.workspace_id AS workspace_id,
             s.title AS title,
             COALESCE(s.archived, 0) AS archived,
-            COUNT(*) AS message_count,
-            SUM(CASE WHEN m.role = 'user' THEN 1 ELSE 0 END) AS turn_count,
+            SUM(CASE WHEN m.role = 'user' AND m.name = 'anya_schedule' THEN 0 ELSE 1 END) AS message_count,
+            SUM(CASE WHEN m.role = 'user' AND m.name IS NOT 'anya_schedule' THEN 1 ELSE 0 END) AS turn_count,
             SUM(COALESCE(m.estimated_tokens, 0))
                 + COALESCE(MAX(s.consumed_tokens), 0) AS estimated_tokens,
             MAX(m.timestamp) AS updated_at,
@@ -245,6 +245,12 @@ pub async fn load_session_summaries(
          LEFT JOIN chat_sessions s ON s.session_id = m.session_id
          LEFT JOIN first_messages f ON f.session_id = m.session_id
          GROUP BY m.session_id
+         UNION ALL
+         SELECT s.session_id, s.workspace_id, s.title, s.archived, 0, 0, 0, s.updated_at * 1000,
+                NULL, NULL
+         FROM chat_sessions s
+         WHERE s.session_id GLOB 'session-task-*'
+           AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.session_id = s.session_id)
          ORDER BY updated_at DESC;",
     )
     .fetch_all(pool)

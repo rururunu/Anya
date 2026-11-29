@@ -4,6 +4,7 @@
     ref="panelRef"
     :class="{
       chat: mode === 'chat',
+      'work-style': mode === 'chat' && settingStore.overlayPageStyle === 'work',
       'sidebar-open': sidebarOpen,
       'minimize-preview': isMinimizePreview,
       'is-presented': panelPresented,
@@ -115,7 +116,9 @@
               :session-id="activeSessionId"
               :workspace-name="workspaceDisplayName"
               :checkpoints="checkpoints"
-              inline-conversation
+              :page-style="settingStore.overlayPageStyle"
+              :inline-conversation="streamConversation"
+              measure-content-height
               :show-scroll-to-bottom="false"
               @content-height="
                 emit('contentHeight', $event + 34 + (dockRef?.offsetHeight ?? 34) + 12)
@@ -128,9 +131,15 @@
               @inspect-subagent="openSubagentSidebar"
               @preview-image="handlePreviewImage"
               @edit-from-image="handleEditFromImage"
+              @reply="inputRef?.selectReply($event)"
             >
               <template #composer>
-                <div ref="inputRowRef" class="thread-input-row" data-tauri-drag-region="false" />
+                <div
+                  v-if="streamConversation"
+                  ref="inputRowRef"
+                  class="thread-input-row"
+                  data-tauri-drag-region="false"
+                />
               </template>
             </MessageList>
           </AppErrorBoundary>
@@ -359,17 +368,16 @@
           ref="inputRef"
           appearance="overlay"
           inline-composer
+          :quick-entry="mode === 'input'"
           :floating-picker-target="pickerHostRef"
           :picker-direction="mode === 'input' ? 'down' : 'up'"
-          :input-target="mode === 'chat' ? inputRowRef : null"
+          :input-target="streamConversation ? inputRowRef : null"
           :sending="sending"
           :session-id="activeSessionId"
           :captured-context="capturedContext"
           :context-ready="contextReady"
           overlay-pickers
-          :placeholder="
-            tr(settingStore.language, mode === 'chat' ? 'continueQuestion' : 'askAnything')
-          "
+          :placeholder="mode === 'chat' ? tr(settingStore.language, 'continueQuestion') : greeting"
           :close-on-escape="mode === 'input'"
           :ask-user="askUserSession"
           :path-permission="pathPermissionSession"
@@ -417,6 +425,7 @@ import ReadCodeSidebar from "@/components/chat/ReadCodeSidebar.vue";
 import { useCodeReadPreviewStore } from "@/stores/codeReadPreview";
 import { useSharedReviewState } from "@/composables/chat/useSharedReviewState";
 import { usePendingInteractions } from "@/composables/chat/usePendingInteractions";
+import { useConversationGreeting } from "@/composables/chat/useConversationGreeting";
 import { defineAsyncComponent, computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import AppErrorBoundary from "@/components/AppErrorBoundary.vue";
@@ -524,6 +533,9 @@ const emit = defineEmits<{
 const chatStore = useChatStore();
 const chatSessionsStore = useChatSessionsStore();
 const settingStore = useSettingStore();
+const streamConversation = computed(
+  () => props.mode === "chat" && settingStore.overlayPageStyle === "stream",
+);
 const pluginsStore = usePluginsStore();
 const pluginSidebarTabs = computed(() => pluginsStore.sidebarTabs);
 const pluginViewTabs = computed(() =>
@@ -696,6 +708,15 @@ const sending = computed(() => {
 });
 const contextNotice = computed(() => overlayContextNotice.value);
 const workspaceDisplayName = computed(() => props.capturedContext?.workspace?.name?.trim() || "");
+const summonCount = ref(0);
+watch(panelVisible, (visible) => {
+  if (visible) summonCount.value++;
+});
+const greeting = useConversationGreeting(
+  summonCount,
+  computed(() => settingStore.language),
+  workspaceDisplayName,
+);
 const boundWorkspaceId = computed(() => {
   if (props.mode !== "chat") return null;
   return (
@@ -1720,6 +1741,7 @@ watch(activeSessionId, () => {
 }
 .peek-panel:not(.chat) .chat-main {
   justify-content: flex-start;
+  overflow: visible;
 }
 .peek-panel:not(.chat) {
   overflow: visible;
@@ -2052,16 +2074,20 @@ watch(activeSessionId, () => {
   padding: 12px 16px;
   scroll-padding-top: 12px;
 }
-.peek-panel.chat :deep(.chat-turn-head) {
+.peek-panel.chat :deep(.message-list-shell.has-history .message-list) {
+  padding-left: var(--history-gutter);
+}
+
+.peek-panel.chat:not(.work-style) :deep(.chat-turn-head) {
   position: static;
   top: auto;
   z-index: auto;
 }
-.peek-panel.chat :deep(.chat-turn-head.is-stuck::before),
-.peek-panel.chat :deep(.chat-turn-head.is-stuck::after) {
+.peek-panel.chat:not(.work-style) :deep(.chat-turn-head.is-stuck::before),
+.peek-panel.chat:not(.work-style) :deep(.chat-turn-head.is-stuck::after) {
   content: none;
 }
-.peek-panel.chat :deep(.chat-turn:has(.chat-turn-head)) {
+.peek-panel.chat:not(.work-style) :deep(.chat-turn:has(.chat-turn-head)) {
   --code-block-sticky-top: 0;
 }
 
@@ -2157,11 +2183,11 @@ watch(activeSessionId, () => {
 
 .peek-panel:not(.chat) .composer-dock {
   gap: 0;
-  min-height: 74px;
-  border-radius: var(--peek-radius-composer, 16px);
+  min-height: 54px;
+  border-radius: calc(var(--peek-radius-composer, 16px) + 4px);
   box-shadow:
-    0 2px 6px color-mix(in srgb, var(--peek-shadow, #000) 16%, transparent),
-    inset 0 1px 0 var(--peek-panel-highlight);
+    0 1px 2px -1px var(--peek-shadow),
+    0 1px 5px -1px color-mix(in srgb, var(--peek-shadow) 72%, transparent);
 }
 
 .peek-panel:not(.chat) .composer-dock :deep(.inline-composer-body) {

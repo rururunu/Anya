@@ -10,7 +10,7 @@
 |            |                                    |
 | ---------- | ---------------------------------- |
 | **产品**   | Anya — 将你的工作&疑问随手交给Anya |
-| **版本**   | v0.3.0                             |
+| **版本**   | v0.3.1                             |
 | **运行时** | Tauri 2（WebView2 + Rust）         |
 | **界面**   | Vue 3 · Vite · Pinia · TypeScript  |
 | **领域**   | Rust（`src-tauri/src`）            |
@@ -274,6 +274,8 @@ sequenceDiagram
 手机侧图示：[Companion 架构](https://github.com/rururunu/AnyaAndroid/blob/main/docs/ARCHITECTURE.zh-CN.md)。
 
 ### 4.2 Companion 文件传输
+
+请求来源按每轮消息记录。同一会话中，手机发起的任务会向该设备投递文件和完成提醒。点按 Android 通知可打开对应回复。[文件交付](./file-delivery.zh-CN.md)
 
 工作区会话落在 `{workspace}/.anya/uploads/{sessionId}/`。未绑定 Ask 会话落在 `{config}/companion-inbox/{sessionId}/`。
 

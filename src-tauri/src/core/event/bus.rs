@@ -116,6 +116,7 @@ pub enum BusEvent {
     },
     /// Offer a workspace file to Companion / desktop for preview (metadata only).
     FileOffer {
+        recipient: Option<String>,
         session_id: String,
         offer_id: String,
         path: String,
@@ -127,6 +128,7 @@ pub enum BusEvent {
     },
     /// Offer a reverse-proxied local preview URL.
     UrlOffer {
+        recipient: Option<String>,
         session_id: String,
         offer_id: String,
         label: String,

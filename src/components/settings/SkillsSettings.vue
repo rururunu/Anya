@@ -150,6 +150,9 @@
             @submit="runSmitherySearch"
           />
           <SettingsFormError :message="smitheryError" />
+          <p v-if="smitheryLimited" role="status" class="text-xs text-muted-foreground">
+            {{ tr(settingStore.language, "mcp.searchLimited") }}
+          </p>
 
           <div class="smithery-list-scroll peek-scrollbar">
             <div class="skill-list">
@@ -216,6 +219,7 @@
 </template>
 
 <script setup lang="ts">
+import { useSmitherySearch } from "@/composables/useSmitherySearch";
 import { computed, onMounted, ref, type Component } from "vue";
 import {
   BarChart3,
@@ -286,12 +290,29 @@ const error = ref("");
 
 const smitheryQuery = ref("");
 const smitheryCategory = ref<SmitherySkillCategory | null>(null);
-const smitherySkills = ref<SmitherySkillSummary[]>([]);
-const smitheryLoading = ref(false);
-const smitheryError = ref("");
-const smitheryLoaded = ref(false);
-const smitheryPage = ref(1);
-const smitheryTotalPages = ref(1);
+const {
+  items: smitherySkills,
+  loading: smitheryLoading,
+  error: smitheryError,
+  loaded: smitheryLoaded,
+  limited: smitheryLimited,
+  hasMore: smitheryHasMore,
+  search: runSmitherySearch,
+  more: loadMoreSmithery,
+} = useSmitherySearch<SmitherySkillSummary>(
+  smitheryQuery,
+  () => tab.value === "smithery",
+  async (page, signal) => {
+    const result = await searchSmitherySkills(smitheryQuery.value, {
+      page,
+      pageSize: 20,
+      signal,
+      category: smitheryCategory.value,
+    });
+    return { items: result.skills, pagination: result.pagination, limited: result.limited };
+  },
+  sortSmitherySkillsByStars,
+);
 const installingId = ref("");
 
 const categoryIcons: Record<SmitherySkillCategory, Component> = {
@@ -367,10 +388,6 @@ const visibleLocal = computed(() => {
       });
   return sortByResourceUsage(filtered, "skill", (skill) => skill.name);
 });
-
-const smitheryHasMore = computed(
-  () => smitheryLoaded.value && smitheryPage.value < smitheryTotalPages.value,
-);
 
 function isSkillInstalled(entry: SmitherySkillSummary) {
   return skills.value.some((skill) => isSameSkillInstall(skill, entry));
@@ -538,55 +555,6 @@ function selectCategory(category: SmitherySkillCategory | null) {
   if (smitheryCategory.value === category) return;
   smitheryCategory.value = category;
   void runSmitherySearch();
-}
-
-async function runSmitherySearch() {
-  smitheryLoading.value = true;
-  smitheryError.value = "";
-  smitheryPage.value = 1;
-  try {
-    const result = await searchSmitherySkills(smitheryQuery.value, {
-      page: 1,
-      pageSize: 20,
-      category: smitheryCategory.value,
-    });
-    smitherySkills.value = result.skills;
-    smitheryTotalPages.value = Math.max(1, result.pagination.totalPages || 1);
-    smitheryLoaded.value = true;
-  } catch (err) {
-    smitheryError.value = err instanceof Error ? err.message : String(err);
-    smitherySkills.value = [];
-  } finally {
-    smitheryLoading.value = false;
-  }
-}
-
-async function loadMoreSmithery() {
-  if (!smitheryHasMore.value || smitheryLoading.value) return;
-  smitheryLoading.value = true;
-  smitheryError.value = "";
-  try {
-    const nextPage = smitheryPage.value + 1;
-    const result = await searchSmitherySkills(smitheryQuery.value, {
-      page: nextPage,
-      pageSize: 20,
-      category: smitheryCategory.value,
-    });
-    const seen = new Set(smitherySkills.value.map((s) => s.id));
-    const merged = [...smitherySkills.value];
-    for (const skill of result.skills) {
-      if (seen.has(skill.id)) continue;
-      seen.add(skill.id);
-      merged.push(skill);
-    }
-    smitherySkills.value = sortSmitherySkillsByStars(merged);
-    smitheryPage.value = nextPage;
-    smitheryTotalPages.value = Math.max(1, result.pagination.totalPages || 1);
-  } catch (err) {
-    smitheryError.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    smitheryLoading.value = false;
-  }
 }
 
 async function installFromSmithery(entry: SmitherySkillSummary) {

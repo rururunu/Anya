@@ -26,3 +26,8 @@ commands.allow = [
   "lookup_install_icons",
   "clear_install_icon",
 ]
+
+[[permission]]
+identifier = "allow-local-memory-management"
+description = "Manage the shared local memories from settings."
+commands.allow = ["list_local_memories", "save_local_memory", "delete_local_memory"]

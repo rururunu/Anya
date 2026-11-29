@@ -119,5 +119,21 @@ pub(crate) fn execute(ctx: &ToolContext, args: &Value) -> Result<String, ToolErr
             "Delivery metadata is too large; shorten descriptions or present fewer files",
         ));
     }
+    if crate::core::chat::session_origin::shared_session_origin_store()
+        .recipient(&ctx.assistant_message_id)
+        .is_some()
+    {
+        let registry = ctx
+            .registry
+            .as_ref()
+            .ok_or_else(|| ToolError::new("Phone sharing is unavailable"))?;
+        for file in &deliveries {
+            registry.execute(
+                ctx,
+                "share_to_companion",
+                json!({"path": file["absolutePath"]}),
+            )?;
+        }
+    }
     Ok(result)
 }

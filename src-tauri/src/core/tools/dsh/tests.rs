@@ -38,6 +38,132 @@ fn context() -> ToolContext {
 }
 
 #[test]
+fn worktree_switch_routes_session_tools_and_restores_the_checkout() {
+    let ctx = context();
+    let root = &ctx.workspace_root;
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    git(&["init", "--quiet"]);
+    std::fs::write(root.join("example.txt"), "original").unwrap();
+    git(&["add", "example.txt"]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgSign=false",
+        "commit",
+        "--quiet",
+        "-m",
+        "base",
+    ]);
+    std::fs::write(root.join("example.txt"), "source edit").unwrap();
+    let tools = manager().dsh_contract();
+    let read = |ctx: &ToolContext| {
+        tools
+            .dispatch(ctx, "read", json!({"file_path":"example.txt"}))
+            .unwrap()
+    };
+    tools
+        .dispatch(&ctx, "enter_worktree", json!({"name":"session-test"}))
+        .unwrap();
+    assert!(read(&ctx).contains("original"));
+    let mut other = ctx.clone();
+    other.session_id = uuid::Uuid::new_v4().to_string();
+    assert!(read(&other).contains("source edit"));
+    tools
+        .dispatch(
+            &ctx,
+            "write",
+            json!({"file_path":"example.txt","content":"tree edit"}),
+        )
+        .unwrap();
+    let target = worktree::context(&ctx).unwrap().workspace_root;
+    assert_eq!(
+        std::fs::read_to_string(target.join("example.txt")).unwrap(),
+        "tree edit"
+    );
+    tools.dispatch(&ctx, "exit_worktree", json!({})).unwrap();
+    assert!(read(&ctx).contains("source edit"));
+    tools
+        .dispatch(&ctx, "enter_worktree", json!({"name":"session-test"}))
+        .unwrap();
+    assert!(read(&ctx).contains("tree edit"));
+    tools
+        .dispatch(&ctx, "enter_worktree", json!({"name":"nested-test"}))
+        .unwrap();
+    assert!(read(&ctx).contains("original"));
+    tools.dispatch(&ctx, "exit_worktree", json!({})).unwrap();
+    assert!(read(&ctx).contains("tree edit"));
+    tools.dispatch(&ctx, "exit_worktree", json!({})).unwrap();
+}
+
+#[test]
+fn added_contracts_follow_the_backing_registry_and_mode() {
+    let ctx = context();
+    let backing = Arc::new(ToolManager::new(crate::core::tools::default_registry(
+        ctx.conversation.clone(),
+        ctx.event_bus.clone(),
+    )));
+    let dsh = backing.dsh_contract();
+    let reader = dsh.ask_mode();
+    for name in [
+        "list_session",
+        "list_workspace",
+        "user_terminal_list",
+        "user_terminal_read",
+        "schedule_view",
+    ] {
+        assert!(dsh.registry().get(name).unwrap().read_only(), "{name}");
+        assert!(reader.registry().get(name).is_some(), "{name}");
+    }
+    for name in [
+        "apply_patch",
+        "enter_worktree",
+        "exit_worktree",
+        "session_send_message",
+        "schedule_edit",
+        "office_convert",
+        "office_render",
+        "office_recalculate",
+    ] {
+        assert!(dsh.registry().get(name).is_some(), "{name}");
+        assert!(reader.registry().get(name).is_none(), "{name}");
+    }
+    let patch =
+        json!({"input":"*** Begin Patch\n*** Add File: mapped.txt\n+created\n*** End Patch"});
+    assert!(dsh.preview(&ctx, "apply_patch", &patch).is_some());
+    dsh.dispatch(&ctx, "apply_patch", patch).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(ctx.workspace_root.join("mapped.txt"))
+            .unwrap()
+            .trim(),
+        "created"
+    );
+    let listed = dsh
+        .dispatch(&ctx, "list_session", json!({"offset":0, "limit":1}))
+        .unwrap();
+    assert!(
+        serde_json::from_str::<Value>(&listed).unwrap()["sessions"]
+            .as_array()
+            .unwrap()
+            .len()
+            <= 1
+    );
+}
+
+#[test]
 fn existing_files_require_read_and_reject_external_changes() {
     let ctx = context();
     let path = ctx.workspace_root.join("sample.txt");
@@ -178,7 +304,10 @@ fn dsh_registry_is_separate_preserves_exact_schemas_and_plan_gate() {
     for schema in dsh.schemas() {
         let name = schema["function"]["name"].as_str().unwrap();
         if HOST_TOOLS.contains(&name) {
-            assert!(old.schemas().contains(&schema), "host schema changed: {name}");
+            assert!(
+                old.schemas().contains(&schema),
+                "host schema changed: {name}"
+            );
             continue;
         }
         assert!(
@@ -351,7 +480,13 @@ fn present_verifies_all_files_and_returns_replayable_original_references() {
         .schemas()
         .iter()
         .any(|schema| schema["function"]["name"] == "present"));
-    assert!(tool_prompt(&tools.schemas()).contains("Each presented file adds a card"));
+    let sections: Vec<Value> =
+        serde_json::from_str(include_str!("../../../../prompts/dsh/sections.json")).unwrap();
+    let guidance = sections
+        .iter()
+        .find(|s| s["name"] == "ui:deliverable-file-references")
+        .unwrap();
+    assert!(tool_prompt(&tools.schemas()).contains(guidance["text"].as_str().unwrap()));
     let result = tools
         .dispatch(
             &ctx,
@@ -592,4 +727,76 @@ async fn agent_selects_native_tools_only_for_deepseek_models() {
         }
         assert!(!tools.is_dsh());
     }
+}
+
+#[test]
+fn ordinary_chats_own_their_schedules() {
+    let ctx = context();
+    let registry =
+        crate::core::tools::default_registry(ctx.conversation.clone(), ctx.event_bus.clone());
+    let tools = Arc::new(ToolManager::new(registry)).dsh_contract();
+    let created = tools
+        .dispatch(
+            &ctx,
+            "manage_schedule",
+            json!({
+                "action":"create", "title":"Check report", "instruction":"Summarize the report",
+                "spec":{"type":"interval","everyMinutes":60}
+            }),
+        )
+        .unwrap();
+    let task: Value = serde_json::from_str(&created).unwrap();
+    assert_ne!(task["sessionId"], ctx.session_id);
+    assert_eq!(task["sourceSessionId"],ctx.session_id);
+    let id = &task["id"];
+    let mut dedicated = ctx.clone();
+    dedicated.session_id = task["sessionId"].as_str().unwrap().into();
+    crate::core::tools::tool_approval::shared_tool_approval_store().set_session_mode(
+        &dedicated.session_id, Some(crate::models::settings::ToolApprovalMode::Auto));
+    for tool in ["manage_schedule", "schedule_edit"] {
+        let mut args = json!({"action":"update", "spec":{"type":"daily", "time":"18:58"}});
+        args[if tool == "manage_schedule" { "instruction" } else { "prompt" }] = json!("Leave work");
+        let result = tools.dispatch(&dedicated, tool, args).unwrap();
+        let updated: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(updated["instruction"], "Leave work");
+        assert_eq!(updated["sessionId"], task["sessionId"]);
+        assert_eq!(updated["id"], task["id"]);
+        assert_eq!(updated["spec"]["time"], "18:58");
+    }
+    let other = context();
+    assert!(tools
+        .dispatch(&other, "schedule_view", json!({"id":id}))
+        .is_err());
+    assert!(tools
+        .dispatch(&other, "schedule_edit", json!({"id":id,"action":"delete"}))
+        .is_err());
+    assert_eq!(
+        tools
+            .dispatch(&other, "manage_schedule", json!({"action":"list"}))
+            .unwrap(),
+        "[]"
+    );
+    tools
+        .dispatch(
+            &ctx,
+            "schedule_edit",
+            json!({"id":id,"action":"update","active":false}),
+        )
+        .unwrap();
+    let viewed: Value = serde_json::from_str(
+        &tools
+            .dispatch(&ctx, "schedule_view", json!({"id":id}))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(viewed["enabled"], false);
+    tools
+        .dispatch(&ctx, "manage_schedule", json!({"action":"cancel","id":id}))
+        .unwrap();
+    assert_eq!(
+        tools
+            .dispatch(&ctx, "manage_schedule", json!({"action":"list"}))
+            .unwrap(),
+        "[]"
+    );
 }

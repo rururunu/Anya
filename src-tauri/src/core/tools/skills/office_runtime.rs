@@ -148,6 +148,65 @@ pub fn read_file(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::runtime::terminal::prepare_command(&mut command);
+    run_office(ctx, command)
+}
+
+/// Call the same installed LibreOffice Kit as the Office skills, with its native
+/// page, sheet and format options. Keep executable code outside the workspace.
+pub(crate) fn transform(
+    ctx: &ToolContext,
+    tool: &str,
+    input: &Path,
+    args: &serde_json::Value,
+) -> Result<String, ToolError> {
+    let source = runtime_source(ctx)?;
+    let output_dir = std::env::temp_dir().join(format!("anya-office-{}", uuid::Uuid::new_v4()));
+    let format = args["format"].as_str().unwrap_or("png");
+    if !matches!(
+        format,
+        "pdf" | "docx" | "odt" | "txt" | "xlsx" | "ods" | "csv" | "pptx" | "odp" | "png"
+    ) {
+        return Err(ToolError::new("Unsupported output format"));
+    }
+    let output = output_dir.join(format!("output.{format}"));
+    let mut options = serde_json::json!({"inputPath":input});
+    if tool == "office_render" {
+        options["outputDir"] = serde_json::json!(output_dir.join("pages"));
+    } else {
+        options["outputPath"] = serde_json::json!(output);
+    }
+    for key in ["sheet", "pages", "range", "dpi"] {
+        if let Some(value) = args.get(key) {
+            options[key] = value.clone();
+        }
+    }
+    let method = match tool {
+        "office_render" => "renderImages",
+        "office_convert" => "convert",
+        "office_recalculate" => "recalculate",
+        _ => return Err(ToolError::new("Unknown Office operation")),
+    };
+    fs::create_dir(&output_dir)?;
+    let mut command = Command::new(source.join(if cfg!(windows) { "node.exe" } else { "node" }));
+    command
+        .current_dir(source.join("kit"))
+        .args([
+            "--input-type=module",
+            "-e",
+            include_str!("office-operation.mjs"),
+            "--",
+            method,
+        ])
+        .arg(options.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    crate::runtime::terminal::prepare_command(&mut command);
+    run_office(ctx, command)
+}
+
+fn run_office(ctx: &ToolContext, mut command: Command) -> Result<String, ToolError> {
+    ctx.ensure_not_cancelled()?;
     let mut child = command
         .spawn()
         .map_err(|error| ToolError::new(format!("Office reader failed to start: {error}")))?;
@@ -169,7 +228,9 @@ pub fn read_file(
             break Err(ToolError::cancelled());
         }
         if started.elapsed() >= Duration::from_secs(120) {
-            break Err(ToolError::new("Office reader timed out after 120 seconds"));
+            break Err(ToolError::new(
+                "Office operation timed out after 120 seconds",
+            ));
         }
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),

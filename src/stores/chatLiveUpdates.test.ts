@@ -77,6 +77,12 @@ describe("live message updates", () => {
     ]);
     expect(sessions.sessions.s[0].content).toBe("saved next");
     expect(sessions.sessions.s[0].reasoning).toBe("think");
+    store.setActivityStatus("s", "a", "agent_progress:Checking the layout");
+    expect(sessions.sessions.s[0].content).toBe("saved next");
+    expect(sessions.sessions.s[0].workTimeline?.at(-1)).toMatchObject({
+      type: "progress",
+      content: "Checking the layout",
+    });
     const snapshot: ChatMessage = {
       id: "a",
       sessionId: "s",
@@ -87,6 +93,7 @@ describe("live message updates", () => {
       workTimeline: [{ id: "before", type: "content", content: "saved" }],
     };
     store.setActivityStatus("s", "a", "stream_retry:1", undefined, snapshot);
+    expect(sessions.sessions.s[0].workTimeline).toEqual(snapshot.workTimeline);
     store.applyStreamDeltas([{ sessionId: "s", messageId: "a", contentDelta: " retry" }]);
     expect(snapshot.workTimeline?.[0]).toMatchObject({ content: "saved" });
     store.setActivityStatus("s", "a", "stream_retry:2", undefined, snapshot);

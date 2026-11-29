@@ -13,27 +13,29 @@
   &nbsp;·&nbsp; <a href="./docs/README.zh-CN.md">使用文档</a>
 </p>
 
-<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.0 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.1 &nbsp;·&nbsp; MIT</sub></p>
 
 ---
 
 ## 能做什么
 
-| 功能           | 用途                                                                             |
-| -------------- | -------------------------------------------------------------------------------- |
-| **随时提问**   | 双击 Alt 唤出悬浮窗，附加文件或图片。                                            |
-| **处理项目**   | 管理工作区与会话，读取代码、执行任务、审查变更。                                 |
-| **个性化设置** | 设置本地资料和头像，查看用量活动，并导入或导出个人资料。                         |
-| **处理文档**   | 生成、读取、转换与渲染 Word / Excel / PPT，通过卡片交付文件。                    |
-| **选择模型**   | 配置 DeepSeek、OpenAI 兼容或 Anthropic 兼容服务商。                              |
-| **操控桌面**   | 让 Anya 操作 Windows 应用或浏览器。会改变桌面的操作遵循当前审批策略。            |
-| **使用终端**   | 在工作台侧栏打开本地 PowerShell。收起侧栏后会话继续运行。                        |
-| **扩展工具**   | 使用技能、MCP 与插件。OpenCLI 需手动启用。                                       |
-| **手机连接**   | 通过 [Companion](https://github.com/rururunu/AnyaAndroid) 对话、审批和传输文件。 |
+| 功能           | 用途                                                                                                                                           |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| **随时提问**   | 双击 Alt 唤出悬浮窗，附加文件或图片。                                                                                                          |
+| **处理项目**   | 管理工作区与会话，读取代码、执行任务、审查变更。                                                                                               |
+| **个性化设置** | 设置本地资料和头像，查看用量活动，并导入或导出个人资料。                                                                                       |
+| **处理文档**   | 生成、读取、转换与渲染 Word / Excel / PPT，通过卡片交付文件。                                                                                  |
+| **选择模型**   | 配置 DeepSeek、OpenAI 兼容或 Anthropic 兼容服务商。                                                                                            |
+| **操控桌面**   | 让 Anya 操作 Windows 应用或浏览器。会改变桌面的操作遵循当前审批策略。                                                                          |
+| **使用终端**   | 在工作台侧栏打开本地 PowerShell。收起侧栏后会话继续运行。                                                                                      |
+| **扩展工具**   | 从 MCP 的「内置」页连接 GitHub 或 Notion，也可使用技能、插件和按需启用的 OpenCLI。                                                             |
+| **手机连接**   | 从手机发起任务、收取文件，点按完成通知查看回复。定时任务对话可在手机首页单独查看。[Android Companion](https://github.com/rururunu/AnyaAndroid) |
 
 DeepSeek 模型使用原生集成的 dsh 核心工具与提示词，同时保留已启用的 Anya 插件、MCP 工具和插件管理能力，并记录缓存用量、响应耗时和重试信息。其他模型使用 Anya 通用工具集。详细说明见 [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)。
 
 ## 开始使用
+
+连接 Notion 时，打开 **MCP → 内置 → Notion → 连接**，在浏览器里完成授权后回到 Anya。工具列表加载完成后，页面会显示「已连接」和可用工具数。重新连接时可复用已保存的授权。
 
 Alt+Alt 会在弹窗取得焦点前采集选中文字，并以紧凑的行内标签显示引用。Chrome / Edge 可选安装[浏览器选区桥接](./browser-extension/README.zh-CN.md)，增强网页选区和来源 URL 的获取。
 
@@ -78,6 +80,8 @@ Office 排版、转换和公式结果需按产物检查。部分搜索与扩展�
 pnpm install
 pnpm tauri:dev
 ```
+
+发布桌面版 Gmail 连接时，在编译 Rust 前设置 `ANYA_GOOGLE_DESKTOP_CLIENT_ID`，如 Google 为此桌面客户端分配了密钥，同时设置 `ANYA_GOOGLE_DESKTOP_CLIENT_SECRET`。发布方需在同一个 Google Cloud 项目启用 Gmail MCP、将桌面 OAuth 客户端标为 AI 代理，并为目标用户开放授权。缺少客户端 ID 的构建会显示「当前版本尚未开通 Google 登录」。[Google 配置说明](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server)
 
 <details>
 <summary>检查与打包命令</summary>

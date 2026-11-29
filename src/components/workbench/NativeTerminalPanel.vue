@@ -9,6 +9,12 @@ import xtermUrl from "./terminal/xterm.js?url";
 
 type TerminalTheme = Record<string, string>;
 type Terminal = {
+  buffer: {
+    active: {
+      length: number;
+      getLine(index: number): { translateToString(trimRight: boolean): string } | undefined;
+    };
+  };
   options: { fontFamily: string; theme: TerminalTheme };
   _core: {
     _charSizeService: { measure(): void };
@@ -24,7 +30,9 @@ type Terminal = {
   onData(handler: (data: string) => void): { dispose(): void };
 };
 type TerminalOutput = { event: "pty.data" | "pty.exit"; session: string; data?: string };
-const props = defineProps<{ cwd?: string; visible: boolean }>();
+const props = defineProps<{ cwd?: string; visible: boolean; chatId?: string | null }>();
+let owner: string | null | undefined;
+let startDirectory: string | undefined;
 const settingStore = useSettingStore();
 const zh = computed(() => settingStore.language === "zh-CN");
 const surface = ref<HTMLElement>();
@@ -145,7 +153,9 @@ async function start() {
     term?.reset();
     fitTerminal();
     const initialSize = size;
-    const id = await send<string>("open", { cwd: props.cwd, ...initialSize });
+    owner = props.chatId;
+    startDirectory = props.cwd;
+    const id = await send<string>("open", { cwd: startDirectory, ...initialSize });
     if (!active) {
       await send("close", { session: id });
       return;
@@ -162,6 +172,27 @@ async function start() {
     early.length = 0;
   }
 }
+
+function snapshot(chatId: string, id: string | null, lines: number) {
+  if (!term || !session || owner !== chatId) return id ? null : [];
+  if (!id)
+    return [
+      {
+        id: session,
+        title: "Local terminal",
+        cwd: startDirectory,
+        running: exited.value ? "no" : "unknown",
+      },
+    ];
+  if (id !== session) return null;
+  const buffer = term.buffer.active;
+  const text = [];
+  for (let i = Math.max(0, buffer.length - lines); i < buffer.length; i++) {
+    text.push(buffer.getLine(i)?.translateToString(true) ?? "");
+  }
+  return { id, text: text.join("\n") };
+}
+defineExpose({ snapshot });
 
 function loadTerminal() {
   type Constructor = new (options: object) => Terminal;

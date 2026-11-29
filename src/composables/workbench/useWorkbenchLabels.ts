@@ -1,10 +1,19 @@
+import {
+  binding,
+  shortcutActions,
+  type ShortcutOverrides,
+} from "@/services/settings/workbenchShortcuts";
+import { tr } from "@/services/i18n";
 import { computed, type Ref } from "vue";
 
 import type { Workspace } from "@/commands/workspace";
+import { useConversationGreeting } from "@/composables/chat/useConversationGreeting";
 import type { AppLanguage } from "@/types/setting";
 
 export interface UseWorkbenchLabelsOptions {
   language: Ref<AppLanguage>;
+  shortcuts?: Ref<ShortcutOverrides>;
+  activeSessionId: Ref<string>;
   workspaces: Ref<Workspace[]>;
   activeSessionWorkspaceId: Ref<string | null>;
 }
@@ -23,6 +32,8 @@ export function useWorkbenchLabels(options: UseWorkbenchLabelsOptions) {
     isChinese.value
       ? {
           toggleNavigation: "切换会话栏",
+          openNavigation: "开启侧边栏",
+          closeNavigation: "关闭侧边栏",
           views: "工作区视图",
           settings: "设置",
           backToChat: "返回",
@@ -48,6 +59,8 @@ export function useWorkbenchLabels(options: UseWorkbenchLabelsOptions) {
         }
       : {
           toggleNavigation: "Toggle conversations",
+          openNavigation: "Open sidebar",
+          closeNavigation: "Close sidebar",
           views: "Workspace views",
           settings: "Settings",
           backToChat: "Back",
@@ -147,68 +160,34 @@ export function useWorkbenchLabels(options: UseWorkbenchLabelsOptions) {
         },
   );
 
-  const shortcutMod = computed(() =>
-    typeof navigator !== "undefined" && /mac|iphone|ipad|ipod/i.test(navigator.platform)
-      ? "⌘"
-      : "Ctrl",
+  const shortcutLabels = computed(() => ({
+    helpTitle: tr(language.value, "shell.shortcuts.workbench"),
+  }));
+  const shortcutHelpItems = computed(() =>
+    shortcutActions
+      .map((action) => ({
+        action,
+        keys: binding(action, options.shortcuts?.value).split("+").join(" + "),
+        label: tr(language.value, `shell.shortcuts.${action}`),
+      }))
+      .filter((item) => item.keys),
   );
-
-  const shortcutLabels = computed(() =>
-    isChinese.value
-      ? {
-          helpTitle: "工作台快捷键",
-        }
-      : {
-          helpTitle: "Workbench shortcuts",
-        },
-  );
-
-  const shortcutHelpItems = computed(() => {
-    const mod = shortcutMod.value;
-    return isChinese.value
-      ? [
-          { keys: `${mod} + F`, label: "在对话中查找" },
-          { keys: `${mod} + Shift + F`, label: "打开搜索" },
-          { keys: `${mod} + K`, label: "打开搜索" },
-          { keys: `${mod} + N`, label: "新建对话" },
-          { keys: `${mod} + B`, label: "显示/隐藏左侧栏" },
-          { keys: `${mod} + R`, label: "打开/关闭审阅面板" },
-          { keys: `${mod} + ,`, label: "打开设置" },
-          { keys: `${mod} + L`, label: "聚焦输入框" },
-          { keys: `${mod} + /`, label: "显示此帮助" },
-        ]
-      : [
-          { keys: `${mod} + F`, label: "Find in conversation" },
-          { keys: `${mod} + Shift + F`, label: "Open search" },
-          { keys: `${mod} + K`, label: "Open search" },
-          { keys: `${mod} + N`, label: "New chat" },
-          { keys: `${mod} + B`, label: "Toggle left sidebar" },
-          { keys: `${mod} + R`, label: "Toggle review pane" },
-          { keys: `${mod} + ,`, label: "Open settings" },
-          { keys: `${mod} + L`, label: "Focus composer" },
-          { keys: `${mod} + /`, label: "Show this help" },
-        ];
-  });
 
   const activeWorkspaceName = computed(
     () =>
       workspaces.value.find((workspace) => workspace.id === activeSessionWorkspaceId.value)?.name,
   );
-  const emptyConversationPrompt = computed(() => {
-    if (!activeWorkspaceName.value) {
-      return isChinese.value ? "我能为您做什么？" : "What can I do for you?";
-    }
-    return isChinese.value
-      ? `需要我在 ${activeWorkspaceName.value} 中帮助您完成什么？`
-      : `What would you like me to help you accomplish in ${activeWorkspaceName.value}?`;
-  });
+  const emptyConversationPrompt = useConversationGreeting(
+    options.activeSessionId,
+    language,
+    activeWorkspaceName,
+  );
 
   return {
     isChinese,
     labels,
     navigationLabels,
     searchLabels,
-    shortcutMod,
     shortcutLabels,
     shortcutHelpItems,
     emptyConversationPrompt,

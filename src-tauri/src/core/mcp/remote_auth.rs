@@ -10,7 +10,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use md5::{Digest, Md5};
 use serde::Serialize;
@@ -26,33 +26,17 @@ pub fn mcp_remote_package_spec() -> String {
 }
 
 static MCP_REMOTE_CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
-static SMITHERY_API_KEY: OnceLock<Mutex<String>> = OnceLock::new();
-
-fn smithery_api_key_slot() -> &'static Mutex<String> {
-    SMITHERY_API_KEY.get_or_init(|| Mutex::new(String::new()))
-}
-
 /// Call once from app setup with `{app_config_dir}/mcp-auth`.
 pub fn init_mcp_remote_config_dir(dir: PathBuf) {
     let _ = MCP_REMOTE_CONFIG_DIR.set(dir);
 }
 
-/// Update the Smithery API key used when enriching hosted MCP URLs at spawn time.
-pub fn configure_smithery_api_key(key: &str) {
-    if let Ok(mut lock) = smithery_api_key_slot().lock() {
-        *lock = key.trim().to_string();
-    }
-}
-
-pub fn smithery_api_key() -> String {
-    smithery_api_key_slot()
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_default()
-}
-
 pub fn mcp_remote_config_dir() -> Option<&'static Path> {
     MCP_REMOTE_CONFIG_DIR.get().map(PathBuf::as_path)
+}
+
+pub fn is_builtin_github(config: &McpServerConfig) -> bool {
+    config.source.as_deref() == Some("builtin") && config.command == "anya-github-mcp"
 }
 
 /// True when this server is launched via the mcp-remote stdio bridge.
@@ -80,90 +64,6 @@ pub fn mcp_remote_server_url(config: &McpServerConfig) -> Option<String> {
             lower.starts_with("http://") || lower.starts_with("https://")
         })
         .cloned()
-}
-
-fn is_smithery_hosted_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    lower.contains("smithery.ai") || lower.contains("run.tools")
-}
-
-/// Smithery Connect proxy: `https://api.smithery.ai/connect/{ns}/{id}/mcp`
-pub fn is_smithery_connect_proxy_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    let Some(rest) = lower
-        .strip_prefix("https://api.smithery.ai/connect/")
-        .or_else(|| lower.strip_prefix("http://api.smithery.ai/connect/"))
-    else {
-        return false;
-    };
-    let path = rest.split('?').next().unwrap_or(rest).trim_end_matches('/');
-    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    parts.len() == 3 && !parts[0].is_empty() && !parts[1].is_empty() && parts[2] == "mcp"
-}
-
-/// Append `api_key` for Smithery hosted URLs when a key is configured and missing.
-pub fn with_smithery_api_key(url: &str, api_key: &str) -> String {
-    let key = api_key.trim();
-    if key.is_empty() || !is_smithery_hosted_url(url) || is_smithery_connect_proxy_url(url) {
-        return url.to_string();
-    }
-    let lower = url.to_ascii_lowercase();
-    if lower.contains("api_key=") {
-        return url.to_string();
-    }
-    let sep = if url.contains('?') { '&' } else { '?' };
-    format!("{url}{sep}api_key={}", urlencoding::encode(key))
-}
-
-/// Inject Smithery credentials into mcp-remote args at spawn time (never persist secrets).
-/// - Connect proxy → `--header Authorization: Bearer <key>`
-/// - Other hosted URLs → `?api_key=`
-pub fn inject_smithery_api_key_args(args: &mut Vec<String>) -> bool {
-    let key = smithery_api_key();
-    if key.is_empty() {
-        return false;
-    }
-    let Some(idx) = mcp_remote_package_arg_index(args) else {
-        return false;
-    };
-    let mut changed = false;
-    let mut url_idx: Option<usize> = None;
-    for (i, arg) in args.iter().enumerate().skip(idx + 1) {
-        let lower = arg.to_ascii_lowercase();
-        if lower.starts_with("http://") || lower.starts_with("https://") {
-            url_idx = Some(i);
-            break;
-        }
-    }
-    let Some(url_idx) = url_idx else {
-        return false;
-    };
-    let url = args[url_idx].clone();
-    if is_smithery_connect_proxy_url(&url) {
-        // Strip any stale Authorization headers first.
-        let mut i = 0;
-        while i + 1 < args.len() {
-            if args[i] == "--header"
-                && args[i + 1]
-                    .to_ascii_lowercase()
-                    .starts_with("authorization:")
-            {
-                args.remove(i);
-                args.remove(i);
-                continue;
-            }
-            i += 1;
-        }
-        args.push("--header".into());
-        args.push(format!("Authorization: Bearer {key}"));
-        return true;
-    }
-    let next = with_smithery_api_key(&url, &key);
-    if next != url {
-        args[url_idx] = next;
-        changed = true;
-    }
-    changed
 }
 
 /// Rewrite floating `mcp-remote` / `@latest` args to the pinned package version.
@@ -382,7 +282,7 @@ pub struct McpServerRuntimeStatus {
 }
 
 pub fn runtime_status_for(config: &McpServerConfig, connected: bool) -> McpServerRuntimeStatus {
-    let uses_remote_auth = uses_mcp_remote(config);
+    let uses_remote_auth = uses_mcp_remote(config) || is_builtin_github(config);
     let credentials_saved = uses_remote_auth && has_saved_credentials(config);
     let state = if !config.enabled {
         "disabled".to_string()

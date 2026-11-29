@@ -5,6 +5,7 @@
     :streaming="streaming"
     :follow="follow"
     :language="language"
+    :hide-preview="hideTextPreview"
     :show-summary="showReasoningSummary"
     embedded
   />
@@ -14,10 +15,13 @@
     :reasoning="segment.content"
     :streaming="false"
     :language="language"
+    :hide-preview="hideTextPreview"
     :show-summary="showNarrationSummary"
     summary-key="executionDetails"
     embedded
   />
+
+  <p v-else-if="segment.type === 'progress'" class="agent-progress">{{ segment.content }}</p>
 
   <Markdown
     v-else-if="segment.type === 'content'"
@@ -47,6 +51,7 @@
     :activities="segment.activities"
     :all-activities="allActivities"
     :operations="segment.operations"
+    :cards-collapsed="cardsCollapsed"
     flat
     @inspect-subagent="emit('inspectSubagent', $event)"
     @preview-image="emit('previewImage', $event)"
@@ -89,6 +94,7 @@ import type { AskUserAnswerItem, ToolActivity } from "@/types/chat";
 import type { AppLanguage } from "@/types/setting";
 
 export type WorkSegment =
+  | { type: "progress"; id: string; content: string }
   | { type: "reasoning"; id: string; content: string }
   | { type: "narration"; id: string; content: string }
   | { type: "content"; id: string; content: string }
@@ -105,6 +111,7 @@ defineProps<{
   /** Hide nested "思考过程" chrome when already inside a completed fold. */
   showReasoningSummary?: boolean;
   showNarrationSummary?: boolean;
+  hideTextPreview?: boolean;
   allActivities: ToolActivity[];
   collapsible: boolean;
   processOpen: boolean;

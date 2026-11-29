@@ -135,7 +135,11 @@ fn start(ctx: &ToolContext, args: &Value, name: &str) -> Result<Arc<Job>, ToolEr
         return Err(ToolError::new("workdir must be a directory"));
     }
     if !pass_all {
-        crate::core::tools::sandbox::reject_workspace_escape_writes_from(command, &ctx.workspace_root, &directory)?;
+        crate::core::tools::sandbox::reject_workspace_escape_writes_from(
+            command,
+            &ctx.workspace_root,
+            &directory,
+        )?;
     }
     let mut process = Command::new(if cfg!(windows) { "powershell" } else { "bash" });
     if cfg!(windows) {

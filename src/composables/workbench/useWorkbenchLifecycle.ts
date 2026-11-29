@@ -9,6 +9,7 @@ import {
   listenInteractionResolved,
   listenPathPermission,
   listenToolApproval,
+  listenToolFinished,
   setWindowSessionView,
 } from "@/services/ipc";
 import { tr } from "@/services/i18n";
@@ -32,6 +33,7 @@ export interface UseWorkbenchLifecycleOptions {
   inputRef: Ref<InstanceType<typeof ChatInputBar> | null>;
   settingsOpen: Ref<boolean>;
   windowFocused?: Ref<boolean>;
+  refreshScheduleUnread: () => Promise<void>;
   openSettings: (category?: CategoryId) => void;
   syncMaximizedState: () => Promise<void>;
   refreshSessions: () => Promise<void>;
@@ -40,14 +42,7 @@ export interface UseWorkbenchLifecycleOptions {
   refreshCheckpoints: () => Promise<void>;
   clearSessionUnread: (sessionId: string) => void;
   markSessionUnread: (sessionId: string) => void;
-  isWorkbenchClosed: () => Promise<boolean>;
-  showActionableWindowsNotification: (
-    sessionId: string,
-    title: string,
-    body: string,
-    persistent?: boolean,
-    requestId?: string,
-  ) => Promise<void>;
+  isSessionBeingViewed: (sessionId: string) => Promise<boolean>;
   notifyWhenNotViewed: (
     sessionId: string,
     title: string,
@@ -92,8 +87,7 @@ export function useWorkbenchLifecycle(options: UseWorkbenchLifecycleOptions) {
     refreshCheckpoints,
     clearSessionUnread,
     markSessionUnread,
-    isWorkbenchClosed,
-    showActionableWindowsNotification,
+    isSessionBeingViewed,
     notifyWhenNotViewed,
     dismissNotificationForInteraction,
     pendingInteractions,
@@ -177,21 +171,17 @@ export function useWorkbenchLifecycle(options: UseWorkbenchLifecycleOptions) {
     }
 
     unlisteners.push(
-      await listenChatFinished((payload) => {
+      await listenChatFinished(async (payload) => {
         if (!payload.sessionId || payload.finishReason === "cancelled") return;
+        if (payload.sessionId.startsWith("session-task-")) void options.refreshScheduleUnread();
         if (payload.sessionId === activeSessionId.value) void refreshCheckpoints();
-        void (async () => {
-          if (!(await isWorkbenchClosed())) {
-            clearSessionUnread(payload.sessionId);
-            return;
-          }
-          markSessionUnread(payload.sessionId);
-          await showActionableWindowsNotification(
-            payload.sessionId,
-            tr(settingStore.language, "notification.taskCompleted"),
-            sessionDisplayName(payload.sessionId),
-          );
-        })();
+        if (await isSessionBeingViewed(payload.sessionId)) clearSessionUnread(payload.sessionId);
+        else markSessionUnread(payload.sessionId);
+      }),
+    );
+    unlisteners.push(
+      await listenToolFinished(({ toolName }) => {
+        if (toolName === "manage_schedule" || toolName === "schedule_edit") void refreshSessions();
       }),
     );
     unlisteners.push(

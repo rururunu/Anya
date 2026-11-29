@@ -30,6 +30,7 @@ src-tauri/updater.pubkey
 # Local release artifacts (upload latest.json to GitHub Releases)
 release/**
 !release/Anya_0.2.31_GITHUB_RELEASE.md
+/release-deck/
 
 # Editor directories and files
 .vscode/*
@@ -53,6 +54,13 @@ eval/results/
 # Python bytecode cache
 __pycache__/
 *.pyc
+/.ruff_cache/
+
+# Local Blender backups and retired mascot pose studies
+/art/mascot/*.blend[0-9]*
+/art/mascot/archived-poses/
+/art/mascot/anya-tools.blend
+/art/mascot/build_tools.py
 
 # Debug symbols and temporary artifacts
 *.pdb
@@ -91,6 +99,7 @@ Desktop.ini
 
 # Office document libraries bundled before Tauri dev/build
 src-tauri/resources/office/
+src-tauri/resources/mcp/
 
 # Root build and document QA outputs
 /target/

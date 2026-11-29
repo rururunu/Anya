@@ -69,7 +69,6 @@ describe("useMessageScroll", () => {
     ]);
     const displayItems = computed(() => messages.value);
     const activeUserMessageId = ref("");
-    const railRef = ref<HTMLElement | null>(null);
     const updateMetrics = vi.fn();
 
     const [scrollHook, app] = withSetup(() =>
@@ -79,7 +78,6 @@ describe("useMessageScroll", () => {
         messages: computed(() => messages.value),
         displayItems,
         activeUserMessageId,
-        railRef,
         sessionId,
         isSending,
         updateActiveUserMessage: updateMetrics,
@@ -104,7 +102,6 @@ describe("useMessageScroll", () => {
     ]);
     const displayItems = computed(() => messages.value);
     const activeUserMessageId = ref("");
-    const railRef = ref<HTMLElement | null>(null);
 
     const [scrollHook, app] = withSetup(() =>
       useMessageScroll({
@@ -113,7 +110,6 @@ describe("useMessageScroll", () => {
         messages: computed(() => messages.value),
         displayItems,
         activeUserMessageId,
-        railRef,
         sessionId,
         isSending,
         updateActiveUserMessage: vi.fn(),
@@ -150,7 +146,6 @@ describe("useMessageScroll", () => {
         messages: computed(() => messages.value),
         displayItems,
         activeUserMessageId: ref(""),
-        railRef: ref<HTMLElement | null>(null),
         sessionId,
         isSending,
         updateActiveUserMessage: vi.fn(),
@@ -179,7 +174,6 @@ describe("useMessageScroll", () => {
         messages: computed(() => messages.value),
         displayItems,
         activeUserMessageId: ref(""),
-        railRef: ref<HTMLElement | null>(null),
         sessionId,
         isSending,
         updateActiveUserMessage: vi.fn(),
@@ -203,7 +197,6 @@ describe("useMessageScroll", () => {
         messages: computed(() => messages.value),
         displayItems: computed(() => messages.value),
         activeUserMessageId: ref(""),
-        railRef: ref<HTMLElement | null>(null),
         deferAutoScrollUntilGrowth: true,
         updateActiveUserMessage: vi.fn(),
       }),

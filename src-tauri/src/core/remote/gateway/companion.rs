@@ -158,7 +158,8 @@ where
             }
             pushed = outbound.recv() => {
                 match pushed {
-                    Ok(text) => {
+                    Ok((Some(target), _)) if target != device_id => continue,
+                    Ok((_, text)) => {
                         if out.send_text(text).await.is_err() {
                             break;
                         }

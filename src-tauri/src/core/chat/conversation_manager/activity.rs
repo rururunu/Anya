@@ -12,6 +12,7 @@ use super::ConversationManager;
 pub enum TimelineTextKind {
     Reasoning,
     Content,
+    Progress,
 }
 
 impl ConversationManager {
@@ -62,6 +63,10 @@ impl ConversationManager {
         let item = match kind {
             TimelineTextKind::Reasoning => WorkTimelineItem::Reasoning {
                 id: format!("{message_id}-reasoning-{next_index}"),
+                content: chunk.to_string(),
+            },
+            TimelineTextKind::Progress => WorkTimelineItem::Progress {
+                id: format!("{message_id}-progress-{next_index}"),
                 content: chunk.to_string(),
             },
             TimelineTextKind::Content => WorkTimelineItem::Content {

@@ -2,9 +2,11 @@
   <section class="settings-page about-page">
     <WorkbenchUpdateDialog ref="updateDialogRef" />
     <header class="about-hero">
-      <div class="about-logo" aria-hidden="true">
-        <img src="/mascot/anya-app-icon.png" alt="" width="96" height="96" />
-      </div>
+      <WelcomePortrait
+        class="about-portrait"
+        :look-at="null"
+        :interaction-label="tr(settingStore.language, 'mascot.poke')"
+      />
       <h1>{{ name }}</h1>
       <p class="about-tagline">{{ copy.description }}</p>
       <p class="about-version">{{ copy.versionLabel }}</p>
@@ -97,6 +99,7 @@ import { tr } from "@/services/i18n";
 import { requestProductTour } from "@/services/onboarding/productTour";
 import { useSettingStore } from "@/stores/setting";
 import { useUpdaterStore } from "@/stores/updater";
+import WelcomePortrait from "@/components/onboarding/WelcomePortrait.vue";
 import WorkbenchUpdateDialog from "@/components/workbench/WorkbenchUpdateDialog.vue";
 import UpdaterProgress from "@/components/workbench/UpdaterProgress.vue";
 
@@ -208,12 +211,8 @@ async function copyIdentifier() {
   padding: 4px 0 32px;
 }
 
-.about-logo {
-  margin-bottom: 20px;
-}
-
-.about-logo img {
-  display: block;
+.about-portrait {
+  margin-bottom: 14px;
 }
 
 .about-hero h1 {

@@ -12,7 +12,7 @@ to locate code paths and reason about change impact.
 |             |                                                    |
 | ----------- | -------------------------------------------------- |
 | **Product** | Anya — Hand your work & questions to Anya anytime. |
-| **Version** | v0.3.0                                             |
+| **Version** | v0.3.1                                             |
 | **Runtime** | Tauri 2 (WebView2 + Rust)                          |
 | **UI**      | Vue 3 · Vite · Pinia · TypeScript                  |
 | **Domain**  | Rust (`src-tauri/src`)                             |
@@ -292,6 +292,8 @@ sequenceDiagram
 Phone-side diagrams: [Companion architecture](https://github.com/rururunu/AnyaAndroid/blob/main/docs/ARCHITECTURE.md).
 
 ### 4.2 Companion file transfer
+
+Anya records the source of each turn, so a request sent from a phone receives file offers and a completion notice on that device even in a chat shared with the desktop. Tapping the Android notification opens the reply. [File delivery](./file-delivery.md)
 
 Workspace chats land under `{workspace}/.anya/uploads/{sessionId}/`. Unbound Ask
 chats land in `{config}/companion-inbox/{sessionId}/`.

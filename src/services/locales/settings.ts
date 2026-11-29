@@ -7,6 +7,7 @@ export const settingsFieldIds = [
   "fontLatin",
   "fontMono",
   "zoom",
+  "overlayPageStyle",
   "hardwareAccelerationEnabled",
   "externalPluginGatewayEnabled",
   "opacity",
@@ -415,6 +416,9 @@ export const settingsEn: Record<SettingsI18nKey, string> = {
   "settings.fields.fontMono.title": "Code font",
   "settings.fields.fontMono.description":
     "Used in diffs, terminals, and code blocks. Default is Fira Code.",
+  "settings.fields.overlayPageStyle.title": "Popup conversation style",
+  "settings.fields.overlayPageStyle.description":
+    "Choose how conversations appear in the shortcut popup.",
   "settings.fields.zoom.title": "Interface Zoom",
   "settings.fields.zoom.description":
     "Adjust the scale of interface elements and fonts for high-DPI displays.",
@@ -765,6 +769,8 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.fontLatin.description": "用于拉丁字母。默认优先 Inter Variable。",
     "settings.fields.fontMono.title": "代码字体",
     "settings.fields.fontMono.description": "用于 diff、终端和代码块。默认优先 Fira Code。",
+    "settings.fields.overlayPageStyle.title": "弹窗对话样式",
+    "settings.fields.overlayPageStyle.description": "选择快捷键呼出弹窗后的对话布局。",
     "settings.fields.zoom.title": "界面缩放",
     "settings.fields.zoom.description": "调整软件界面大小。",
     "settings.fields.externalPluginGatewayEnabled.title": "外部插件网关",
@@ -1012,6 +1018,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.colorScheme.description": "アプリ全体の配色を選択します。",
     "settings.fields.language.title": "言語",
     "settings.fields.language.description": "インターフェースの表示言語を選択します。",
+    "settings.fields.overlayPageStyle.title": "ポップアップの会話スタイル",
+    "settings.fields.overlayPageStyle.description":
+      "ショートカットで開く会話のレイアウトを選びます。",
     "settings.fields.zoom.title": "表示倍率",
     "settings.fields.zoom.description": "画面要素とフォントの大きさを調整します。",
     "settings.fields.opacity.title": "不透明度",
@@ -1182,6 +1191,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.colorScheme.description": "Выберите общую цветовую тему приложения.",
     "settings.fields.language.title": "Язык",
     "settings.fields.language.description": "Выберите язык интерфейса.",
+    "settings.fields.overlayPageStyle.title": "Стиль диалога во всплывающем окне",
+    "settings.fields.overlayPageStyle.description":
+      "Выберите вид диалога, открываемого сочетанием клавиш.",
     "settings.fields.zoom.title": "Масштаб интерфейса",
     "settings.fields.zoom.description": "Настройте размер элементов и шрифтов.",
     "settings.fields.opacity.title": "Прозрачность",
@@ -1354,6 +1366,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
       "Wählen Sie das allgemeine Farbschema der Anwendung.",
     "settings.fields.language.title": "Sprache",
     "settings.fields.language.description": "Wählen Sie die Anzeigesprache der Oberfläche.",
+    "settings.fields.overlayPageStyle.title": "Unterhaltungsstil im Popup",
+    "settings.fields.overlayPageStyle.description":
+      "Legt das Layout für Unterhaltungen im per Tastenkürzel geöffneten Fenster fest.",
     "settings.fields.zoom.title": "Oberflächenskalierung",
     "settings.fields.zoom.description": "Passen Sie die Größe von Elementen und Schrift an.",
     "settings.fields.opacity.title": "Deckkraft",
@@ -1529,6 +1544,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.language.title": "Langue",
     "settings.fields.language.description":
       "Choisissez la langue d\u2019affichage de l\u2019interface.",
+    "settings.fields.overlayPageStyle.title": "Style de conversation de la fenêtre contextuelle",
+    "settings.fields.overlayPageStyle.description":
+      "Choisissez la disposition des conversations ouvertes par raccourci clavier.",
     "settings.fields.zoom.title": "Zoom de l\u2019interface",
     "settings.fields.zoom.description": "Ajustez la taille des éléments et des polices.",
     "settings.fields.opacity.title": "Opacité",
@@ -1703,6 +1721,8 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.colorScheme.description": "앱 전체의 색상 테마를 선택합니다.",
     "settings.fields.language.title": "언어",
     "settings.fields.language.description": "인터페이스 표시 언어를 선택합니다.",
+    "settings.fields.overlayPageStyle.title": "팝업 대화 스타일",
+    "settings.fields.overlayPageStyle.description": "단축키로 여는 대화의 레이아웃을 선택합니다.",
     "settings.fields.zoom.title": "인터페이스 확대/축소",
     "settings.fields.zoom.description": "화면 요소와 글꼴 크기를 조정합니다.",
     "settings.fields.opacity.title": "불투명도",
@@ -1802,6 +1822,7 @@ const settingsFieldPaths: Record<"zh-CN" | "en-US", Partial<Record<SettingFieldI
     fontLatin: "General › English font",
     fontMono: "General › Code font",
     zoom: "General › Interface zoom",
+    overlayPageStyle: "General › Popup conversation style",
     externalPluginGatewayEnabled: "General › External plugin gateway",
     hardwareAccelerationEnabled: "General › Hardware acceleration",
     opacity: "General › Opacity",
@@ -1849,6 +1870,7 @@ const settingsFieldPaths: Record<"zh-CN" | "en-US", Partial<Record<SettingFieldI
     fontLatin: "通用设置 › 英文字体",
     fontMono: "通用设置 › 代码字体",
     zoom: "通用设置 › 界面缩放",
+    overlayPageStyle: "通用设置 › 弹窗对话样式",
     externalPluginGatewayEnabled: "通用设置 › 外部插件网关",
     hardwareAccelerationEnabled: "通用设置 › 硬件加速",
     opacity: "通用设置 › 透明度",
@@ -1902,6 +1924,7 @@ const settingsFieldKeywords: Record<
     fontLatin: ["font", "english", "latin", "system", "segoe"],
     fontMono: ["font", "code", "mono", "cascadia", "consolas", "jetbrains"],
     zoom: ["zoom", "scale", "size", "font"],
+    overlayPageStyle: ["popup", "overlay", "alt", "chat", "stream", "work"],
     externalPluginGatewayEnabled: ["gateway", "IDE", "VS Code", "JetBrains", "browser"],
     hardwareAccelerationEnabled: [
       "gpu",
@@ -1983,6 +2006,7 @@ const settingsFieldKeywords: Record<
     fontLatin: ["字体", "英文", "系统", "segoe", "font", "english"],
     fontMono: ["字体", "代码", "等宽", "cascadia", "consolas", "font", "mono", "code"],
     zoom: ["缩放", "放大", "大小", "字体", "zoom", "scale"],
+    overlayPageStyle: ["弹窗", "对话", "聊天", "工作", "流", "Alt"],
     externalPluginGatewayEnabled: ["网关", "插件", "扩展", "上报", "VS Code", "IDEA"],
     hardwareAccelerationEnabled: ["gpu", "硬件", "加速", "渲染", "webview2", "重启"],
     opacity: ["透明", "透明度", "毛玻璃", "blur", "opacity", "glass", "acrylic", "外观"],

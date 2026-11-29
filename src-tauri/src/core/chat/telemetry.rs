@@ -169,10 +169,39 @@ impl TurnSpan {
     }
 }
 
+const RUNTIME_LOG_PREFIX: &str = "peek.log";
+
+pub(crate) fn latest_runtime_log() -> std::io::Result<std::path::PathBuf> {
+    let dir = LOGS_DIR.get().ok_or(std::io::ErrorKind::NotFound)?;
+    latest_runtime_log_in(dir)
+}
+
+fn latest_runtime_log_in(dir: &Path) -> std::io::Result<std::path::PathBuf> {
+    let mut latest = None;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let date = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(RUNTIME_LOG_PREFIX))
+            .and_then(|suffix| suffix.strip_prefix('.'))
+            .and_then(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok());
+        if let Some(date) = date {
+            if latest.as_ref().is_none_or(|(last, _)| date > *last) && entry.file_type()?.is_file()
+            {
+                latest = Some((date, entry.path()));
+            }
+        }
+    }
+    latest
+        .map(|(_, path)| path)
+        .ok_or(std::io::ErrorKind::NotFound.into())
+}
+
 pub fn init_logging(config_dir: &Path) {
     let logs_dir = config_dir.join("logs");
     let _ = std::fs::create_dir_all(&logs_dir);
-    let _ = PROVIDER_METRICS_DIR.set(logs_dir.clone());
+    let _ = LOGS_DIR.set(logs_dir.clone());
     install_panic_hook(&logs_dir);
 
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
@@ -181,7 +210,7 @@ pub fn init_logging(config_dir: &Path) {
         )
     });
 
-    let file_appender = tracing_appender::rolling::daily(&logs_dir, "peek.log");
+    let file_appender = tracing_appender::rolling::daily(&logs_dir, RUNTIME_LOG_PREFIX);
     let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
     // Leak the guard so the worker thread lives for the process lifetime.
     std::mem::forget(guard);
@@ -200,7 +229,7 @@ pub fn init_logging(config_dir: &Path) {
         .try_init();
 }
 
-static PROVIDER_METRICS_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+static LOGS_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 static PROVIDER_METRICS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 tokio::task_local! {
     pub(crate) static PROVIDER_METRICS_CONTEXT: (String, String, String);
@@ -223,7 +252,7 @@ pub(crate) fn record_provider_metrics(value: &serde_json::Value) {
         }
     });
     tracing::info!(target: "peek.provider", metrics = %value, "DeepSeek call metrics");
-    let Some(dir) = PROVIDER_METRICS_DIR.get() else {
+    let Some(dir) = LOGS_DIR.get() else {
         return;
     };
     let Ok(_guard) = PROVIDER_METRICS_LOCK.lock() else {
@@ -257,7 +286,7 @@ fn install_panic_hook(logs_dir: &Path) {
         );
         // 保留默认行为：console/debug 构建在终端仍可见。
         eprintln!("{message}");
-        let file_name = format!("peek.log.{}", now.format("%Y-%m-%d"));
+        let file_name = format!("{RUNTIME_LOG_PREFIX}.{}", now.format("%Y-%m-%d"));
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -282,6 +311,30 @@ fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selects_latest_daily_runtime_log() {
+        let dir = std::env::temp_dir().join(format!("anya-log-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        assert_eq!(
+            latest_runtime_log_in(&dir).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        for name in [
+            "peek.log.2026-10-31",
+            "peek.log.2026-11-01",
+            "deepseek-calls-2026-11-02.jsonl",
+            "peek.log.2026-11-03.bak",
+        ] {
+            std::fs::write(dir.join(name), b"").unwrap();
+        }
+        std::fs::create_dir(dir.join("peek.log.2026-11-04")).unwrap();
+        assert_eq!(
+            latest_runtime_log_in(&dir).unwrap(),
+            dir.join("peek.log.2026-11-01")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn classifies_common_errors() {

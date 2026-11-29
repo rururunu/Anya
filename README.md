@@ -13,27 +13,29 @@
   &nbsp;·&nbsp; <a href="./docs/README.md">Documentation</a>
 </p>
 
-<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.0 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.1 &nbsp;·&nbsp; MIT</sub></p>
 
 ---
 
 ## What it does
 
-| Feature                 | What you can do                                                                                      |
-| ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| **Ask anywhere**        | Double-tap Alt to open the overlay with files or images.                                             |
-| **Work on projects**    | Organize workspaces and chats, run tasks, and review changes.                                        |
-| **Personalize Anya**    | Set up a local profile and avatar, review usage activity, and import or export profile information.  |
-| **Handle documents**    | Generate, read, convert, and render Word / Excel / PowerPoint files; deliver them as cards.          |
-| **Choose your model**   | Configure DeepSeek, OpenAI-compatible, or Anthropic-compatible providers.                            |
-| **Operate the desktop** | Ask Anya to use a Windows app or browser. Changes follow the current approval policy.                |
-| **Use a terminal**      | Open local PowerShell in the workbench sidebar. The session stays open when the sidebar is hidden.   |
-| **Extend your tools**   | Use skills, MCP, and plugins. OpenCLI stays off until you enable it.                                 |
-| **Connect your phone**  | Chat, approve actions, and transfer files with [Companion](https://github.com/rururunu/AnyaAndroid). |
+| Feature                 | What you can do                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Ask anywhere**        | Double-tap Alt to open the overlay with files or images.                                                                                                                                       |
+| **Work on projects**    | Organize workspaces and chats, run tasks, and review changes.                                                                                                                                  |
+| **Personalize Anya**    | Set up a local profile and avatar, review usage activity, and import or export profile information.                                                                                            |
+| **Handle documents**    | Generate, read, convert, and render Word / Excel / PowerPoint files; deliver them as cards.                                                                                                    |
+| **Choose your model**   | Configure DeepSeek, OpenAI-compatible, or Anthropic-compatible providers.                                                                                                                      |
+| **Operate the desktop** | Ask Anya to use a Windows app or browser. Changes follow the current approval policy.                                                                                                          |
+| **Use a terminal**      | Open local PowerShell in the workbench sidebar. The session stays open when the sidebar is hidden.                                                                                             |
+| **Extend your tools**   | Connect GitHub or Notion from the built-in MCP catalog. Skills, plugins, and optional OpenCLI are also available.                                                                              |
+| **Connect your phone**  | Start a task on Android, receive its files, and tap the completion notification to open the reply. Scheduled chats have their own tab in [Companion](https://github.com/rururunu/AnyaAndroid). |
 
 DeepSeek models use natively integrated dsh core tools and prompts while retaining enabled Anya plugin and MCP tools plus plugin management. Cache usage, response timing, and retries are recorded. Other models use Anya's general tool set. See [DeepSeek integration](./docs/deepseek-harness.md).
 
 ## Get started
+
+To connect Notion, open **MCP → Built-in → Notion → Connect** and authorize Anya in your browser. Return to Anya to see the available tool count once the list loads. Anya can reuse the saved authorization if it needs to reconnect.
 
 Alt+Alt captures selected text before the overlay takes focus and displays a compact inline reference tag. Chrome / Edge users can optionally install the [Selection Bridge](./browser-extension/README.md) for webpage selection and source URLs.
 

@@ -2,13 +2,15 @@
 
 [简体中文](./file-delivery.zh-CN.md)
 
-Applies to Anya v0.2.27. Cards deliver final artifacts; source-code change summaries are separate.
+Applies to Anya v0.3.1. Cards deliver final artifacts; source-code change summaries are separate.
 
 ## Selection and display
 
 The model calls `present` with a `files` array containing `path` and optional `description` entries. Both general and DeepSeek tool sets support it; the dedicated Image mode still exposes only image generation. Each call accepts up to eight files; select final deliverables. Relative paths resolve against the tool workspace. Files must exist, be regular files and pass path permissions; directories and symbolic links are rejected.
 
-Successful results contain `version: 1` and file metadata: original path, absolute path, name, description and size at delivery. Metadata is limited to 1 MiB. Files are not copied or uploaded to Companion; response paths and all modified files are not automatically turned into cards.
+Successful results contain `version: 1` and file metadata: original path, absolute path, name, description and size at delivery. Metadata is limited to 1 MiB.
+
+For a turn started on a paired phone, `present` calls `share_to_companion` for each selected file and sends a file card to that device. The user taps the card in **Inbox → Results** to download it. Turns started on the desktop produce local cards.
 
 Cards appear after the reply completes and are restored from persisted main-task successful tool activities. Latest metadata wins for the same absolute path, with Windows case/separator normalization. More than four cards can be expanded. Child-task deliveries do not automatically become parent cards; the main model must present final files again.
 

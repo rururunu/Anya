@@ -3,7 +3,10 @@
     <div class="cu-card">
       <span class="cu-status">
         <span class="cu-pulse" aria-hidden="true" />
-        <span class="cu-text">{{ label }}</span>
+        <span class="cu-copy">
+          <span class="cu-text">{{ label }}</span>
+          <span class="cu-hint">{{ tr(settingStore.language, "shell.computerUse.exitHint") }}</span>
+        </span>
       </span>
       <button type="button" class="cu-stop" :disabled="stopping" @click="onStop">
         <span class="cu-stop-glyph" aria-hidden="true" />
@@ -65,7 +68,7 @@ async function onStop() {
   align-items: center;
   gap: 14px;
   max-width: 100%;
-  height: 44px;
+  height: 52px;
   padding: 0 6px 0 16px;
   border: 1px solid color-mix(in srgb, var(--peek-accent) 28%, var(--peek-border, #d4d4d8));
   border-radius: 999px;
@@ -104,6 +107,17 @@ async function onStop() {
   font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 1;
+}
+
+.cu-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.cu-hint {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 .cu-stop {

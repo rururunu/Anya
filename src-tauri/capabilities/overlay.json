@@ -44,6 +44,7 @@
       "allow": [{ "path": "**" }]
     },
     "allow-window-commands",
+    "allow-local-memory-management",
     "allow-settings-commands",
     "allow-chat-commands",
     "allow-plugin-list-commands",

@@ -3,16 +3,9 @@
     <DialogPortal>
       <DialogOverlay class="update-dialog-overlay" />
       <DialogContent class="update-dialog" :aria-describedby="undefined">
-        <div class="update-dialog-heading">
-          <span class="update-dialog-icon"><ArrowUpCircle :size="19" /></span>
-          <div>
-            <DialogTitle class="update-dialog-title">{{ copy.title }}</DialogTitle>
-            <p class="update-dialog-description">{{ copy.description }}</p>
-          </div>
-        </div>
+        <DialogTitle class="update-dialog-title">{{ copy.title }}</DialogTitle>
 
         <section class="update-notes" :aria-label="copy.notesTitle">
-          <h3>{{ copy.notesTitle }}</h3>
           <p>{{ updaterStore.releaseNotes.trim() || copy.noNotes }}</p>
         </section>
 
@@ -43,7 +36,6 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ArrowUpCircle } from "@lucide/vue";
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { tr } from "@/services/i18n";
 import { useSettingStore } from "@/stores/setting";
@@ -62,8 +54,9 @@ const downloading = computed(
 const copy = computed(() => {
   const language = settingStore.language;
   return {
-    title: tr(language, "updater.confirmTitle", { version: updaterStore.latestVersion || "?" }),
-    description: tr(language, "updater.confirmDescription"),
+    title: tr(language, "updater.confirmTitle", {
+      version: updaterStore.latestVersion || (import.meta.env.DEV ? "dev" : "?"),
+    }),
     notesTitle: tr(language, "updater.releaseNotes"),
     noNotes: tr(language, "updater.noReleaseNotes"),
     confirm: tr(language, "updater.confirmAction"),
@@ -112,25 +105,10 @@ defineExpose({ open });
   flex-direction: column;
   gap: 18px;
 }
-.update-dialog-heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.update-dialog-icon {
-  color: var(--peek-accent);
-  padding-top: 2px;
-}
 .update-dialog-title {
   margin: 0;
   font-size: 17px;
   font-weight: 650;
-}
-.update-dialog-description {
-  margin: 7px 0 0;
-  color: var(--peek-muted);
-  font-size: 13px;
-  line-height: 1.55;
 }
 .update-notes {
   min-height: 0;
@@ -139,11 +117,6 @@ defineExpose({ open });
   border: 1px solid var(--peek-border);
   border-radius: 10px;
   background: color-mix(in srgb, var(--peek-text) 3%, transparent);
-}
-.update-notes h3 {
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 650;
 }
 .update-notes p {
   margin: 0;

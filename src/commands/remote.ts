@@ -116,18 +116,24 @@ export function remoteClearStaged(sessionId: string): Promise<void> {
   return invoke("remote_clear_staged", { sessionId });
 }
 
+export interface StagedMessage {
+  content: string;
+  phoneId: string | null;
+}
+
 export function remoteInsertStaged(
   sessionId: string,
   index: number,
   message: string,
+  phoneId?: string,
 ): Promise<string[]> {
-  return invoke("remote_insert_staged", { sessionId, index, message });
+  return invoke("remote_insert_staged", { sessionId, index, message, phoneId });
 }
 
-export function remotePopStaged(sessionId: string): Promise<string | null> {
+export function remotePopStaged(sessionId: string): Promise<StagedMessage | null> {
   return invoke("remote_pop_staged", { sessionId });
 }
 
-export function remoteTakeStaged(sessionId: string, index: number): Promise<string | null> {
+export function remoteTakeStaged(sessionId: string, index: number): Promise<StagedMessage | null> {
   return invoke("remote_take_staged", { sessionId, index });
 }

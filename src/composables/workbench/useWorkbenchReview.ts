@@ -79,7 +79,13 @@ function readReviewMemoryMap(): Record<string, SessionReviewMemory> {
 function readSessionReviewMemory(sessionId: string): SessionReviewMemory {
   const id = reviewMemoryId(sessionId);
   if (!id) return { view: DEFAULT_REVIEW_VIEW, open: false, at: 0 };
-  return readReviewMemoryMap()[id] ?? { view: DEFAULT_REVIEW_VIEW, open: false, at: 0 };
+  return (
+    readReviewMemoryMap()[id] ?? {
+      view: DEFAULT_REVIEW_VIEW,
+      open: sessionId === id && id.startsWith("session-task-"),
+      at: 0,
+    }
+  );
 }
 
 function persistSessionReviewMemory(sessionId: string, memory: Omit<SessionReviewMemory, "at">) {

@@ -1,3 +1,4 @@
+import type { ScheduledTask } from "@/types/schedule";
 import type { AppInfo } from "@/types/app";
 import type {
   AgentDebugEvent,
@@ -393,3 +394,7 @@ export type {
   ChatStatusEvent,
   ChatUserContentEvent,
 };
+
+export function listScheduledTasks() {
+  return invoke<ScheduledTask[]>("list_scheduled_tasks");
+}

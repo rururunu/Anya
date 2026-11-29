@@ -238,6 +238,7 @@ export interface AppSettings {
   agentWorkDisplay: AgentWorkDisplay;
   /** work = current page, chat = bubbles, stream = popup layout. */
   chatPageStyle: ChatPageStyle;
+  overlayPageStyle: ChatPageStyle;
   /** Chinese UI font family. Empty = Microsoft YaHei stack. */
   fontCjk: string;
   /** Latin UI font family. Empty = Source Sans 3. */
@@ -258,6 +259,7 @@ export interface AppSettings {
   secondaryHotkey: string;
   /** Listen for secondary chord shortcut globally. */
   secondaryHotkeyEnabled: boolean;
+  workbenchShortcuts: Record<string, string>;
   customProviders: CustomProviderConfig[];
   /** Show AI button on PixPin pin windows. */
   pixpinPinAiEnabled: boolean;
@@ -314,6 +316,7 @@ export interface AppSettingsPatch {
   showTokenBudget?: boolean;
   agentWorkDisplay?: AgentWorkDisplay;
   chatPageStyle?: ChatPageStyle;
+  overlayPageStyle?: ChatPageStyle;
   fontCjk?: string;
   fontLatin?: string;
   fontMono?: string;
@@ -334,6 +337,7 @@ export interface AppSettingsPatch {
   primaryHotkeyEnabled?: boolean;
   secondaryHotkey?: string;
   secondaryHotkeyEnabled?: boolean;
+  workbenchShortcuts?: Record<string, string>;
   customProviders?: CustomProviderConfig[];
   pixpinPinAiEnabled?: boolean;
   snipastePinAiEnabled?: boolean;

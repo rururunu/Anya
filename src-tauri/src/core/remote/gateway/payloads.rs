@@ -221,6 +221,8 @@ pub(super) fn image_gen_options_payload(
 /// Whether a history payload carries each turn's execution process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HistoryDetail {
+    /// Text boundaries and image results for the mobile reply-only transcript.
+    Reply,
     /// Final answer and summary chips only; the execution process is fetched on expand.
     Light,
     /// Everything the desktop renders.
@@ -228,10 +230,10 @@ pub(super) enum HistoryDetail {
 }
 
 impl HistoryDetail {
-    /// Only an explicit `"light"` slims the payload; absent or unknown values stay full, so a
-    /// companion that predates this field keeps receiving exactly what it used to.
+    /// Keep the full response for companions that omit the detail level.
     fn parse(raw: Option<&str>) -> Self {
         match raw.map(str::trim) {
+            Some(value) if value.eq_ignore_ascii_case("reply") => Self::Reply,
             Some(value) if value.eq_ignore_ascii_case("light") => Self::Light,
             _ => Self::Full,
         }
@@ -348,6 +350,7 @@ fn remote_chat_message(
 ) -> serde_json::Value {
     use crate::core::runtime::{MessageStatus, Role};
     let light = matches!(detail, HistoryDetail::Light);
+    let reply = matches!(detail, HistoryDetail::Reply);
     let role = match message.role {
         Role::User => "User",
         Role::Assistant => "Assistant",
@@ -380,6 +383,11 @@ fn remote_chat_message(
             .map(|activities| {
                 activities
                     .iter()
+                    .filter(|a| {
+                        !reply || a.kind == "image" || a.tool_name == "generate_image"
+                            || (message.session_id.starts_with("session-task-") && a.tool_name == "present")
+                            || a.preview.is_some()
+                    })
                     .map(|activity| {
                         json!({
                             "id": activity.id,
@@ -407,6 +415,11 @@ fn remote_chat_message(
     // Same wire shape as the desktop store: `{type, id, content | toolActivityId}`.
     let work_timeline = if light {
         serde_json::Value::Array(Vec::new())
+    } else if reply {
+        use crate::core::runtime::WorkTimelineItem::{Content, Tool};
+        json!(message.work_timeline.iter().flatten()
+            .filter(|item| matches!(item, Content { .. } | Tool { .. }))
+            .collect::<Vec<_>>())
     } else {
         message
             .work_timeline
@@ -421,7 +434,7 @@ fn remote_chat_message(
         "sessionId": message.session_id,
         "role": role,
         "content": message.content,
-        "reasoning": if light { None } else { message.reasoning },
+        "reasoning": if light || reply { None } else { message.reasoning },
         "status": status,
         "createdAtEpochMs": message.timestamp,
         "completedAtEpochMs": completed_at,

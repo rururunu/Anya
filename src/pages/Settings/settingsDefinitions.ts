@@ -22,6 +22,7 @@ export type SettingType =
   | "select-agent-work-display"
   | "select-model"
   | "select-zoom"
+  | "overlay-page-style"
   | "select-font"
   | "secret"
   | "memory-secret"
@@ -209,6 +210,13 @@ export function buildSettingDefinitions(
       help: m.fontMono.help,
       type: "select-font",
       keywords: [...m.fontMono.keywords],
+    },
+    {
+      id: "overlayPageStyle",
+      category: "appearance",
+      group: groups.window,
+      ...m.overlayPageStyle,
+      type: "overlay-page-style",
     },
     {
       id: "zoom",

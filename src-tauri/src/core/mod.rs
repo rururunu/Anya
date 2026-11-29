@@ -5,16 +5,17 @@
 //! the crate-root `crate::runtime` module (different meaning — see that overview).
 
 pub mod agent;
-pub mod bots;
 pub mod ai;
+pub mod bots;
+pub mod schedule;
 pub mod chat;
 pub mod checkpoint;
+pub mod computer;
 pub mod context;
 pub mod event;
 pub mod lsp;
 pub mod mcp;
 pub mod plugins;
-pub mod computer;
 pub mod remote;
 pub mod rules;
 pub mod runtime;

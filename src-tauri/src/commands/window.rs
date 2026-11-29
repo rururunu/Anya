@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use crate::core::runtime::RequestContext;
 use crate::services::window::{
     destroy_overlay, hide_overlay, is_overlay_label, minimize_overlay, set_overlay_chat_mode,
-    set_overlay_popup_open, show_settings_window,
+    set_overlay_popup_open, show_settings_window, OVERLAY_INPUT_HEIGHT,
 };
 
 fn window_sessions() -> &'static Mutex<HashMap<String, String>> {
@@ -24,6 +24,24 @@ fn overlay_for_session(sessions: &HashMap<String, String>, session_id: &str) -> 
 mod conversation_window_tests {
     use super::overlay_for_session;
     use std::collections::HashMap;
+
+    #[test]
+    fn completion_toast_requires_a_delivered_reply_while_anya_is_in_the_background() {
+        use super::should_notify_completion;
+        assert!(should_notify_completion("Reminder", Some("stop"), false));
+        assert!(should_notify_completion("Report ready", None, false));
+        assert!(!should_notify_completion(
+            "Report ready",
+            Some("stop"),
+            true
+        ));
+        assert!(!should_notify_completion(
+            "Partial",
+            Some("cancelled"),
+            false
+        ));
+        assert!(!should_notify_completion("  ", Some("stop"), false));
+    }
 
     #[test]
     fn targets_only_an_overlay_showing_the_requested_conversation() {
@@ -206,6 +224,100 @@ pub fn show_interaction_notification(
     if workbench_is_open(&app) {
         return Ok(());
     }
+    send_toast(app, request);
+    Ok(())
+}
+
+fn anya_has_foreground_focus() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut pid = 0;
+    unsafe {
+        let window = GetForegroundWindow();
+        if !window.0.is_null() {
+            GetWindowThreadProcessId(window, Some(&mut pid));
+        }
+    }
+    pid == std::process::id()
+}
+
+fn should_notify_completion(content: &str, reason: Option<&str>, focused: bool) -> bool {
+    !focused && reason != Some("cancelled") && !content.trim().is_empty()
+}
+
+pub(crate) fn notify_chat_completed(
+    app: &AppHandle,
+    session_id: &str,
+    content: &str,
+    finish_reason: Option<&str>,
+) {
+    if !should_notify_completion(content, finish_reason, anya_has_foreground_focus()) {
+        return;
+    }
+    use crate::models::settings::AppLanguage;
+    let language = crate::services::settings_store::get_settings(app)
+        .map(|s| s.language)
+        .unwrap_or_default();
+    let (completed, ignore, open) = match language {
+        AppLanguage::ZhCn => ("任务已完成", "忽略", "打开会话"),
+        AppLanguage::EnUs => ("Task completed", "Ignore", "Open conversation"),
+        AppLanguage::JaJp => ("タスクが完了しました", "無視", "会話を開く"),
+        AppLanguage::RuRu => ("Задача завершена", "Игнорировать", "Открыть диалог"),
+        AppLanguage::DeDe => ("Aufgabe abgeschlossen", "Ignorieren", "Unterhaltung öffnen"),
+        AppLanguage::FrFr => ("Tâche terminée", "Ignorer", "Ouvrir la conversation"),
+        AppLanguage::KoKr => ("작업이 완료되었습니다", "무시", "대화 열기"),
+    };
+    let title = app
+        .try_state::<crate::app_state::AppState>()
+        .and_then(|state| state.core.chat().conversation().session_title(session_id))
+        .filter(|title| !title.trim().is_empty())
+        .map(|title| format!("{completed} · {title}"))
+        .unwrap_or_else(|| completed.to_owned());
+    let mut chars = content.trim().chars();
+    let mut body: String = chars.by_ref().take(120).collect();
+    if chars.next().is_some() {
+        body.push('…');
+    }
+    send_toast(
+        app.clone(),
+        InteractionNotificationRequest {
+            session_id: session_id.to_owned(),
+            request_id: None,
+            title,
+            body,
+            ignore_label: ignore.into(),
+            open_label: open.into(),
+            persistent: false,
+        },
+    );
+}
+
+#[cfg(windows)]
+pub(crate) fn register_notification_identity(
+    app: &AppHandle,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let config = app.config();
+    let icon_path = app
+        .path()
+        .app_local_data_dir()?
+        .join("notification-icon.png");
+    let icon = include_bytes!("../../icons/128x128.png");
+    if std::fs::read(&icon_path).as_deref().ok() != Some(icon.as_slice()) {
+        crate::core::tools::file_io::atomic_write(&icon_path, icon)?;
+    }
+    let key = windows_registry::CURRENT_USER.create(format!(
+        r"Software\Classes\AppUserModelId\{}",
+        config.identifier
+    ))?;
+    key.set_string(
+        "DisplayName",
+        config.product_name.as_deref().unwrap_or("Anya"),
+    )?;
+    key.set_string("IconUri", &icon_path.to_string_lossy())?;
+    key.set_string("IconBackgroundColor", "Transparent")?;
+    Ok(())
+}
+
+fn send_toast(app: AppHandle, request: InteractionNotificationRequest) {
     let mut keys = Vec::new();
     if let Some(request_id) = request
         .request_id
@@ -215,7 +327,7 @@ pub fn show_interaction_notification(
     {
         keys.push(request_id.to_string());
     }
-    if !request.session_id.trim().is_empty() {
+    if request.persistent && !request.session_id.trim().is_empty() {
         keys.push(request.session_id.clone());
     }
     remember_toast(&keys, &request.title, &request.body);
@@ -232,9 +344,7 @@ pub fn show_interaction_notification(
             notification.urgency(notify_rust::Urgency::Critical);
         }
 
-        if !tauri::is_dev() {
-            notification.app_id(&app.config().identifier);
-        }
+        notification.app_id(&app.config().identifier);
 
         match notification.show() {
             Ok(handle) => {
@@ -250,7 +360,7 @@ pub fn show_interaction_notification(
                             notify_rust::NotificationResponse::Default
                                 | notify_rust::NotificationResponse::Action(_)
                         );
-                        if should_dismiss {
+                        if should_dismiss && (request.persistent || request.request_id.is_some()) {
                             dismiss_tracked_interaction_notifications(
                                 &app,
                                 request.request_id.as_deref(),
@@ -278,8 +388,6 @@ pub fn show_interaction_notification(
             Err(error) => tracing::error!(%error, "failed to show interaction notification"),
         }
     });
-
-    Ok(())
 }
 
 #[tauri::command]
@@ -378,7 +486,7 @@ pub fn expand_overlay_for_chat(window: WebviewWindow, zoom: f64) -> Result<(), S
 pub fn resize_overlay_input(window: WebviewWindow, height: f64, zoom: f64) -> Result<(), String> {
     if !is_overlay_label(window.label())
         || !height.is_finite()
-        || !(86.0..=2000.0).contains(&height)
+        || !(OVERLAY_INPUT_HEIGHT..=2000.0).contains(&height)
         || !zoom.is_finite()
         || !(0.25..=4.0).contains(&zoom)
     {
@@ -432,7 +540,7 @@ pub fn resize_overlay_input(window: WebviewWindow, height: f64, zoom: f64) -> Re
             desired_inner.width,
             desired_inner
                 .height
-                .min((86.0 * scale * zoom).round() as u32),
+                .min((OVERLAY_INPUT_HEIGHT * scale * zoom).round() as u32),
         )))
         .map_err(|e| e.to_string())?;
     Ok(())

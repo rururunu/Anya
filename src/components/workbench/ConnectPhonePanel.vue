@@ -8,6 +8,24 @@
         </button>
       </header>
 
+      <div class="phone-download">
+        <span class="field-label">{{ copy.downloadPhone }}</span>
+        <div class="phone-download-row">
+          <button type="button" class="phone-download-url" @click="openPhoneDownload">
+            {{ PHONE_DOWNLOAD_URL }}
+          </button>
+          <button
+            type="button"
+            class="icon-copy"
+            :title="copy.copy"
+            :aria-label="copy.copy"
+            @click="copyText(PHONE_DOWNLOAD_URL)"
+          >
+            <Copy :size="14" :stroke-width="1.75" />
+          </button>
+        </div>
+      </div>
+
       <div class="status-line" :data-running="status?.running ? '1' : '0'">
         <span class="status-dot" aria-hidden="true" />
         <span class="status-text">
@@ -307,6 +325,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Copy, Loader2, RefreshCw } from "@lucide/vue";
 import {
   remoteCreatePairing,
@@ -332,6 +351,8 @@ import {
 import { useSettingStore } from "@/stores/setting";
 
 type ConnectTab = "qr" | "code";
+
+const PHONE_DOWNLOAD_URL = "https://github.com/rururunu/AnyaAndroid/releases/latest";
 
 const settingStore = useSettingStore();
 const status = ref<GatewayStatus | null>(null);
@@ -365,6 +386,7 @@ const copy = computed(() =>
   isChinese.value
     ? {
         subtitle: "用 Companion 扫码或输入配对码，远程查看会话与处理审批。",
+        downloadPhone: "下载手机端",
         connectMethods: "连接方式",
         gatewayOn: "远程网关已开启",
         gatewayOff: "网关未开启",
@@ -417,6 +439,7 @@ const copy = computed(() =>
       }
     : {
         subtitle: "Scan or enter a code in Companion to view sessions and approvals.",
+        downloadPhone: "Download the phone app",
         connectMethods: "Connection methods",
         gatewayOn: "Remote gateway on",
         gatewayOff: "Gateway off",
@@ -631,6 +654,14 @@ async function revoke(deviceId: string) {
   }
 }
 
+async function openPhoneDownload() {
+  try {
+    await openUrl(PHONE_DOWNLOAD_URL);
+  } catch (cause) {
+    error.value = String(cause);
+  }
+}
+
 async function copyText(value: string) {
   if (!value) return;
   try {
@@ -718,6 +749,43 @@ function formatTime(epochMs: number) {
 
 .tunnel-settings-btn:hover {
   background: color-mix(in srgb, var(--muted-foreground) 8%, transparent);
+}
+
+.phone-download {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+}
+
+.phone-download-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.phone-download-url {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.phone-download-url:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .status-line {

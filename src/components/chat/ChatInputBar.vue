@@ -3,12 +3,14 @@
     ref="chatInputShellRef"
     class="chat-input-shell"
     data-tour="composer"
+    @keydown.esc="onOptionsEscape"
     :style="chipPickerStyle"
     :class="{
       'overlay-pickers': props.overlayPickers,
       'workbench-composer': props.appearance === 'workbench',
       'overlay-composer': props.appearance === 'overlay',
       'inline-composer': props.inlineComposer,
+      'quick-entry': props.quickEntry,
       'picker-open': interactivePickerOpen && !chipPickerOpen,
       'file-suggestion-open': showFileSuggestions,
       'hash-suggestion-open': showHashSuggestions,
@@ -339,6 +341,17 @@
           @drop.stop.prevent="onFileDrop"
         >
           <UserAvatar v-if="props.inlineComposer" class="input-user-avatar" />
+          <div v-if="replyTarget" class="composer-reply" role="status">
+            <span :title="replyTarget.text">{{ replyTarget.text }}</span>
+            <button
+              type="button"
+              :aria-label="tr(language, 'cancelQuoteReply')"
+              :title="tr(language, 'cancelQuoteReply')"
+              @click.stop="clearReply"
+            >
+              <X :size="14" :stroke-width="1.75" />
+            </button>
+          </div>
           <ImageGenToolbar
             v-if="effectiveChatMode === 'image' && !props.inlineComposer"
             :model-value="imageGenOptions"
@@ -462,7 +475,25 @@
           />
         </div>
       </Teleport>
-      <div class="input-footer">
+      <div v-if="props.quickEntry" ref="quickActionsRef" class="quick-entry-actions">
+        <button
+          type="button"
+          class="quick-options-btn"
+          :aria-expanded="optionsOpen"
+          :aria-controls="optionsId"
+          @click.stop="toggleQuickOptions"
+        >
+          {{ tr(language, "chatInput.options") }}
+          <ChevronDown :size="13" aria-hidden="true" />
+        </button>
+      </div>
+      <div
+        v-show="
+          showAllControls || currentWorkspace || effectiveChatMode !== 'agent' || showUsageRing
+        "
+        :id="props.quickEntry ? optionsId : undefined"
+        class="input-footer"
+      >
         <div class="input-footer-primary">
           <button
             v-if="props.appearance !== 'overlay'"
@@ -485,6 +516,7 @@
           <div
             v-if="
               props.showWorkspaceButton &&
+              (showAllControls || currentWorkspace) &&
               (!props.workspaceLocked || Boolean(props.boundWorkspaceId))
             "
             class="workspace-control"
@@ -527,7 +559,7 @@
           </div>
 
           <ImageGenToolbar
-            v-if="effectiveChatMode === 'image' && props.inlineComposer"
+            v-if="effectiveChatMode === 'image' && props.inlineComposer && showAllControls"
             class="image-gen-footer-options"
             compact
             :model-value="imageGenOptions"
@@ -536,7 +568,10 @@
             @open="toggleImageGenPicker"
           />
 
-          <div class="model-picker chat-mode-slot">
+          <div
+            v-if="showAllControls || effectiveChatMode !== 'agent'"
+            class="model-picker chat-mode-slot"
+          >
             <button
               ref="chatModeButtonRef"
               type="button"
@@ -552,7 +587,9 @@
               @click.stop="toggleChatModeMenu"
             >
               <component :is="chatModeIcon" :size="13" class="footer-chip-icon" />
-              <span v-if="!props.inlineComposer" class="model-name">{{ chatModeLabel }}</span>
+              <span v-if="!props.inlineComposer || props.quickEntry" class="model-name">
+                {{ chatModeLabel }}
+              </span>
               <ChevronDown v-if="!props.inlineComposer" :size="11" class="model-chevron" />
             </button>
           </div>
@@ -587,7 +624,7 @@
                 :size="13"
                 class="footer-chip-icon"
               />
-              <span v-if="!props.inlineComposer" class="model-name">
+              <span v-if="!props.inlineComposer || props.quickEntry" class="model-name">
                 {{ approvalModeLabel }}
               </span>
               <ChevronDown v-if="!props.inlineComposer" :size="11" class="model-chevron" />
@@ -598,7 +635,7 @@
         <div class="input-footer-actions">
           <slot name="actions" />
 
-          <div class="composer-model-controls">
+          <div v-if="showAllControls" class="composer-model-controls">
             <div class="model-picker model-slot">
               <TooltipProvider :delay-duration="220">
                 <Tooltip :disabled="modelPickerOpen || !currentProviderHover">
@@ -674,8 +711,9 @@
 
           <span
             v-if="
-              (settingStore.showTokenBudget && conversationTokenCount) ||
-              (settingStore.showCacheHit && cacheHitPercent != null)
+              showAllControls &&
+              ((settingStore.showTokenBudget && conversationTokenCount) ||
+                (settingStore.showCacheHit && cacheHitPercent != null))
             "
             class="conversation-token-meta"
           >
@@ -708,7 +746,7 @@
           </span>
 
           <ContextUsageRing
-            v-if="settingStore.showContextUsage && contextUsage.contextWindowTokens > 0"
+            v-if="showUsageRing"
             :usage="contextUsage"
             :panel-target="props.floatingPickerTarget"
             :panel-style="chipPickerStyle"
@@ -716,42 +754,47 @@
             @open-change="onContextUsageOpenChange"
           />
 
-          <button
-            v-if="sending && canSend"
-            type="button"
-            class="send-btn pause"
-            data-tauri-drag-region="false"
-            :aria-label="tr(language, 'pause')"
-            :disabled="interactivePickerOpen"
-            @click="emit('pause')"
+          <Teleport
+            :to="quickActionsRef || 'body'"
+            :disabled="!props.quickEntry || !quickActionsRef"
           >
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <rect x="3.75" y="3.75" width="8.5" height="8.5" rx="2.25" fill="currentColor" />
-            </svg>
-          </button>
+            <button
+              v-if="sending && canSend"
+              type="button"
+              class="send-btn pause"
+              data-tauri-drag-region="false"
+              :aria-label="tr(language, 'pause')"
+              :disabled="interactivePickerOpen"
+              @click="emit('pause')"
+            >
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="3.75" y="3.75" width="8.5" height="8.5" rx="2.25" fill="currentColor" />
+              </svg>
+            </button>
 
-          <button
-            type="button"
-            class="send-btn"
-            data-tauri-drag-region="false"
-            :class="showPauseIcon ? 'pause' : canSend ? 'active' : ''"
-            :aria-label="tr(language, showPauseIcon ? 'pause' : 'send')"
-            :title="sending && canSend ? tr(language, 'attachInjectHint') : undefined"
-            :disabled="sendButtonDisabled"
-            @click="submit"
-          >
-            <svg v-if="!showPauseIcon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M8 13V3M3.5 7.5L8 3L12.5 7.5"
-                stroke="currentColor"
-                stroke-width="1.35"
-                stroke-linejoin="round"
-              />
-            </svg>
-            <svg v-else viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <rect x="3.75" y="3.75" width="8.5" height="8.5" rx="2.25" fill="currentColor" />
-            </svg>
-          </button>
+            <button
+              type="button"
+              class="send-btn"
+              data-tauri-drag-region="false"
+              :class="showPauseIcon ? 'pause' : canSend ? 'active' : ''"
+              :aria-label="tr(language, showPauseIcon ? 'pause' : 'send')"
+              :title="sending && canSend ? tr(language, 'attachInjectHint') : undefined"
+              :disabled="sendButtonDisabled"
+              @click="submit"
+            >
+              <svg v-if="!showPauseIcon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M8 13V3M3.5 7.5L8 3L12.5 7.5"
+                  stroke="currentColor"
+                  stroke-width="1.35"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <svg v-else viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="3.75" y="3.75" width="8.5" height="8.5" rx="2.25" fill="currentColor" />
+              </svg>
+            </button>
+          </Teleport>
         </div>
       </div>
     </div>
@@ -760,7 +803,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import { AppConfirmDialog } from "@/components/ui/confirm-dialog";
 import { fullApprovalConfirmOptions } from "@/services/chat/fullApprovalConfirm";
 import { useEventListener } from "@vueuse/core";
@@ -830,6 +873,7 @@ import {
 } from "@/services/chat/hashMentions";
 import { recordResourceUsage, sortByResourceUsage } from "@/services/usage/resourceUsage";
 import {
+  CONTEXT_USAGE_WARNING_RATIO,
   formatTokenCount,
   promptCacheHitPercent,
   promptTokenTotal,
@@ -915,6 +959,7 @@ import { useComposerMentions } from "@/composables/chat/useComposerMentions";
 import { useComposerPickers } from "@/composables/chat/useComposerPickers";
 import { useComposerResize } from "@/composables/chat/useComposerResize";
 import { useComposerSubmit } from "@/composables/chat/useComposerSubmit";
+import { attachMessageReply, type MessageReply } from "@/services/chat/selectionAttachment";
 import { useContextUsage } from "@/composables/chat/useContextUsage";
 
 export type { AskUserSession };
@@ -954,6 +999,7 @@ const props = withDefaults(
     overlayPickers?: boolean;
     appearance?: "overlay" | "workbench";
     inlineComposer?: boolean;
+    quickEntry?: boolean;
     inputTarget?: HTMLElement | null;
     workspaceLocked?: boolean;
     boundWorkspaceId?: string | null;
@@ -1016,6 +1062,7 @@ let onAfterUndoImpl: () => void = () => {};
 let emitLayoutChangeImpl: (force?: boolean) => void = () => {};
 
 const sessionIdRef = computed(() => props.sessionId ?? "");
+const replyTarget = ref<MessageReply | null>(null);
 
 const {
   message,
@@ -1347,6 +1394,7 @@ const {
   closeChatModeMenu,
   closeThinkingTierMenu,
   closeChipPickers,
+  dismissFloatingPickers,
   handleDocumentPointerDown,
   prepareChipPicker,
 } = useComposerPickers({
@@ -1549,6 +1597,42 @@ const sessionChatMode = computed(() => {
 });
 /** Session mode chip follows the user's picker choice only. */
 const effectiveChatMode = computed<ChatMode>(() => sessionChatMode.value);
+const quickActionsRef = ref<HTMLElement | null>(null);
+const optionsId = useId();
+const optionsOpen = ref(false);
+const showAllControls = computed(() => !props.quickEntry || optionsOpen.value);
+const showUsageRing = computed(
+  () =>
+    settingStore.showContextUsage &&
+    contextUsage.value.contextWindowTokens > 0 &&
+    (showAllControls.value || contextUsage.value.usageRatio >= CONTEXT_USAGE_WARNING_RATIO),
+);
+
+function toggleQuickOptions() {
+  dismissFloatingPickers();
+  optionsOpen.value = !optionsOpen.value;
+  if (!optionsOpen.value) void focusInput();
+}
+
+function onOptionsEscape(event: KeyboardEvent) {
+  if (
+    !optionsOpen.value ||
+    event.defaultPrevented ||
+    interactivePickerOpen.value ||
+    showSuggestions.value
+  )
+    return;
+  event.preventDefault();
+  event.stopPropagation();
+  toggleQuickOptions();
+}
+
+watch(
+  () => props.quickEntry,
+  () => {
+    optionsOpen.value = false;
+  },
+);
 const overlayImageGen = ref(defaultImageGenCompose());
 const imageGenOptions = computed(() => {
   if (!props.sessionId) return overlayImageGen.value;
@@ -1975,7 +2059,9 @@ const inputPlaceholder = computed(() => {
   if (effectiveChatMode.value === "image") {
     return tr(language.value, "imageGenPlaceholder");
   }
-  return props.placeholder || tr(language.value, "askAnything");
+  return replyTarget.value
+    ? tr(language.value, "quoteReply")
+    : props.placeholder || tr(language.value, "askAnything");
 });
 
 const canSend = computed(
@@ -3070,6 +3156,14 @@ async function executeCommand(command: string) {
   selectedIndex.value = 0;
   emitLayoutChange();
   const action = await executeSlashCommand(command);
+  if (
+    props.quickEntry &&
+    action &&
+    ["openModel", "openThinking", "openMode", "openSecurity", "openWorkspace"].includes(action)
+  ) {
+    optionsOpen.value = true;
+    await nextTick();
+  }
   if (action === "newConversation") {
     emit("newConversation");
     return;
@@ -3196,7 +3290,10 @@ const {
   capturedContext: () => props.capturedContext,
   overlayContextWorkspaceRoot,
   matchKnownWorkspace,
-  emitSubmit: (text) => emit("submit", text),
+  emitSubmit: (text) => {
+    emit("submit", replyTarget.value ? attachMessageReply(text, replyTarget.value) : text);
+    replyTarget.value = null;
+  },
   emitLayoutChange: () => emitLayoutChange(),
   resetLayoutTracking,
   resizeWorkbenchInput,
@@ -4156,7 +4253,8 @@ function handleComposerKeydown(event: KeyboardEvent) {
 
   if (event.key === "Escape" && props.closeOnEscape) {
     event.preventDefault();
-    emit("close");
+    if (optionsOpen.value) toggleQuickOptions();
+    else emit("close");
   }
 }
 
@@ -4458,7 +4556,24 @@ watch(
   },
 );
 
+function selectReply(target: MessageReply) {
+  replyTarget.value = target;
+  void focusInput();
+}
+function clearReply() {
+  replyTarget.value = null;
+  void focusInput();
+}
+watch(
+  () => props.sessionId,
+  () => {
+    replyTarget.value = null;
+  },
+  { flush: "sync" },
+);
+
 defineExpose({
+  selectReply,
   focusInput,
   reset,
   setMessage,
@@ -4470,6 +4585,8 @@ defineExpose({
 });
 
 function reset() {
+  optionsOpen.value = false;
+  replyTarget.value = null;
   if (contextUsageOpen.value) void onContextUsageOpenChange(false, null);
   sessionlessChatMode.reset();
   resetComposer();
@@ -4503,7 +4620,9 @@ watch(
     )
       return;
     void positionChipPicker(
-      chatInputShellRef.value?.querySelector<HTMLElement>(".input-footer") ?? null,
+      chatInputShellRef.value?.querySelector<HTMLElement>(
+        props.quickEntry ? ".input-bar" : ".input-footer",
+      ) ?? null,
       360,
     );
   },
@@ -4788,6 +4907,58 @@ watch(
 }
 .workspace-control .locked-workspace {
   cursor: default;
+}
+.chat-input-shell.overlay-composer.inline-composer.quick-entry .input-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.quick-entry-actions {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding-right: 12px;
+}
+.quick-options-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--peek-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.quick-options-btn:hover,
+.quick-options-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--peek-text) 7%, transparent);
+  color: var(--peek-text);
+}
+.quick-options-btn[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.chat-input-shell.quick-entry.overlay-composer.inline-composer .input-bar > .input-footer {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  padding: 4px 12px 6px;
+  border-top: 1px solid var(--peek-border);
+}
+.quick-entry.overlay-composer.inline-composer .input-footer-primary {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.quick-entry.overlay-composer.inline-composer .chat-mode-slot {
+  margin-left: 0;
+}
+.quick-entry.overlay-composer.inline-composer :is(.chat-mode-slot, .approval-slot) .footer-chip {
+  width: auto;
+  padding-inline: 5px;
 }
 .workspace-control:has(.locked-workspace):hover {
   background: transparent;
@@ -5227,6 +5398,7 @@ watch(
 
 /* Attachments need a stacked layout; keep text + actions on one row below. */
 .overlay-composer .input-bar.has-images,
+.overlay-composer .input-bar:has(.composer-reply),
 .overlay-composer .input-bar:has(.input-files) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -5986,6 +6158,45 @@ watch(
   background: color-mix(in srgb, var(--peek-muted) 16%, transparent);
 }
 
+.composer-reply {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  box-sizing: border-box;
+  border: 1px solid var(--peek-border);
+  border-radius: 10px;
+  padding: 1px 3px 1px 10px;
+  color: var(--peek-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.composer-reply span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-reply button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: inherit;
+  cursor: pointer;
+}
+.composer-reply button:hover,
+.composer-reply button:focus-visible {
+  background: color-mix(in srgb, var(--peek-text) 7%, transparent);
+  color: var(--peek-text);
+}
 .selection-tag {
   display: inline-flex;
   flex: 0 0 auto;

@@ -41,6 +41,10 @@ pub enum WorkTimelineItem {
         id: String,
         content: String,
     },
+    Progress {
+        id: String,
+        content: String,
+    },
     Inject {
         id: String,
         content: String,
@@ -97,6 +101,10 @@ pub struct ChatMessage {
 }
 
 impl ChatMessage {
+    pub fn is_schedule_trigger(&self) -> bool {
+        self.role == Role::User && self.name.as_deref() == Some("anya_schedule")
+    }
+
     pub fn with_content(mut self, content: impl Into<String>) -> Self {
         self.content = content.into();
         self

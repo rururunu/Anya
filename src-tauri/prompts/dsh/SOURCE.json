@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/deepseek-ai/deepseek-harness",
-  "commit": "639ed015397290b3745d163aafe02ffee4aa3f84",
+  "commit": "4b399c39a6d1479cd84ca591b4d7c88e24d38a96",
   "tools": [
     "read",
     "read_image",
@@ -20,6 +20,19 @@
     "bash",
     "subagent",
     "present",
-    "exit_plan_mode"
+    "exit_plan_mode",
+    "apply_patch",
+    "schedule_edit",
+    "schedule_view",
+    "office_convert",
+    "office_recalculate",
+    "office_render",
+    "list_session",
+    "list_workspace",
+    "session_send_message",
+    "user_terminal_list",
+    "user_terminal_read",
+    "enter_worktree",
+    "exit_worktree"
   ]
 }

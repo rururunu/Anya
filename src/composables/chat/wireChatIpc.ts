@@ -178,7 +178,7 @@ export async function wireChatIpc({
     };
     const sId = resolveSessionId(event.sessionId, event.session_id);
     if (sId && sessionKnown(sId)) {
-      if (event.kind?.startsWith("stream_retry")) {
+      if (event.kind?.startsWith("stream_retry") || event.kind?.startsWith("agent_progress:")) {
         streamBatch.drain();
       }
       const compacted = parseContextCompactedStatus(event.kind ?? "");

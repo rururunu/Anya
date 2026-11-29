@@ -1,62 +1,34 @@
-//! User-created bots, each with a private memory file and its own schedules.
-
-mod model;
-mod runner;
-mod store;
-
+//! Compatibility for private memory previously associated with a bot conversation.
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-
-use tauri::{AppHandle, Emitter};
-
-pub use model::{Bot, ScheduleSpec, ScheduledTask};
-pub use runner::{note_run_finished, run_now, start_scheduler};
-pub use store::{
-    bot_for_session, create_bot, create_task, delete_bot, delete_task, list_bots, list_tasks,
-    set_task_enabled, update_bot,
-};
-
-static APP: OnceLock<AppHandle> = OnceLock::new();
-
-pub fn bind_app(app: AppHandle) {
-    let _ = APP.set(app);
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Owner {
+    id: String,
+    session_id: String,
 }
-
-pub fn notify_changed() {
-    if let Some(app) = APP.get() {
-        let _ = app.emit("bots-changed", ());
+fn bot_for_session(session_id: &str) -> Option<Owner> {
+    #[derive(Deserialize)]
+    struct Catalog {
+        bots: Vec<Owner>,
     }
+    static OWNERS: OnceLock<Vec<Owner>> = OnceLock::new();
+    let owners = OWNERS.get_or_init(|| {
+        std::fs::read(crate::core::tools::memory::user_data_dir().join("bots.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Catalog>(&bytes).ok())
+            .map(|c| c.bots)
+            .unwrap_or_default()
+    });
+    owners.iter().find(|b| b.session_id == session_id).cloned()
 }
-
-/// System note injected only while the active session belongs to a bot.
-pub fn persona_block(session_id: &str) -> Option<String> {
-    let bot = bot_for_session(session_id)?;
-    let duty = if bot.persona.trim().is_empty() {
-        "The user explains this bot's responsibilities in the conversation. Treat those instructions as its job, and save durable duties with save_memory.".to_string()
-    } else {
-        format!("Standing instructions:\n{}", bot.persona.trim())
-    };
-    Some(format!(
-        "You are the bot \"{}\". This conversation belongs to this bot alone.\n{duty}\n\nsave_memory, search_memory, and delete_memory use this bot's private memory, not the user's other chats.\nUse manage_schedule to create, list, or cancel this bot's scheduled tasks. When a user message says a scheduled task is due, do that task and reply with the result they asked for.\nThis bot is a general assistant with its own memory, not only a scheduler.",
-        bot.name
-    ))
-}
-
 /// The shared user memory, or this bot's own file when the session is bound to one.
 pub fn memory_for_session(session_id: &str) -> Arc<crate::core::tools::memory::MemoryStore> {
     let Some(bot) = bot_for_session(session_id) else {
         return crate::core::tools::memory::shared_memory_store();
     };
     bot_memory_store(&bot.id)
-}
-
-pub fn forget_bot_memory(bot_id: &str) {
-    if let Some(stores) = memory_stores().get() {
-        stores
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .remove(bot_id);
-    }
 }
 
 fn bot_memory_store(bot_id: &str) -> Arc<crate::core::tools::memory::MemoryStore> {
@@ -73,11 +45,10 @@ fn bot_memory_store(bot_id: &str) -> Arc<crate::core::tools::memory::MemoryStore
     store
 }
 
-fn memory_stores() -> &'static OnceLock<Mutex<HashMap<String, Arc<crate::core::tools::memory::MemoryStore>>>>
-{
-    static STORES: OnceLock<
-        Mutex<HashMap<String, Arc<crate::core::tools::memory::MemoryStore>>>,
-    > = OnceLock::new();
+fn memory_stores(
+) -> &'static OnceLock<Mutex<HashMap<String, Arc<crate::core::tools::memory::MemoryStore>>>> {
+    static STORES: OnceLock<Mutex<HashMap<String, Arc<crate::core::tools::memory::MemoryStore>>>> =
+        OnceLock::new();
     &STORES
 }
 

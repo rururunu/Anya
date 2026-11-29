@@ -717,7 +717,7 @@ export const useChatStore = defineStore("chat", {
     },
     /** Insert a message back into the queue at (clamped) index, preserving the
      * original order when re-editing a staged message from the input box. */
-    insertStagedMessage(sessionId: string, index: number, content: string) {
+    insertStagedMessage(sessionId: string, index: number, content: string, phoneId?: string) {
       const trimmed = content.trim();
       if (!sessionId || !trimmed) {
         return;
@@ -728,7 +728,7 @@ export const useChatStore = defineStore("chat", {
       this.setStagedLocal(sessionId, queue);
       return this.syncStagedOperation(sessionId, async () => {
         const { remoteInsertStaged } = await import("@/commands/remote");
-        return remoteInsertStaged(sessionId, index, trimmed);
+        return remoteInsertStaged(sessionId, index, trimmed, phoneId);
       });
     },
     removeStagedMessage(sessionId: string, index: number) {
@@ -806,7 +806,7 @@ export const useChatStore = defineStore("chat", {
         [sessionId]: true,
       };
       try {
-        let content: string | null = null;
+        let content: import("@/commands/remote").StagedMessage | null = null;
         try {
           content = await serializeStaged(sessionId, async () => {
             if (this.stagedSyncFailed[sessionId]) throw new Error("Queue synchronization failed");
@@ -825,12 +825,20 @@ export const useChatStore = defineStore("chat", {
         }
         // Re-check after the async pop: a new turn may have started meanwhile.
         if (this.sending[sessionId] || this.hasActiveAssistantResponse(sessionId)) {
-          await this.insertStagedMessage(sessionId, 0, content);
+          await this.insertStagedMessage(
+            sessionId,
+            0,
+            content.content,
+            content.phoneId ?? undefined,
+          );
           return;
         }
         // send() preserves the attempted message and marks a failure in history.
         // Never auto-enqueue an ambiguous send failure: the backend may have accepted it.
-        await this.send(content, sessionId, { fromQueue: true });
+        await this.send(content.content, sessionId, {
+          fromQueue: true,
+          stagedPhoneId: content.phoneId ?? undefined,
+        });
       } finally {
         const next = { ...this.stagedDispatching };
         delete next[sessionId];
@@ -852,7 +860,10 @@ export const useChatStore = defineStore("chat", {
         await this.refreshStagedFromRemote(sessionId);
         if (!content) return;
         await this.stopActiveTurn(sessionId);
-        await this.send(content, sessionId, { fromQueue: true });
+        await this.send(content.content, sessionId, {
+          fromQueue: true,
+          stagedPhoneId: content.phoneId ?? undefined,
+        });
       } catch (error) {
         log.warn("staged send-now failed; not sending local mirror", error);
       } finally {
@@ -928,10 +939,6 @@ export const useChatStore = defineStore("chat", {
       if (!targetSessionId) {
         return;
       }
-      const userMessage = {
-        ...normalized.userMessage,
-        sessionId: targetSessionId,
-      };
       const assistantMessage = {
         ...normalized.assistantMessage,
         sessionId: targetSessionId,
@@ -943,38 +950,38 @@ export const useChatStore = defineStore("chat", {
 
       const messages = [...(sessionsStore().sessions[targetSessionId] ?? [])];
 
-      // Always surface the user turn (including plan approve) in the thread.
-      // Match the optimistic bubble even when the server rewrites/appends
-      // (e.g. legacy checklist-on-persist) so we never show a duplicate.
-      const localUserIndex = findLastMessageIndex(
-        messages,
-        (item) =>
-          item.id.startsWith("local-user-") &&
-          optimisticUserMatchesServer(
-            item.content,
-            userMessage.content,
-            normalized.resumePlan === true,
-          ),
-      );
-      if (localUserIndex !== -1) {
-        messages[localUserIndex] = {
-          ...userMessage,
-          fromQueue: messages[localUserIndex]?.fromQueue,
-        };
-      } else {
-        const existingUserIndex = messages.findIndex((item) => item.id === userMessage.id);
-        if (existingUserIndex === -1) {
-          messages.push(userMessage);
-        } else {
-          messages[existingUserIndex] = {
+      if (normalized.userMessage) {
+        const userMessage = { ...normalized.userMessage, sessionId: targetSessionId };
+        const localUserIndex = findLastMessageIndex(
+          messages,
+          (item) =>
+            item.id.startsWith("local-user-") &&
+            optimisticUserMatchesServer(
+              item.content,
+              userMessage.content,
+              normalized.resumePlan === true,
+            ),
+        );
+        if (localUserIndex !== -1) {
+          messages[localUserIndex] = {
             ...userMessage,
-            fromQueue: messages[existingUserIndex]?.fromQueue,
+            fromQueue: messages[localUserIndex]?.fromQueue,
           };
+        } else {
+          const existingUserIndex = messages.findIndex((item) => item.id === userMessage.id);
+          if (existingUserIndex === -1) {
+            messages.push(userMessage);
+          } else {
+            messages[existingUserIndex] = {
+              ...userMessage,
+              fromQueue: messages[existingUserIndex]?.fromQueue,
+            };
+          }
         }
       }
 
       let assistantIndex = messages.findIndex((item) => item.id === assistantMessage.id);
-      if (assistantIndex === -1) {
+      if (assistantIndex === -1 && normalized.userMessage) {
         assistantIndex = findLastMessageIndex(
           messages,
           (item) => item.id.startsWith("local-assistant-") && item.status === "pending",
@@ -1149,6 +1156,24 @@ export const useChatStore = defineStore("chat", {
 
       const next = [...messages];
       const current = next[index];
+      if (kind.startsWith("agent_progress:")) {
+        const content = kind.slice("agent_progress:".length).trim();
+        if (!content || (current.status !== "pending" && current.status !== "streaming")) return;
+        const timeline = current.workTimeline ?? [];
+        next[index] = {
+          ...current,
+          workTimeline: [
+            ...timeline,
+            {
+              type: "progress",
+              id: `${messageId}-progress-${timeline.length}`,
+              content,
+            },
+          ],
+        };
+        this.setSessionMessages(resolvedSessionId, next);
+        return;
+      }
       if (kind.startsWith("stream_retry")) {
         next[index] = {
           ...rollbackStreamAttempt(current, snapshot),
@@ -1735,6 +1760,7 @@ export const useChatStore = defineStore("chat", {
         capturedContext?: import("@/types/chat").CapturedContext;
         /** Internal: this send comes from the staged queue and must never be re-staged. */
         fromQueue?: boolean;
+        stagedPhoneId?: string;
         /** Skip complexity auto-plan (approve & execute follow-up). */
         skipAutoPlan?: boolean;
         /** Approve & execute continuation: unlocks writers; message is persisted. */
@@ -1827,6 +1853,7 @@ export const useChatStore = defineStore("chat", {
           workspaceId: quickAsk ? null : (workspaceId ?? null),
         });
         const response = await chat({
+          stagedPhoneId: options?.stagedPhoneId,
           capturedContext: options?.capturedContext,
           message: trimmed,
           sessionId,

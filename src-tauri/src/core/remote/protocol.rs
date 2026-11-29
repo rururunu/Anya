@@ -49,6 +49,8 @@ pub enum ClientMessage {
         #[serde(rename = "requestId")]
         request_id: String,
         after: i64,
+        #[serde(default)]
+        completions: bool,
     },
     /// Full history, or a window of it. `detail: "light"` drops the per-turn execution
     /// process (reasoning / work timeline / tool activities); `limit` + `beforeMessageId`

@@ -13,8 +13,6 @@ use super::manifest::load_manifest;
 use crate::core::tools::error::ToolError;
 use crate::core::tools::memory::plugins_dir;
 
-
-
 const OC_MANIFEST: &str = include_str!("../../../plugins/opencli/plugin.json");
 const OC_HOST: &str = include_str!("../../../plugins/opencli/host/main.ts");
 const OC_ICON: &str = include_str!("../../../plugins/opencli/ui/icon.svg");

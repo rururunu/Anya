@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Anya",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "identifier": "ai.anya.desktop",
   "build": {
-    "beforeDevCommand": "node scripts/fetch-rg.mjs && node scripts/fetch-deno.mjs && pnpm build:office-runtime && pnpm dev",
+    "beforeDevCommand": "node scripts/fetch-rg.mjs && node scripts/fetch-deno.mjs && pnpm build:office-runtime && node scripts/build-mcp-runtime.mjs && pnpm dev",
     "devUrl": "http://localhost:13330",
-    "beforeBuildCommand": "node scripts/fetch-rg.mjs && node scripts/fetch-deno.mjs && pnpm build:office-runtime && pnpm build",
+    "beforeBuildCommand": "node scripts/fetch-rg.mjs && node scripts/fetch-deno.mjs && pnpm build:office-runtime && node scripts/build-mcp-runtime.mjs && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -16,9 +16,9 @@
         "title": "Anya",
         "url": "/#/overlay",
         "width": 640,
-        "height": 86,
+        "height": 66,
         "minWidth": 640,
-        "minHeight": 86,
+        "minHeight": 66,
         "decorations": false,
         "transparent": true,
         "shadow": false,
@@ -116,7 +116,8 @@
       "binaries/deno"
     ],
     "resources": {
-      "resources/office/": "office/"
+      "resources/office/": "office/",
+      "resources/mcp/": "mcp/"
     }
   },
   "plugins": {
@@ -124,6 +125,7 @@
       "active": true,
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdBMTE5MTc3MDBERjBFRDQKUldUVUR0OEFkNUVSZXJ3Rm8rNnVvLy93c3R3eUhJY2FnMEhGK2pZQzZnWWQ1MDJ0MHdKNjhhN3cK",
       "endpoints": [
+        "https://gitcode.com/GuoLvaita/Anya/releases/download/latest/latest.json",
         "https://github.com/rururunu/Anya/releases/latest/download/latest.json"
       ],
       "dialog": false,

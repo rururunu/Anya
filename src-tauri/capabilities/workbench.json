@@ -29,6 +29,7 @@
       "allow": [{ "path": "**" }]
     },
     "allow-window-commands",
+    "allow-local-memory-management",
     "allow-settings-commands",
     "allow-app-commands",
     "allow-chat-commands",

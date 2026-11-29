@@ -16,15 +16,17 @@
       :expand-label="copy.expand"
       :collapse-label="copy.collapse"
     >
+      <template #icon-fallback><McpIcon :id="server.qualifiedName || server.id" /></template>
       <template #action>
-        <CatalogRoundAction
+        <Button
           v-if="showConnect(server)"
-          :busy="isBusy(server.id)"
-          :disabled="disabledActions"
-          :label="isBusy(server.id) ? copy.connecting : copy.connectNow"
-          :icon="Link2"
+          size="sm"
+          class="h-8"
+          :disabled="disabledActions || isBusy(server.id)"
           @click="$emit('connect', server)"
-        />
+        >
+          {{ isBusy(server.id) ? copy.connecting : copy.connectNow }}
+        </Button>
         <CatalogRoundAction
           v-if="showReauth(server)"
           :busy="isBusy(server.id)"
@@ -36,6 +38,9 @@
         <SettingsToggle
           :model-value="server.enabled !== false"
           :title="copy.enabled"
+          :disabled="
+            disabledActions || (server.enabled === false && Boolean(unavailableReason(server)))
+          "
           @click.prevent="$emit('toggle', server)"
         />
         <CatalogRoundAction
@@ -58,7 +63,9 @@
 </template>
 
 <script setup lang="ts">
-import { Link2, Pencil, RefreshCw, Trash2 } from "@lucide/vue";
+import McpIcon from "@/components/settings/mcp/McpIcon.vue";
+import { Button } from "@/components/ui/button";
+import { Pencil, RefreshCw, Trash2 } from "@lucide/vue";
 import CatalogItemCard from "@/components/settings/CatalogItemCard.vue";
 import CatalogRoundAction from "@/components/settings/CatalogRoundAction.vue";
 import SettingsToggle from "@/components/settings/SettingsToggle.vue";
@@ -70,6 +77,7 @@ const props = defineProps<{
   statuses: Record<string, McpServerRuntimeStatus>;
   busyId: string;
   disabledActions: boolean;
+  unavailableReason: (server: McpServerConfig) => string;
   copy: {
     empty: string;
     enabled: string;
@@ -115,7 +123,7 @@ function metaLine(server: McpServerConfig) {
   if (!server.qualifiedName?.trim() && server.title?.trim() && server.title.trim() !== server.id) {
     parts.push(server.id);
   }
-  parts.push(formatCommand(server));
+  if (!isRemote(server)) parts.push(formatCommand(server));
   if (server.env?.length) {
     parts.push(props.copy.envCount(server.env.length));
   }
@@ -156,21 +164,21 @@ function authLabel(server: McpServerConfig) {
 function pillsFor(server: McpServerConfig) {
   const pills = [
     server.enabled !== false ? props.copy.enabled : props.copy.disabled,
-    authLabel(server),
+    props.unavailableReason(server) || authLabel(server),
   ];
   return pills;
 }
 
 function showConnect(server: McpServerConfig) {
-  if (server.enabled === false || !isRemote(server)) return false;
+  if (props.unavailableReason(server) || !isRemote(server)) return false;
+  if (server.enabled === false) return true;
   const state = statusFor(server)?.state;
   return state === "needs_auth" || state === "authenticated" || !state;
 }
 
 function showReauth(server: McpServerConfig) {
-  if (server.enabled === false || !isRemote(server)) return false;
-  // Smithery hosted: always offer reauth so a "connected" vault can still be relinked.
-  if (server.source === "smithery") return true;
+  if (props.unavailableReason(server) || server.enabled === false || !isRemote(server))
+    return false;
   const status = statusFor(server);
   if (!status) return false;
   return (

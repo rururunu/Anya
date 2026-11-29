@@ -2,7 +2,7 @@
 /** 空对话：未配置模型时直接填写密钥。 */
 import { computed } from "vue";
 
-import MascotFace from "@/components/icons/MascotFace.vue";
+import WelcomePortrait from "./WelcomePortrait.vue";
 import ProviderSetupCard from "@/components/chat/ProviderSetupCard.vue";
 import { tr } from "@/services/i18n";
 import { useSettingStore } from "@/stores/setting";
@@ -10,7 +10,6 @@ import { useSettingStore } from "@/stores/setting";
 defineProps<{
   hasProvider: boolean;
   prompt: string;
-  composerFocused: boolean;
   lookAt: HTMLElement | null;
 }>();
 
@@ -25,9 +24,10 @@ const hotkey = computed(() => tr(settingStore.language, "onboarding.emptyHotkey"
 
 <template>
   <div class="empty-hero-body">
-    <div class="empty-conversation-brand" data-onboarding-logo-target aria-hidden="true">
-      <MascotFace interactive eyes-only :look-at="composerFocused ? lookAt : null" />
-    </div>
+    <WelcomePortrait
+      :look-at="lookAt"
+      :interaction-label="tr(settingStore.language, 'mascot.poke')"
+    />
 
     <p v-if="hasProvider" class="empty-conversation-prompt">{{ prompt }}</p>
     <template v-if="!hasProvider">
@@ -50,16 +50,6 @@ const hotkey = computed(() => tr(settingStore.language, "onboarding.emptyHotkey"
   width: 100%;
 }
 
-.empty-conversation-brand {
-  width: 112px;
-  height: 84px;
-  flex: none;
-}
-
-.empty-conversation-brand :deep(.mascot-face) {
-  opacity: 1;
-}
-
 .empty-conversation-prompt {
   margin: 0;
   max-width: 18em;
@@ -70,6 +60,7 @@ const hotkey = computed(() => tr(settingStore.language, "onboarding.emptyHotkey"
   line-height: 1.35;
   text-align: center;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .empty-conversation-prompt.is-setup {

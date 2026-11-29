@@ -1,5 +1,5 @@
 <template>
-  <section class="settings-page">
+  <section class="settings-page" :class="{ 'is-account': surface === 'account' }">
     <AppConfirmDialog ref="confirmDialogRef" />
 
     <Transition name="fade-slide" mode="out-in">
@@ -100,7 +100,7 @@
             variant="ghost"
             size="sm"
             class="h-8 gap-1.5 pl-1.5 text-muted-foreground hover:text-foreground"
-            @click="currentView = 'list'"
+            @click="goBack"
           >
             <ChevronLeft class="size-4" />
             {{ t("settings.provider.back") }}
@@ -221,6 +221,17 @@ import {
   parseProviderModels,
   serializeProviderModels,
 } from "@/lib/providerPresets";
+
+const props = withDefaults(
+  defineProps<{
+    surface?: "settings" | "account";
+    /** Open one editor and leave the list to the parent. */
+    focus?: string;
+  }>(),
+  { surface: "settings" },
+);
+const emit = defineEmits<{ back: [] }>();
+const surface = computed(() => props.surface);
 
 const settingStore = useSettingStore();
 const confirmDialogRef = ref<InstanceType<typeof AppConfirmDialog> | null>(null);
@@ -377,9 +388,14 @@ async function saveEditing() {
   await ensureModelSelection(list);
 }
 
+function goBack() {
+  if (props.focus) emit("back");
+  else currentView.value = "list";
+}
+
 async function saveEditingAndBack() {
   await saveEditing();
-  currentView.value = "list";
+  goBack();
 }
 
 async function deleteEditing() {
@@ -395,11 +411,22 @@ async function deleteEditing() {
   const list = settingStore.imageProviders.filter((item) => item.id !== id);
   await settingStore.update({ imageProviders: list });
   await ensureModelSelection(list);
-  currentView.value = "list";
+  goBack();
 }
+
+function openFocusedImageProvider() {
+  if (!props.focus) return;
+  if (props.focus === "new") startAdd();
+  else startEdit(props.focus);
+}
+openFocusedImageProvider();
 </script>
 
 <style scoped>
+.settings-page.is-account {
+  padding-top: 4px;
+  padding-inline: 8px;
+}
 .view-container {
   display: flex;
   flex-direction: column;

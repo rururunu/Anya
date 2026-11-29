@@ -1,6 +1,7 @@
 import type { AppLanguage } from "@/types/setting";
 
 export const chatInputEn = {
+  "chatInput.options": "Options",
   "chatInput.workspacePanelTitle": "Workspace",
   "chatInput.newWorkspace": "New Workspace",
   "chatInput.noPreviousWorkspaces": "No previous workspaces",
@@ -32,6 +33,7 @@ export type ChatInputLocalePartial = Partial<Record<ChatInputI18nKey, string>>;
 export const chatInputLocales: Record<AppLanguage, ChatInputLocalePartial> = {
   "en-US": chatInputEn,
   "zh-CN": {
+    "chatInput.options": "选项",
     "chatInput.workspacePanelTitle": "工作区",
     "chatInput.newWorkspace": "新建工作区",
     "chatInput.noPreviousWorkspaces": "暂无历史工作区",
@@ -54,6 +56,7 @@ export const chatInputLocales: Record<AppLanguage, ChatInputLocalePartial> = {
     "chatInput.attachCollapse": "收起",
   },
   "ja-JP": {
+    "chatInput.options": "オプション",
     "chatInput.workspacePanelTitle": "ワークスペース",
     "chatInput.newWorkspace": "新しいワークスペース",
     "chatInput.noPreviousWorkspaces": "以前のワークスペースはありません",
@@ -79,6 +82,7 @@ export const chatInputLocales: Record<AppLanguage, ChatInputLocalePartial> = {
     "chatInput.attachCollapse": "表示を減らす",
   },
   "ru-RU": {
+    "chatInput.options": "Параметры",
     "chatInput.workspacePanelTitle": "Рабочая область",
     "chatInput.newWorkspace": "Новая рабочая область",
     "chatInput.noPreviousWorkspaces": "Предыдущих рабочих областей нет",
@@ -104,6 +108,7 @@ export const chatInputLocales: Record<AppLanguage, ChatInputLocalePartial> = {
     "chatInput.attachCollapse": "Свернуть",
   },
   "de-DE": {
+    "chatInput.options": "Optionen",
     "chatInput.workspacePanelTitle": "Arbeitsbereich",
     "chatInput.newWorkspace": "Neuer Arbeitsbereich",
     "chatInput.noPreviousWorkspaces": "Keine bisherigen Arbeitsbereiche",
@@ -129,6 +134,7 @@ export const chatInputLocales: Record<AppLanguage, ChatInputLocalePartial> = {
     "chatInput.attachCollapse": "Weniger anzeigen",
   },
   "fr-FR": {
+    "chatInput.options": "Options",
     "chatInput.workspacePanelTitle": "Espace de travail",
     "chatInput.newWorkspace": "Nouvel espace de travail",
     "chatInput.noPreviousWorkspaces": "Aucun espace de travail précédent",
@@ -154,6 +160,7 @@ export const chatInputLocales: Record<AppLanguage, ChatInputLocalePartial> = {
     "chatInput.attachCollapse": "Afficher moins",
   },
   "ko-KR": {
+    "chatInput.options": "옵션",
     "chatInput.workspacePanelTitle": "작업 영역",
     "chatInput.newWorkspace": "새 작업 영역",
     "chatInput.noPreviousWorkspaces": "이전 작업 영역 없음",

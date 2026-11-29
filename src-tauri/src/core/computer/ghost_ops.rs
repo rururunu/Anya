@@ -195,6 +195,11 @@ pub(super) async fn dispatch(
         }
         other => return Err(format!("Unknown computer action '{other}'")),
     };
+    if matches!(action, "act" | "find") {
+        if let Some((x, y)) = desktop_center(&value) {
+            crate::services::computer_use_hud::show_pointer(x, y);
+        }
+    }
     render_result(value)
 }
 
@@ -356,6 +361,10 @@ async fn pointer(host: &mut GhostProcess, action: &str, mut args: Value) -> Resu
         let previous = policy["policy"]
             .as_str()
             .ok_or("Ghost focus policy unavailable")?;
+        if target["surface"] != "hidden" {
+            let (x, y) = points[0];
+            crate::services::computer_use_hud::show_pointer(x, y);
+        }
         call_with_policy(host, "background", previous, tool, args, None).await
     }
 }
@@ -368,6 +377,42 @@ fn point(args: &Value, x: &str, y: &str) -> Result<(i32, i32), String> {
             .ok_or_else(|| format!("Provide integer coordinate {key}"))
     };
     Ok((coord(x)?, coord(y)?))
+}
+
+fn desktop_center(result: &Value) -> Option<(i32, i32)> {
+    if result["coords"] == "viewport" || result["has_rect"] == false {
+        return None;
+    }
+    if let Ok(center) = point(&result["center"], "x", "y") {
+        return Some(center);
+    }
+    // Background UI Automation returns the element's screen rectangle.
+    let rect = &result["rect"];
+    let (left, top) = point(rect, "left", "top").ok()?;
+    let (right, bottom) = point(rect, "right", "bottom").ok()?;
+    (right > left && bottom > top).then(|| (left.midpoint(right), top.midpoint(bottom)))
+}
+
+#[cfg(test)]
+mod pointer_tests {
+    use super::*;
+
+    #[test]
+    fn uses_desktop_centers_and_background_rects_only() {
+        assert_eq!(
+            desktop_center(&json!({"center":{"x":42,"y":17}})),
+            Some((42, 17))
+        );
+        assert_eq!(
+            desktop_center(&json!({"rect":{"left":-230,"right":-210,"top":40,"bottom":60}})),
+            Some((-220, 50))
+        );
+        assert_eq!(
+            desktop_center(&json!({"coords":"viewport","center":{"x":42,"y":17}})),
+            None
+        );
+        assert_eq!(desktop_center(&json!({"rect":null})), None);
+    }
 }
 
 async fn foreground_call(
@@ -400,8 +445,14 @@ async fn call_with_policy(
             host.call("ghost_window", json!({"op":"focus","name":args["window"]}))
                 .await?;
             verify_pointer_target(hwnd, points)?;
+            let (x, y) = points[0];
+            crate::services::computer_use_hud::show_pointer(x, y);
         }
-        host.call(tool, args).await
+        let result = host.call(tool, args).await?;
+        if let Some((_, [_, (x, y)])) = pointer {
+            crate::services::computer_use_hud::show_pointer(*x, *y);
+        }
+        Ok(result)
     }
     .await;
     if previous != policy {

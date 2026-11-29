@@ -1,7 +1,9 @@
 //! DeepSeek-only dsh schemas and Rust executors; no plugin or Node harness.
 mod files;
+mod host;
 mod search;
 mod shell;
+pub(crate) mod worktree;
 pub use shell::completion_notices;
 pub fn clear_session(session_id: &str) {
     files::clear_session(session_id);
@@ -46,6 +48,7 @@ pub fn tool_prompt(schemas: &[Value]) -> String {
                 .unwrap_or("");
             names.contains(tool)
                 || (tool == "jobs" && names.contains("job_output"))
+                || (tool == "schedule" && names.contains("schedule_edit"))
                 || (s["name"] == "ui:deliverable-file-references" && names.contains("present"))
         })
         .filter_map(|s| s["text"].as_str())
@@ -69,7 +72,7 @@ pub fn tool_prompt(schemas: &[Value]) -> String {
         notes.push("`skill` loads skills from this session's available_skills catalog. These skills are supplied by the Anya host configuration, not a fixed set bundled with DeepSeek Harness. Name only skills present in the current catalog; do not infer availability from a vendor or tool name.".into());
     }
     if names.contains("present") {
-        notes.push("Anya delivery cards preview raster images in the existing image sidebar. Other file cards open the current file in the default application and offer Show in folder; do not promise in-app Office/PDF previews or a copied snapshot. Local present cards do not send files to Companion.".into());
+        notes.push("Anya delivery cards preview raster images in the existing image sidebar. Other file cards open the current file in the default application and offer Show in folder; do not promise in-app Office/PDF previews or a copied snapshot. For a Companion turn, present also delivers the selected files to the requesting phone.".into());
     }
     if names.contains("save_plan") {
         notes.push("Anya Plan mode: save the full proposal with `save_plan` before submitting pending steps with `update_tasks` (or `todo_write`). These steps must pass Anya's plan validation. Wait for explicit user approval before execution; use `complete_plan_step` with evidence during execution. `request_plan_mode` asks the user to enter Plan mode. If using `exit_plan_mode`, submit the same saved proposal for review.".into());
@@ -77,13 +80,17 @@ pub fn tool_prompt(schemas: &[Value]) -> String {
     format!("{imported}\n\n{}", notes.join("\n\n"))
 }
 
-pub const IDENTITY: &str = include_str!("../../../../prompts/dsh/identity.md");
+pub const IDENTITY: &str = concat!(
+    include_str!("../../../../prompts/dsh/identity.md"),
+    "\nFor multi-step work, start the first tool round with a single line beginning exactly with [progress] followed by one short sentence in the user's language describing the concrete action and its purpose. Send a fresh progress line only when the work changes phase or a finding changes your next step. Put it at the very start of that round's visible text, on its own line before calling the tool. Example: [progress] I’m checking the mobile navigation against the desktop layout. Describe work actually underway. Use ordinary unprefixed text for questions and the standalone final reply. Answer simple requests directly.\n"
+);
 
 // Anya capabilities with no equivalent in the upstream DSH contract.
 const HOST_TOOLS: &[&str] = &[
     "generate_image",
     "manage_custom_theme",
     "manage_plugin",
+    "manage_schedule",
     "save_memory",
     "search_memory",
     "delete_memory",
@@ -163,6 +170,13 @@ pub fn registry(backing: Arc<ToolManager>) -> ToolRegistry {
             "subagent" => supports("run_subagent"),
             "exit_plan_mode" => supports("ask_user"),
             "present" => supports("present"),
+            "apply_patch" => supports("apply_patch"),
+            "enter_worktree" | "exit_worktree" => supports("run_shell") && supports("write_file"),
+            "list_session" | "list_workspace" => supports("list_chats"),
+            "session_send_message" => supports("list_chats") && supports("write_file"),
+            "schedule_edit" | "schedule_view" => supports("manage_schedule"),
+            "user_terminal_list" | "user_terminal_read" => supports("run_shell"),
+            "office_convert" | "office_recalculate" | "office_render" => supports("prepare_office_runtime") && supports("write_file"),
             _ => false,
         };
         if available {
@@ -218,6 +232,8 @@ impl Tool for DshTool {
                 | "job_list"
                 | "skill"
                 | "present"
+                | "list_session" | "list_workspace" | "schedule_view"
+                | "user_terminal_list" | "user_terminal_read"
         )
     }
     fn preview(&self, ctx: &ToolContext, args: &Value) -> Result<Option<ToolPreview>, ToolError> {
@@ -225,6 +241,7 @@ impl Tool for DshTool {
         match self.name() {
             "write" => files::preview(ctx, args, false).map(Some),
             "edit" => files::preview(ctx, args, true).map(Some),
+            "apply_patch" => self.backing.registry().get("apply_patch").ok_or_else(|| ToolError::new("apply_patch unavailable"))?.preview(ctx, args),
             _ => Ok(None),
         }
     }
@@ -233,6 +250,14 @@ impl Tool for DshTool {
         match self.name() {
             "read" => files::read(ctx, &args),
             "read_image" => files::read_image(ctx, &args),
+            "enter_worktree" | "exit_worktree" => worktree::execute(ctx, self.name(), &args),
+            "apply_patch" => self.backing.registry().get("apply_patch").ok_or_else(|| ToolError::new("apply_patch unavailable"))?.execute(ctx, args),
+            "list_session" | "list_workspace" | "session_send_message" | "schedule_edit" | "schedule_view"
+            | "user_terminal_read" | "user_terminal_list" => host::execute(ctx, self.name(), &args),
+            "office_convert" | "office_recalculate" | "office_render" => {
+                let input = files::path(ctx, string(&args, "input")?, false, self.name())?;
+                crate::core::tools::skills::office_runtime::transform(ctx, self.name(), &input, &args)
+            }
             "present" => crate::core::tools::present::execute(ctx, &args),
             "subagent" => {
                 string(&args, "description")?;

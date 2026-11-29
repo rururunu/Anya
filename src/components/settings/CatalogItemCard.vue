@@ -14,7 +14,9 @@
             referrerpolicy="no-referrer"
             @error="iconBroken = true"
           />
-          <span v-else class="icon-fallback">{{ fallbackLetter }}</span>
+          <slot v-else name="icon-fallback">
+            <span class="icon-fallback">{{ fallbackLetter }}</span>
+          </slot>
         </slot>
       </div>
       <div class="card-identity">

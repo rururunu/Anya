@@ -51,8 +51,8 @@ function removeCapturedSelection() {
 }
 
 const PANEL_WIDTH = 640;
-// Inline draft row + fixed bottom toolbar, including the dock borders.
-const INPUT_HEIGHT = 86;
+// 52px draft row, 2px of dock borders and 12px of window margins.
+const INPUT_HEIGHT = 66;
 const CHAT_HEIGHT_PREFERRED = 240;
 const OVERLAY_MIN_HEIGHT_CHAT = 240;
 const SUGGESTION_ROW_HEIGHT = 30;
@@ -542,7 +542,7 @@ onMounted(async () => {
   const window = getCurrentWebviewWindow();
   void window.setMaximizable(false);
   // Sync native size with design px + UI zoom before the first paint settles.
-  // tauri.conf / window.rs create 640×86, but zoomed shells still need a
+  // tauri.conf / window.rs create the unzoomed input size, but zoomed shells still need a
   // matching LogicalSize or the first Alt+Alt frame looks clipped.
   if (mode.value === "input") {
     void requestInputResize(INPUT_HEIGHT);

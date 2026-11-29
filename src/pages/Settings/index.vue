@@ -137,6 +137,7 @@
                 @save-web-search-settings="saveWebSearchSettings"
               >
                 <template #after-first-group>
+                  <LocalMemoryManager v-if="activeCategory === 'memory'" />
                   <CustomThemeManager
                     v-if="activeCategory === 'appearance' && !settingsQuery.trim()"
                   />
@@ -184,6 +185,7 @@ import AboutSettings from "@/components/settings/AboutSettings.vue";
 import ProviderSettings from "@/components/settings/ProviderSettings.vue";
 import ImageSettings from "@/components/settings/ImageSettings.vue";
 import SettingFieldList from "@/components/settings/SettingFieldList.vue";
+import LocalMemoryManager from "@/components/settings/LocalMemoryManager.vue";
 import CustomThemeManager from "@/components/settings/CustomThemeManager.vue";
 import { onWindowDragMouseDown } from "@/services/overlay/windowDrag";
 import { applyOpacity, reloadAppearanceWindow } from "@/services/overlay/appearance";

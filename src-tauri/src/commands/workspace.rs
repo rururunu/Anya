@@ -1,3 +1,4 @@
+use crate::runtime::terminal::strip_verbatim_path;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -175,18 +176,6 @@ fn normalize_shell_path(path: &Path) -> PathBuf {
     strip_verbatim_path(resolved)
 }
 
-fn strip_verbatim_path(path: PathBuf) -> PathBuf {
-    let text = path.to_string_lossy();
-    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        PathBuf::from(format!(r"\\{rest}"))
-    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
-        PathBuf::from(rest)
-    } else if cfg!(windows) && text.contains('/') {
-        PathBuf::from(text.replace('/', "\\"))
-    } else {
-        path
-    }
-}
 
 fn require_workspace_dir(path: &Path) -> Result<PathBuf, String> {
     if !path.is_dir() {
@@ -384,7 +373,7 @@ pub async fn set_workspace_archived(
     state
         .core
         .chat()
-        .set_sessions_archived_for_workspace(&id, archived);
+        .set_sessions_archived_for_workspace(&id, archived).await?;
     app.emit("workspaces-changed", manager.current())
         .map_err(|error| error.to_string())?;
     crate::core::remote::broadcast_session_snapshots(&app);

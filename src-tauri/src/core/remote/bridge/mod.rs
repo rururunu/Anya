@@ -51,7 +51,8 @@ struct StatusStore {
 }
 
 static STATUS: OnceLock<Mutex<StatusStore>> = OnceLock::new();
-static OUTBOUND: OnceLock<broadcast::Sender<String>> = OnceLock::new();
+type OutboundFrame = (Option<String>, String);
+static OUTBOUND: OnceLock<broadcast::Sender<OutboundFrame>> = OnceLock::new();
 
 fn status_store() -> &'static Mutex<StatusStore> {
     STATUS.get_or_init(|| {
@@ -61,7 +62,7 @@ fn status_store() -> &'static Mutex<StatusStore> {
     })
 }
 
-pub fn outbound_sender() -> broadcast::Sender<String> {
+pub fn outbound_sender() -> broadcast::Sender<OutboundFrame> {
     OUTBOUND
         .get_or_init(|| {
             // 流式输出下 chat.delta 频率很高；容量过小会让慢客户端频繁 Lagged。
@@ -72,13 +73,17 @@ pub fn outbound_sender() -> broadcast::Sender<String> {
         .clone()
 }
 
-pub fn subscribe_outbound() -> broadcast::Receiver<String> {
+pub fn subscribe_outbound() -> broadcast::Receiver<OutboundFrame> {
     outbound_sender().subscribe()
 }
 
 pub fn broadcast_server_message(message: &ServerMessage) {
+    send_to_companion(None, message);
+}
+
+fn send_to_companion(recipient: Option<String>, message: &ServerMessage) {
     if let Ok(text) = serde_json::to_string(message) {
-        let _ = outbound_sender().send(text);
+        let _ = outbound_sender().send((recipient, text));
     }
 }
 

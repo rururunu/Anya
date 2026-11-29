@@ -9,6 +9,11 @@ export function isSubagentSessionId(sessionId: string): boolean {
   return sessionId.includes(SUBAGENT_SESSION_MARKER);
 }
 
+/** The dedicated chat outlives its schedule, including after cancellation. */
+export function isScheduledSessionId(sessionId: string): boolean {
+  return sessionId.startsWith("session-task-") && !isSubagentSessionId(sessionId);
+}
+
 export function parentSessionId(sessionId: string): string {
   const index = sessionId.indexOf(SUBAGENT_SESSION_MARKER);
   return index > 0 ? sessionId.slice(0, index) : "";

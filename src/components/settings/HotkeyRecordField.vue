@@ -5,59 +5,18 @@ import { tr } from "@/services/i18n";
 import { useSettingStore } from "@/stores/setting";
 import SettingsToggle from "@/components/settings/SettingsToggle.vue";
 
-function codeToPrimary(code: string, key: string): string | null {
-  if (code === "Space" || key === " ") return "Space";
-  if (code === "Tab") return "Tab";
-  if (code === "Enter") return "Enter";
-  if (code === "Backspace") return "Backspace";
-  if (code === "Delete") return "Delete";
-  if (code === "Insert") return "Insert";
-  if (code === "Home") return "Home";
-  if (code === "End") return "End";
-  if (code === "PageUp") return "PageUp";
-  if (code === "PageDown") return "PageDown";
-  if (code === "ArrowLeft") return "Left";
-  if (code === "ArrowRight") return "Right";
-  if (code === "ArrowUp") return "Up";
-  if (code === "ArrowDown") return "Down";
-  if (code === "Semicolon") return ";";
-  if (code === "Quote") return "'";
-  if (code === "Comma") return ",";
-  if (code === "Period") return ".";
-  if (code === "Slash") return "/";
-  if (code === "Backslash") return "\\";
-  if (code === "Minus") return "-";
-  if (code === "Equal") return "=";
-  if (code === "BracketLeft") return "[";
-  if (code === "BracketRight") return "]";
-  if (code === "Backquote") return "`";
-  if (/^F([1-9]|1[0-2])$/.test(code)) return code;
-  if (/^Digit([0-9])$/.test(code)) return code.slice(5);
-  if (/^Key([A-Z])$/.test(code)) return code.slice(3);
-  if (key.length === 1 && /[a-zA-Z0-9]/.test(key)) return key.toUpperCase();
-  return null;
-}
-
-function eventToHotkey(event: KeyboardEvent): string | null {
-  const primary = codeToPrimary(event.code, event.key);
-  if (!primary) return null;
-  if (!(event.ctrlKey || event.shiftKey || event.altKey || event.metaKey)) {
-    return null;
-  }
-  const parts: string[] = [];
-  if (event.ctrlKey) parts.push("Ctrl");
-  if (event.shiftKey) parts.push("Shift");
-  if (event.altKey) parts.push("Alt");
-  if (event.metaKey) parts.push("Meta");
-  parts.push(primary);
-  return parts.join("+");
-}
+import {
+  binding,
+  eventToHotkey,
+  shortcutActions,
+  type ShortcutAction,
+} from "@/services/settings/workbenchShortcuts";
 
 const props = withDefaults(
   defineProps<{
     modelValue: string;
-    enabled: boolean;
-    settingKey: "primaryHotkey" | "secondaryHotkey";
+    enabled?: boolean;
+    settingKey: "primaryHotkey" | "secondaryHotkey" | ShortcutAction;
     mode?: "double-modifier" | "chord";
     defaultValue: string;
   }>(),
@@ -67,24 +26,23 @@ const props = withDefaults(
   },
 );
 
-const emit = defineEmits<{
-  "update:modelValue": [value: string];
-  "update:enabled": [value: boolean];
-}>();
-
 const settingStore = useSettingStore();
 const recording = ref(false);
 const draft = ref("");
 const buttonRef = ref<HTMLButtonElement | null>(null);
 
-const displayValue = () => props.modelValue || props.defaultValue || "";
+const errorMessage = ref("");
+const isGlobal = () =>
+  props.settingKey === "primaryHotkey" || props.settingKey === "secondaryHotkey";
 const formattedDisplayValue = () => {
-  const value = displayValue();
-  return props.mode === "double-modifier" ? `${value} x 2` : value.split("+").join(" + ");
+  if (!props.modelValue) return tr(settingStore.language, "shell.shortcuts.unbound");
+  return props.mode === "double-modifier"
+    ? props.modelValue + " × 2"
+    : props.modelValue.split("+").join(" + ");
 };
 
 function startRecording() {
-  if (!props.enabled) return;
+  errorMessage.value = "";
   recording.value = true;
   draft.value = "";
   void nextTick(() => buttonRef.value?.focus());
@@ -99,32 +57,42 @@ async function commitHotkey(value: string) {
   recording.value = false;
   draft.value = "";
   if (value === props.modelValue) return;
-  emit("update:modelValue", value);
-  await settingStore.update(
-    props.settingKey === "primaryHotkey" ? { primaryHotkey: value } : { secondaryHotkey: value },
-  );
-}
-
-async function resetDefault() {
-  cancelRecording();
-  if (props.modelValue === props.defaultValue) return;
-  emit("update:modelValue", props.defaultValue);
-  await settingStore.update(
-    props.settingKey === "primaryHotkey"
-      ? { primaryHotkey: props.defaultValue }
-      : { secondaryHotkey: props.defaultValue },
-  );
+  const key = props.settingKey;
+  if (
+    value &&
+    (shortcutActions.some(
+      (action) => action !== key && binding(action, settingStore.workbenchShortcuts) === value,
+    ) ||
+      (key !== "secondaryHotkey" && settingStore.secondaryHotkey === value))
+  ) {
+    errorMessage.value = tr(settingStore.language, "shell.shortcuts.conflict");
+    return;
+  }
+  errorMessage.value = "";
+  try {
+    if (key === "primaryHotkey" || key === "secondaryHotkey") {
+      await settingStore.update({ [key]: value });
+    } else {
+      await settingStore.update({
+        workbenchShortcuts: { ...settingStore.workbenchShortcuts, [key]: value },
+      });
+    }
+  } catch (error) {
+    errorMessage.value = String(error);
+  }
 }
 
 async function toggleEnabled() {
-  const next = !props.enabled;
-  emit("update:enabled", next);
-  if (!next) cancelRecording();
-  await settingStore.update(
-    props.settingKey === "primaryHotkey"
-      ? { primaryHotkeyEnabled: next }
-      : { secondaryHotkeyEnabled: next },
-  );
+  cancelRecording();
+  try {
+    await settingStore.update(
+      props.settingKey === "primaryHotkey"
+        ? { primaryHotkeyEnabled: !props.enabled }
+        : { secondaryHotkeyEnabled: !props.enabled },
+    );
+  } catch (error) {
+    errorMessage.value = String(error);
+  }
 }
 
 function onKeyDown(event: KeyboardEvent) {
@@ -189,7 +157,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex w-full flex-col gap-2" :class="{ disabled: !enabled }">
-    <div class="flex items-center justify-between gap-3">
+    <div v-if="isGlobal()" class="flex items-center justify-between gap-3">
       <span class="text-[11px] text-muted-foreground">
         {{
           tr(
@@ -212,7 +180,6 @@ onBeforeUnmount(() => {
       class="hotkey-record-btn"
       :class="{ recording }"
       :aria-pressed="recording"
-      :disabled="!enabled"
       @click="startRecording"
       @keydown="onKeyDown"
       @blur="onBlur"
@@ -228,7 +195,6 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="text-muted-foreground hover:text-foreground text-[11px] underline-offset-2 hover:underline disabled:pointer-events-none disabled:opacity-40"
-        :disabled="!enabled"
         @click="startRecording"
       >
         {{ tr(settingStore.language, "settings.hotkey.record") }}
@@ -236,14 +202,24 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[11px] underline-offset-2 hover:underline disabled:pointer-events-none disabled:opacity-40"
-        :disabled="!enabled"
         :title="tr(settingStore.language, 'settings.hotkey.reset')"
-        @click="resetDefault"
+        @click="commitHotkey(defaultValue)"
       >
         <RotateCcw class="size-3" />
         {{ tr(settingStore.language, "settings.hotkey.reset") }}
       </button>
+      <button
+        type="button"
+        class="text-muted-foreground text-[11px] hover:underline disabled:opacity-40"
+        :disabled="!modelValue"
+        @click="commitHotkey('')"
+      >
+        {{ tr(settingStore.language, "shell.shortcuts.clear") }}
+      </button>
     </div>
+    <span v-if="errorMessage" role="alert" class="text-xs text-destructive">
+      {{ errorMessage }}
+    </span>
   </div>
 </template>
 

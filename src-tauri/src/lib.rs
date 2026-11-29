@@ -10,7 +10,7 @@ mod services;
 pub use core::chat::eval_harness;
 pub use core::plugins::run_plugin_host;
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use rdev::{listen, Event, EventType};
 use tauri::{
@@ -23,9 +23,10 @@ use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use app_state::AppState;
 use commands::{
-    app, ask, chat, computer_use, deepseek_files, diff, harness, icons, mcp, opencli,
-    permission, plugins, remote, settings, skills, token_usage, updater, window, workspace,
+    app, ask, chat, computer_use, deepseek_files, diff, harness, icons, mcp, opencli, permission,
+    plugins, remote, settings, skills, token_usage, updater, window, workspace,
 };
+use models::settings::AppLanguage;
 use services::app_lifecycle;
 use services::overlay_native::clear_minimize_pending;
 use services::settings_store::{
@@ -36,13 +37,6 @@ use services::window::{
     mark_blur_guard, should_keep_overlay_visible, show_settings_window, show_workbench_window,
     toggle_overlay,
 };
-
-fn now_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as u64)
-        .unwrap_or(0)
-}
 
 fn cursor_pos() -> Option<(i32, i32)> {
     let mut pt = POINT::default();
@@ -106,19 +100,23 @@ fn start_hotkey_listener(app: AppHandle) {
     std::thread::spawn(move || {
         let mut primary_detector = crate::services::hotkey::DoubleModifierDetector::default();
         let mut secondary = crate::services::hotkey::SecondaryHotkeyDetector::default();
+        let start = Instant::now();
         let callback = move |event: Event| {
+            match event.event_type {
+                EventType::MouseMove { .. } => return,
+                EventType::ButtonPress(button) => return primary_detector.button_press(button),
+                EventType::ButtonRelease(button) => return primary_detector.button_release(button),
+                EventType::Wheel { .. } => return primary_detector.cancel_taps(),
+                _ => {}
+            }
             let primary_enabled = crate::services::hotkey::primary_hotkey_enabled();
             let secondary_enabled = crate::services::hotkey::secondary_hotkey_enabled();
             let primary = crate::services::hotkey::current_primary_hotkey();
             let chord = crate::services::hotkey::current_secondary_hotkey();
+            let now = start.elapsed().as_millis() as u64;
             let triggered = match event.event_type {
                 EventType::KeyPress(key) => {
-                    if primary_enabled {
-                        primary_detector.key_press(key, now_millis(), primary);
-                    } else {
-                        primary_detector =
-                            crate::services::hotkey::DoubleModifierDetector::default();
-                    }
+                    primary_detector.key_press(key, now, primary);
                     if secondary_enabled {
                         secondary.key_press(key, &chord);
                     } else {
@@ -127,14 +125,16 @@ fn start_hotkey_listener(app: AppHandle) {
                     false
                 }
                 EventType::KeyRelease(key) => {
-                    let primary_hit =
-                        primary_enabled && primary_detector.key_release(key, now_millis(), primary);
+                    let primary_hit = primary_detector.key_release(key, now, primary) && primary_enabled;
                     let chord_hit = secondary_enabled && secondary.key_release(key, &chord);
                     primary_hit || chord_hit
                 }
                 _ => false,
             };
 
+            if !primary_enabled {
+                primary_detector.cancel_taps();
+            }
             if triggered {
                 trigger_overlay(&app);
             }
@@ -146,11 +146,33 @@ fn start_hotkey_listener(app: AppHandle) {
     });
 }
 
-fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let workbench = MenuItem::with_id(app, "workbench", "Open Workbench", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&workbench, &settings, &quit])?;
+const TRAY_ID: &str = "main";
+
+fn tray_menu(app: &AppHandle, language: AppLanguage) -> tauri::Result<Menu<tauri::Wry>> {
+    let (open_label, settings_label, quit_label) = match language {
+        AppLanguage::ZhCn => ("打开工作台", "设置", "退出"),
+        AppLanguage::EnUs => ("Open Workbench", "Settings", "Quit"),
+        AppLanguage::JaJp => ("ワークベンチを開く", "設定", "終了"),
+        AppLanguage::RuRu => ("Открыть рабочую область", "Настройки", "Выход"),
+        AppLanguage::DeDe => ("Arbeitsbereich öffnen", "Einstellungen", "Beenden"),
+        AppLanguage::FrFr => ("Ouvrir l’espace de travail", "Paramètres", "Quitter"),
+        AppLanguage::KoKr => ("워크벤치 열기", "설정", "종료"),
+    };
+    let workbench = MenuItem::with_id(app, "workbench", open_label, true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", settings_label, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", quit_label, true, None::<&str>)?;
+    Menu::with_items(app, &[&workbench, &settings, &quit])
+}
+
+fn update_tray_language(app: &AppHandle, language: AppLanguage) -> tauri::Result<()> {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        tray.set_menu(Some(tray_menu(app, language)?))?;
+    }
+    Ok(())
+}
+
+fn setup_tray(app: &tauri::App, language: AppLanguage) -> tauri::Result<()> {
+    let menu = tray_menu(app.handle(), language)?;
     // The tray shows the mascot's front view; the app icon keeps the tilted pose.
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png"))
         .unwrap_or_else(|_| {
@@ -159,7 +181,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 .expect("missing application icon")
         });
 
-    TrayIconBuilder::new()
+    TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -227,9 +249,16 @@ pub fn run() {
                 .app_config_dir()
                 .unwrap_or_else(|_| std::path::PathBuf::from("."));
             crate::core::chat::telemetry::init_logging(&config_dir);
+            #[cfg(windows)]
+            if let Err(error) = commands::window::register_notification_identity(app.handle()) {
+                tracing::warn!(%error, "Failed to register Windows notification identity");
+            }
             boot_timing::flush_pending();
             boot_timing::phase("logging ready");
             // Stable root for mcp-remote OAuth tokens (package still appends mcp-remote-{ver}/).
+            if let Ok(dir) = app.path().resource_dir() {
+                crate::core::mcp::init_resource_dir(dir);
+            }
             crate::core::mcp::init_mcp_remote_config_dir(config_dir.join("mcp-auth"));
             let settings = load_settings(app.handle());
             boot_timing::phase("settings loaded");
@@ -238,13 +267,14 @@ pub fn run() {
             crate::services::pin_badge::start(app.handle().clone());
             app.manage(SettingsState::new(settings.clone()));
             app.manage(AppState::new(app.handle().clone()));
+            core::schedule::start_scheduler(app.handle().clone());
             crate::core::context::providers::local_api::configure_gateway(
                 app.handle(),
                 settings.external_plugin_gateway_enabled,
             );
             register_enabled_mcp_tools(app.handle());
             boot_timing::phase("mcp registration queued");
-            setup_tray(app)?;
+            setup_tray(app, settings.language)?;
             boot_timing::phase("tray ready");
             if let Some(window) = app.get_webview_window("overlay") {
                 configure_overlay_window(&window);
@@ -361,8 +391,17 @@ pub fn run() {
             opencli::get_opencli_setup_status,
             opencli::install_opencli_cli,
             opencli::run_opencli_doctor,
+            commands::schedules::set_scheduled_day_skipped,
+            commands::schedules::list_unread_schedules,
+            commands::schedules::mark_schedule_read,
+            commands::schedules::list_scheduled_tasks,
+            commands::schedules::create_scheduled_task,
+            commands::schedules::update_scheduled_task,
             commands::optional_components::office_runtime_status,
             commands::optional_components::set_office_runtime_enabled,
+            settings::list_local_memories,
+            settings::save_local_memory,
+            settings::delete_local_memory,
             settings::get_app_settings,
             settings::set_app_settings,
             services::factory_reset::delete_all_user_information,
@@ -381,6 +420,7 @@ pub fn run() {
             plugins::delete_user_plugin,
             plugins::open_plugins_dir,
             plugins::get_anya_user_dir,
+            plugins::open_anya_user_dir,
             plugins::plugin_storage_get,
             plugins::plugin_storage_set,
             plugins::plugin_ask_anya,
@@ -407,9 +447,11 @@ pub fn run() {
             icons::lookup_install_icons,
             icons::clear_install_icon,
             app::get_app_info,
+            app::open_runtime_log,
             app::webview_gpu_disabled,
             app::apply_workbench_mica,
             app::relaunch_app,
+            updater::check_app_update,
             updater::download_and_install_update,
             diff::build_code_diff,
             diff::preview_read_code,

@@ -358,11 +358,13 @@ use share_preview_url instead."
             })
             .unwrap_or_else(|| rel_path.clone());
         let mime = guess_share_mime(&absolute);
+        let recipient = crate::core::chat::session_origin::shared_session_origin_store().recipient(&ctx.assistant_message_id);
         let offer_id = uuid::Uuid::new_v4().to_string();
         if let Some(app) = ctx.app_handle.as_ref() {
             crate::core::remote::delivery::enqueue(
                 app,
                 "file",
+                recipient.as_deref(),
                 json!({
                     "sessionId": ctx.root_session_id(),
                     "offerId": offer_id,
@@ -376,6 +378,7 @@ use share_preview_url instead."
             .map_err(ToolError::new)?;
         }
         ctx.event_bus.emit(BusEvent::FileOffer {
+            recipient,
             session_id: ctx.root_session_id().to_string(),
             offer_id: offer_id.clone(),
             path: rel_path.clone(),
@@ -447,10 +450,12 @@ Use after starting a Vite/Next/static server, or whenever the deliverable is a r
             crate::core::remote::preview::register_preview(app, raw, ctx.root_session_id())
                 .map_err(ToolError::new)?;
         let public_url = crate::core::remote::preview::public_preview_url(app, &preview.id);
+        let recipient = crate::core::chat::session_origin::shared_session_origin_store().recipient(&ctx.assistant_message_id);
         let offer_id = preview.id.clone();
         crate::core::remote::delivery::enqueue(
             app,
             "url",
+            recipient.as_deref(),
             json!({
                 "sessionId": ctx.root_session_id(),
                 "offerId": offer_id,
@@ -461,6 +466,7 @@ Use after starting a Vite/Next/static server, or whenever the deliverable is a r
         )
         .map_err(ToolError::new)?;
         ctx.event_bus.emit(BusEvent::UrlOffer {
+            recipient,
             session_id: ctx.root_session_id().to_string(),
             offer_id: offer_id.clone(),
             label: label.clone(),
@@ -502,6 +508,9 @@ fn resolve_share_workspace(
                 return Ok((ws.root.clone(), Some(ws.id.clone())));
             }
 
+            if let Some(inbox) = crate::core::remote::inbox_dir(app, ctx.root_session_id()) {
+                return Ok((inbox, None));
+            }
             if let Some(ws) = manager.current().or_else(|| list.into_iter().next()) {
                 return Ok((ws.root, Some(ws.id)));
             }
@@ -538,6 +547,9 @@ fn prepare_share_path(
     let source_norm = normalize_path(&source);
 
     if source_norm.starts_with(&share_norm) {
+        if workspace_id.is_none() {
+            return Ok((source_norm.to_string_lossy().into_owned(), source_norm, None));
+        }
         let rel = source_norm
             .strip_prefix(&share_norm)
             .map(|p| p.to_string_lossy().replace('\\', "/"))
@@ -553,7 +565,8 @@ fn copy_into_shared(
     workspace_id: Option<String>,
     source: &std::path::Path,
 ) -> Result<(String, std::path::PathBuf, Option<String>), ToolError> {
-    let shared_dir = share_root.join(".anya").join("shared");
+    let id = uuid::Uuid::new_v4();
+    let shared_dir = share_root.join(".anya").join("shared").join(id.to_string());
     std::fs::create_dir_all(&shared_dir).map_err(|e| ToolError::new(e.to_string()))?;
     let file_name = source
         .file_name()
@@ -561,7 +574,12 @@ fn copy_into_shared(
         .unwrap_or_else(|| "shared.bin".into());
     let dest = shared_dir.join(&file_name);
     std::fs::copy(source, &dest).map_err(|e| ToolError::new(e.to_string()))?;
-    Ok((format!(".anya/shared/{file_name}"), dest, workspace_id))
+    let path = if workspace_id.is_some() {
+        format!(".anya/shared/{id}/{file_name}")
+    } else {
+        dest.to_string_lossy().into_owned()
+    };
+    Ok((path, dest, workspace_id))
 }
 
 fn guess_share_mime(path: &std::path::Path) -> String {

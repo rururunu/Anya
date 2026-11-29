@@ -1,3 +1,4 @@
+import type { ScheduledTask } from "@/types/schedule";
 import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from "vue";
 
 import type ChatInputBar from "@/components/chat/ChatInputBar.vue";
@@ -7,15 +8,24 @@ import {
   chatCancel,
   deleteChatSession,
   listChatSessions,
+  listScheduledTasks,
   listCheckpoints,
   setChatSessionArchived,
   setChatSessionWorkspace,
 } from "@/services/ipc";
 import { conversationConsumedTokens } from "@/services/chat/tokenEstimate";
-import { turnMascotState } from "@/services/chat/mascotState";
-import type { MascotState } from "@/components/icons/MascotFace.vue";
+import {
+  activeMascotActivity,
+  isWaitingForAskUser,
+  turnMascotState,
+} from "@/services/chat/mascotState";
+import type { MascotActivity, MascotState } from "@/types/mascot";
 import { formatSessionPreview } from "@/services/chat/sessionPreview";
-import { isSubagentSessionId, rootSessionId } from "@/services/chat/subagentSession";
+import {
+  isScheduledSessionId,
+  isSubagentSessionId,
+  rootSessionId,
+} from "@/services/chat/subagentSession";
 import { isPluginAgentSessionId } from "@/services/chat/pluginSession";
 import { findSubagentEntry } from "@/services/chat/subagentPanel";
 import { useSubagentSessionStore } from "@/stores/subagentSessions";
@@ -135,15 +145,25 @@ export function useWorkbenchSessions(options: UseWorkbenchSessionsOptions) {
     }
     return ids;
   });
-  const quickAskSessions = computed(() =>
+  const scheduledTasks = ref<ScheduledTask[]>([]);
+  const tasksBySession = computed(
+    () => new Map(scheduledTasks.value.map((task) => [task.sessionId, task])),
+  );
+  const scheduledSessions = computed(() =>
+    sessionsWithLiveTokens.value.filter((s) => isScheduledSessionId(s.sessionId)),
+  );
+  const ordinarySessions = computed(() =>
     sessionsWithLiveTokens.value.filter(
-      (session) => !session.workspaceId && !isSubagentSessionId(session.sessionId),
+      (s) => !isScheduledSessionId(s.sessionId) && !isSubagentSessionId(s.sessionId),
     ),
+  );
+  const quickAskSessions = computed(() =>
+    ordinarySessions.value.filter((session) => !session.workspaceId),
   );
   const sessionsByWorkspace = computed(() => {
     const result = new Map<string, ChatSessionSummary[]>();
-    for (const session of sessionsWithLiveTokens.value) {
-      if (!session.workspaceId || isSubagentSessionId(session.sessionId)) continue;
+    for (const session of ordinarySessions.value) {
+      if (!session.workspaceId) continue;
       const items = result.get(session.workspaceId) ?? [];
       items.push(session);
       result.set(session.workspaceId, items);
@@ -158,8 +178,10 @@ export function useWorkbenchSessions(options: UseWorkbenchSessionsOptions) {
       Boolean(chatStore.sending[activeSessionId.value]) ||
       chatStore.hasActiveAssistantResponse(activeSessionId.value),
   );
-  const runningSessionStates = computed(() => {
+  const runningSessions = computed(() => {
     const states = new Map<string, MascotState>();
+    const activities = new Map<string, MascotActivity>();
+    const runningTurns = new Map<string, ChatMessage>();
     for (const [sessionId, busy] of Object.entries(chatStore.sending)) {
       if (busy) states.set(sessionId, "thinking");
     }
@@ -170,33 +192,50 @@ export function useWorkbenchSessions(options: UseWorkbenchSessionsOptions) {
           String(message.role).toLowerCase() === "assistant" &&
           (message.status === "pending" || message.status === "streaming")
         ) {
-          states.set(sessionId, turnMascotState(message));
+          const state = turnMascotState(message);
+          runningTurns.set(sessionId, message);
+          states.set(sessionId, state);
+          if (state === "working") {
+            activities.set(sessionId, activeMascotActivity(message) ?? "generic");
+          }
           break;
         }
       }
     }
     for (const record of subagentSessionStore.visibleRecords) {
-      const parentMessages = chatStore.sessions[record.parentSessionId] ?? [];
-      const activities = parentMessages.flatMap((message) => message.toolActivities ?? []);
-      const entry = findSubagentEntry(activities, record.entryId, settingStore.language);
-      if (entry?.status === "running" && !states.has(record.sessionId)) {
-        states.set(record.sessionId, "working");
+      const parentActivities = runningTurns.get(record.parentSessionId)?.toolActivities;
+      if (!parentActivities || states.has(record.sessionId)) continue;
+      const entry = findSubagentEntry(parentActivities, record.entryId, settingStore.language);
+      if (entry?.status === "running") {
+        const child = { toolActivities: entry.children };
+        if (isWaitingForAskUser(child)) {
+          states.set(record.sessionId, "waiting");
+        } else {
+          states.set(record.sessionId, "working");
+          activities.set(record.sessionId, activeMascotActivity(child) ?? "generic");
+        }
       }
     }
-    return states;
+    return { states, activities };
   });
+  const runningSessionStates = computed(() => runningSessions.value.states);
+  const runningSessionActivities = computed(() => runningSessions.value.activities);
   const stagedMessages = computed(() => chatStore.stagedMessages[activeSessionId.value] ?? []);
   const contextNotice = computed(() => chatStore.contextNotices[activeSessionId.value] ?? "");
-  const activeAssistantMessageId = computed(
-    () =>
-      [...messages.value]
-        .reverse()
-        .find(
-          (message) =>
-            String(message.role).toLowerCase() === "assistant" &&
-            (message.status === "pending" || message.status === "streaming"),
-        )?.id ?? "",
-  );
+  const activeAssistantMessage = computed(() => {
+    const list = messages.value;
+    for (let index = list.length - 1; index >= 0; index--) {
+      const message = list[index];
+      if (
+        String(message.role).toLowerCase() === "assistant" &&
+        (message.status === "pending" || message.status === "streaming")
+      ) {
+        return message;
+      }
+    }
+    return undefined;
+  });
+  const activeAssistantMessageId = computed(() => activeAssistantMessage.value?.id ?? "");
 
   function createSessionId() {
     return `session-${Date.now()}`;
@@ -206,23 +245,29 @@ export function useWorkbenchSessions(options: UseWorkbenchSessionsOptions) {
     return sessionsByWorkspace.value.get(workspaceId) ?? [];
   }
 
+  let refreshRevision = 0;
   async function refreshSessions() {
+    const revision = ++refreshRevision;
     sessionsStore.sessionsLoading = true;
     try {
       // `null` marks a failed fetch. It used to resolve to [] and get assigned
       // wholesale, so a transient list_workspaces error wiped every workspace
       // off the sidebar until the app was restarted.
-      const [chatResponse, workspaceResponse] = await Promise.all([
-        listChatSessions(),
+      const [tasks, workspaceResponse] = await Promise.all([
+        listScheduledTasks().catch(() => null),
         listWorkspaces().catch(() => null),
       ]);
+      // Reading the task catalog also creates chats for schedules from older versions.
+      const chatResponse = await listChatSessions();
+      if (revision !== refreshRevision) return;
+      if (tasks) scheduledTasks.value = tasks;
       sessionsStore.setSummaries(chatResponse.sessions);
       sessionsStore.setStartedSessionIds(chatResponse.sessions.map((session) => session.sessionId));
       if (workspaceResponse) workspaces.value = workspaceResponse;
     } catch (error) {
       console.error("list_chat_sessions failed:", error);
     } finally {
-      sessionsStore.sessionsLoading = false;
+      if (revision === refreshRevision) sessionsStore.sessionsLoading = false;
     }
   }
 
@@ -398,7 +443,7 @@ export function useWorkbenchSessions(options: UseWorkbenchSessionsOptions) {
     }
 
     if (known) {
-      void setChatSessionArchived(sessionId, true).catch((error) => {
+      await setChatSessionArchived(sessionId, true).catch((error) => {
         console.warn("set_chat_session_archived skipped:", error);
       });
     }
@@ -569,14 +614,18 @@ export function useWorkbenchSessions(options: UseWorkbenchSessionsOptions) {
     sessionsWithLiveTokens,
     draftSessionIds,
     quickAskSessions,
+    scheduledSessions,
+    tasksBySession,
     sessionsByWorkspace,
     hasConversationMessages,
     sending,
     runningSessionStates,
+    runningSessionActivities,
     titleGeneratingSessionIds,
     stagedMessages,
     contextNotice,
     activeAssistantMessageId,
+    activeAssistantMessage,
     createSessionId,
     sessionsForWorkspace,
     refreshSessions,

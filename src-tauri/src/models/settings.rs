@@ -468,6 +468,8 @@ pub struct AppSettings {
     /// work = current page, chat = bubbles, stream = popup layout.
     #[serde(default)]
     pub chat_page_style: ChatPageStyle,
+    #[serde(default)]
+    pub overlay_page_style: ChatPageStyle,
     /// Allow the main agent to delegate work to user-selected models.
     #[serde(default)]
     pub multi_model_collaboration: bool,
@@ -529,6 +531,8 @@ pub struct AppSettings {
     /// When false, the secondary chord is not listened for globally.
     #[serde(default = "default_true")]
     pub secondary_hotkey_enabled: bool,
+    #[serde(default)]
+    pub workbench_shortcuts: HashMap<String, String>,
     #[serde(default)]
     pub custom_providers: Vec<CustomProviderConfig>,
     /// Show an AI button on PixPin pin windows (bottom-right).
@@ -649,6 +653,7 @@ pub struct AppSettingsPatch {
     pub show_token_budget: Option<bool>,
     pub agent_work_display: Option<AgentWorkDisplay>,
     pub chat_page_style: Option<ChatPageStyle>,
+    pub overlay_page_style: Option<ChatPageStyle>,
     pub multi_model_collaboration: Option<bool>,
     pub collaboration_models: Option<Vec<String>>,
     pub minimal_coding: Option<bool>,
@@ -667,6 +672,7 @@ pub struct AppSettingsPatch {
     pub primary_hotkey_enabled: Option<bool>,
     pub secondary_hotkey: Option<String>,
     pub secondary_hotkey_enabled: Option<bool>,
+    pub workbench_shortcuts: Option<HashMap<String, String>>,
     pub custom_providers: Option<Vec<CustomProviderConfig>>,
     pub pixpin_pin_ai_enabled: Option<bool>,
     pub snipaste_pin_ai_enabled: Option<bool>,
@@ -724,6 +730,7 @@ impl Default for AppSettings {
             show_token_budget: false,
             agent_work_display: AgentWorkDisplay::default(),
             chat_page_style: ChatPageStyle::default(),
+            overlay_page_style: ChatPageStyle::Chat,
             multi_model_collaboration: false,
             collaboration_models: Vec::new(),
             minimal_coding: false,
@@ -743,6 +750,7 @@ impl Default for AppSettings {
             primary_hotkey_enabled: true,
             secondary_hotkey: default_secondary_hotkey(),
             secondary_hotkey_enabled: true,
+            workbench_shortcuts: HashMap::new(),
             custom_providers: Vec::new(),
             pixpin_pin_ai_enabled: true,
             snipaste_pin_ai_enabled: true,
@@ -910,6 +918,7 @@ impl AppSettings {
             show_token_budget: patch.show_token_budget.unwrap_or(self.show_token_budget),
             agent_work_display: patch.agent_work_display.unwrap_or(self.agent_work_display),
             chat_page_style: patch.chat_page_style.unwrap_or(self.chat_page_style),
+            overlay_page_style: patch.overlay_page_style.unwrap_or(self.overlay_page_style),
             multi_model_collaboration: patch
                 .multi_model_collaboration
                 .unwrap_or(self.multi_model_collaboration),
@@ -960,6 +969,9 @@ impl AppSettings {
                 .secondary_hotkey
                 .map(|value| crate::services::hotkey::normalize_hotkey(&value))
                 .unwrap_or_else(|| self.secondary_hotkey.clone()),
+            workbench_shortcuts: patch
+                .workbench_shortcuts
+                .unwrap_or_else(|| self.workbench_shortcuts.clone()),
             secondary_hotkey_enabled: patch
                 .secondary_hotkey_enabled
                 .unwrap_or(self.secondary_hotkey_enabled),
@@ -997,7 +1009,23 @@ impl AppSettings {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppSettings, AppSettingsPatch, ColorScheme};
+    use super::{AppSettings, AppSettingsPatch, ChatPageStyle, ColorScheme};
+
+    #[test]
+    fn cleared_shortcuts_survive_reload() {
+        let patch = serde_json::from_value(serde_json::json!({
+            "primaryHotkey": "",
+            "secondaryHotkey": "",
+            "workbenchShortcuts": { "newChat": "", "find": "Ctrl+Shift+G" }
+        })).unwrap();
+        let settings = AppSettings::default().merge(patch);
+        let saved = serde_json::to_string(&settings).unwrap();
+        let loaded: AppSettings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded.primary_hotkey, "");
+        assert_eq!(loaded.secondary_hotkey, "");
+        assert_eq!(loaded.workbench_shortcuts["newChat"], "");
+        assert_eq!(loaded.workbench_shortcuts["find"], "Ctrl+Shift+G");
+    }
 
     #[test]
     fn app_default_color_scheme_is_light() {
@@ -1030,6 +1058,7 @@ mod tests {
         assert!(!settings.hardware_acceleration_enabled);
         assert!(!settings.external_plugin_gateway_enabled);
         assert_eq!(settings.chat_page_style, ChatPageStyle::Chat);
+        assert_eq!(settings.overlay_page_style, ChatPageStyle::Chat);
         assert!(settings.onboarding_completed);
     }
 

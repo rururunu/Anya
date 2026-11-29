@@ -4,7 +4,9 @@ use std::collections::HashSet;
 /// Run all chat database schema migrations and create indexes.
 pub(crate) async fn init_all(pool: &SqlitePool) -> Result<(), String> {
     init_messages_schema(pool).await?;
+    migrate_legacy_schedule_triggers(pool).await?;
     init_chat_session_schema(pool).await?;
+    init_schedule_read_cursor(pool).await?;
     crate::core::chat::journal::init_journal_schema(pool).await?;
     crate::core::chat::journal::compact_recovery_journal(pool).await?;
     init_token_usage_schema(pool).await?;
@@ -20,6 +22,48 @@ pub(crate) async fn init_all(pool: &SqlitePool) -> Result<(), String> {
     .map_err(|error| error.to_string())?;
     sqlx::query("CREATE INDEX IF NOT EXISTS idx_permission_session_seq ON chat_permission_events(session_id,seq)")
         .execute(pool).await.map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+async fn migrate_legacy_schedule_triggers(pool: &SqlitePool) -> Result<(), String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut *tx).await.map_err(|e| e.to_string())?;
+    if version == 0 {
+        // Only old dedicated task chats used this exact scheduler envelope.
+        sqlx::query("UPDATE chat_messages SET name = 'anya_schedule'
+            WHERE session_id GLOB 'session-task-*' AND session_id NOT GLOB '*-sub-*'
+            AND role = 'user' AND name IS NULL
+            AND content GLOB ('定时任务到点了：「?*」' || char(10,10) || '?*')")
+            .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+        sqlx::query("PRAGMA user_version = 1").execute(&mut *tx).await.map_err(|e| e.to_string())?;
+    }
+    tx.commit().await.map_err(|e| e.to_string())
+}
+
+async fn init_schedule_read_cursor(pool: &SqlitePool) -> Result<(), String> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name = 'schedule_read_at')")
+        .fetch_one(pool).await.map_err(|e| e.to_string())?;
+    if !exists {
+        let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+        sqlx::query(
+            "ALTER TABLE chat_sessions ADD COLUMN schedule_read_at INTEGER NOT NULL DEFAULT 0",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+        // Earlier versions had no durable read receipts. Start at the existing history.
+        sqlx::query(
+            "UPDATE chat_sessions SET schedule_read_at = COALESCE((
+            SELECT MAX(COALESCE(m.completed_at, m.timestamp)) FROM chat_messages m
+            WHERE m.session_id = chat_sessions.session_id AND m.role = 'assistant'
+            AND m.status IN ('done','error')), 0) WHERE session_id GLOB 'session-task-*'",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 

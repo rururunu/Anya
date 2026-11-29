@@ -1,6 +1,21 @@
 //! Helpers for spawning child processes without flashing a console on Windows.
 
+use std::path::PathBuf;
 use std::process::Command;
+
+/// Format a resolved path for external programs such as Explorer and the Node CLI.
+pub(crate) fn strip_verbatim_path(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else if cfg!(windows) && text.contains('/') {
+        PathBuf::from(text.replace('/', "\\"))
+    } else {
+        path
+    }
+}
 
 /// Prevent Windows from allocating a visible console for console-subsystem children
 /// (PowerShell, cmd, git, etc.) when Anya itself is a GUI app.

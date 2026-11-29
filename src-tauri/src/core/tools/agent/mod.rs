@@ -604,7 +604,7 @@ async fn run_builtin_skill(
     run_subagent(ctx, &prompt, read_only, None).await
 }
 
-fn block_on_tool_future<F>(future: F) -> F::Output
+pub(crate) fn block_on_tool_future<F>(future: F) -> F::Output
 where
     F: std::future::Future,
 {

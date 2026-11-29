@@ -67,6 +67,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  jumpToReply: [id: string];
   preview: [source: string];
   resend: [text: string];
   rewind: [];
@@ -450,6 +451,15 @@ watch(
     @click="startEdit"
     @focusout="scheduleBlurCheck"
   >
+    <button
+      v-if="content.reply && !editing"
+      type="button"
+      class="sent-reply-reference"
+      :title="content.reply.text"
+      @click.stop="emit('jumpToReply', content.reply.id)"
+    >
+      {{ tr(settingStore.language, "replyToMessage", { message: content.reply.text }) }}
+    </button>
     <button
       v-if="canResend && !editing && !queued"
       type="button"
@@ -941,6 +951,21 @@ watch(
 }
 .user-bubble-toggle:hover {
   color: inherit;
+}
+.sent-reply-reference {
+  display: block;
+  width: 100%;
+  max-width: 32rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  border-inline-start: 2px solid var(--peek-border);
+  padding: 2px 8px;
+  margin-bottom: 5px;
+  color: var(--peek-muted);
+  font-size: 12px;
+  cursor: pointer;
 }
 .user-selection-quote {
   display: block;

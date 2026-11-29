@@ -234,12 +234,14 @@ export interface UrlOfferEvent {
 }
 
 export type WorkTimelineItem =
+  | { type: "progress"; id: string; content: string }
   | { type: "reasoning"; id: string; content: string }
   | { type: "content"; id: string; content: string }
   | { type: "tool"; id: string; toolActivityId: string }
   | { type: "inject"; id: string; content: string };
 
 export interface ChatSendRequest {
+  stagedPhoneId?: string;
   /** Frozen overlay source; avoids reading a later window's global capture. */
   capturedContext?: CapturedContext;
   message: string;
@@ -307,7 +309,7 @@ export interface ChatCancelRequest {
 
 export interface ChatStartedEvent {
   sessionId: string;
-  userMessage: ChatMessage;
+  userMessage: ChatMessage | null;
   assistantMessage: ChatMessage;
 }
 

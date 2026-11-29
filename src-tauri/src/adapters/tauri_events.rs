@@ -20,7 +20,7 @@ impl TauriEventBus {
 
 impl EventBus for TauriEventBus {
     fn emit(&self, event: BusEvent) {
-        crate::core::remote::on_bus_event(&event);
+        crate::core::remote::on_bus_event(&self.app, &event);
         match event {
             BusEvent::InteractionResolved {
                 session_id,
@@ -81,7 +81,7 @@ impl EventBus for TauriEventBus {
                     "chat-started",
                     ChatStartedEvent {
                         session_id,
-                        user_message,
+                        user_message: (!user_message.is_schedule_trigger()).then_some(user_message),
                         assistant_message,
                         resume_plan,
                     },
@@ -153,6 +153,12 @@ impl EventBus for TauriEventBus {
                 finish_reason,
             } => {
                 crate::core::plugins::finish_computer_turn(&message_id);
+                crate::commands::window::notify_chat_completed(
+                    &self.app,
+                    &session_id,
+                    &content,
+                    finish_reason.as_deref(),
+                );
                 let _ = self.app.emit(
                     "chat-finished",
                     ChatFinishedEvent {
@@ -238,6 +244,7 @@ impl EventBus for TauriEventBus {
                 );
             }
             BusEvent::FileOffer {
+                recipient: _,
                 session_id,
                 offer_id,
                 path,
@@ -262,6 +269,7 @@ impl EventBus for TauriEventBus {
                 );
             }
             BusEvent::UrlOffer {
+                recipient: _,
                 session_id,
                 offer_id,
                 label,

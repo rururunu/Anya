@@ -92,7 +92,7 @@ import { PopoverArrow, PopoverContent, PopoverRoot, PopoverTrigger } from "reka-
 import { storeToRefs } from "pinia";
 import { useSettingStore } from "@/stores/setting";
 import { tr } from "@/services/i18n";
-import { formatTokenCount } from "@/services/chat/tokenEstimate";
+import { CONTEXT_USAGE_WARNING_RATIO, formatTokenCount } from "@/services/chat/tokenEstimate";
 import type { ContextUsageSnapshot } from "@/types/chat";
 
 const props = withDefaults(
@@ -214,7 +214,7 @@ const segments = computed(() => {
 
 const tone = computed(() => {
   if (props.usage.usageRatio >= 0.9) return "critical";
-  if (props.usage.usageRatio >= 0.7) return "warn";
+  if (props.usage.usageRatio >= CONTEXT_USAGE_WARNING_RATIO) return "warn";
   return "normal";
 });
 </script>

@@ -11,7 +11,6 @@ export function useMessageScroll(options: {
   messages: ComputedRef<ChatMessage[]>;
   displayItems: ComputedRef<unknown[]>;
   activeUserMessageId: Ref<string>;
-  railRef: Ref<HTMLElement | null>;
   sessionId?: ComputedRef<string | undefined> | Ref<string | undefined>;
   isSending?: ComputedRef<boolean> | Ref<boolean>;
   deferAutoScrollUntilGrowth?: boolean;
@@ -23,6 +22,8 @@ export function useMessageScroll(options: {
   let resizeScrollRaf = 0;
   let resizeObserver: ResizeObserver | null = null;
   let programmaticScrollTop: number | null = null;
+  let historyScrollTop: number | null = null;
+  let cancelHistoryTween: (() => void) | undefined;
   let isSmoothScrollingToBottom = false;
   let sessionSwitchPending = true;
   let userScrollUpUntil = 0;
@@ -68,7 +69,6 @@ export function useMessageScroll(options: {
     return {
       isNearBottom: isNearBottom(element),
       isLastTurnOnScreen: isLastTurnOnScreen(element),
-      cachedLastMessageEl,
     };
   }
 
@@ -77,7 +77,7 @@ export function useMessageScroll(options: {
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
       const element = options.listRef.value;
-      if (!element) return;
+      if (!element || element.scrollTop === historyScrollTop) return;
 
       if (sessionSwitchPending || isSmoothScrollingToBottom) {
         if (isNearBottom(element)) {
@@ -106,6 +106,7 @@ export function useMessageScroll(options: {
 
   /** Wheel / trackpad: scrolling up is an explicit "let me read" and unsticks at once. */
   function handleWheel(event: WheelEvent) {
+    endHistoryJump();
     if (event.deltaY < 0) {
       sessionSwitchPending = false;
       isSmoothScrollingToBottom = false;
@@ -116,6 +117,7 @@ export function useMessageScroll(options: {
 
   /** Keyboard scrolling inside the list: same intent as wheel-up. */
   function handleKeydown(event: KeyboardEvent) {
+    endHistoryJump();
     if (event.key === "ArrowUp" || event.key === "PageUp" || event.key === "Home") {
       sessionSwitchPending = false;
       isSmoothScrollingToBottom = false;
@@ -124,21 +126,37 @@ export function useMessageScroll(options: {
     }
   }
 
-  function scrollToMessage(messageId: string) {
+  function endHistoryJump() {
+    cancelHistoryTween?.();
+    cancelHistoryTween = undefined;
+    historyScrollTop = null;
+  }
+
+  function scrollToMessage(messageId: string, exact = false) {
     const container = options.listRef.value;
     const node = container?.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(messageId)}"]`,
     );
     if (!container || !node) return;
+    endHistoryJump();
     sessionSwitchPending = false;
     isSmoothScrollingToBottom = false;
     options.stickToBottom.value = false;
     options.activeUserMessageId.value = messageId;
-    gsapScrollContainerTo(container, node, { offsetY: 42 });
-    options.railRef.value?.focus();
+    const target = exact ? node : (node.closest<HTMLElement>("[data-turn-user-id]") ?? node);
+    const inset = Number.parseFloat(getComputedStyle(container).scrollPaddingTop) || 0;
+    // Keep the selected mark steady while intermediate turns pass through the viewport.
+    historyScrollTop = container.scrollTop;
+    cancelHistoryTween = gsapScrollContainerTo(container, target, {
+      offsetY: inset + 12,
+      onUpdate: () => {
+        historyScrollTop = container.scrollTop;
+      },
+    });
   }
 
   function scrollToLatest() {
+    endHistoryJump();
     const element = options.listRef.value;
     if (!element) return;
     options.stickToBottom.value = true;
@@ -176,7 +194,8 @@ export function useMessageScroll(options: {
     if (!element) return;
 
     if (!options.stickToBottom.value) {
-      options.updateActiveUserMessage(activeUserMetrics(element));
+      if (element.scrollTop !== historyScrollTop)
+        options.updateActiveUserMessage(activeUserMetrics(element));
       return;
     }
 
@@ -267,6 +286,7 @@ export function useMessageScroll(options: {
   }
 
   function resetForSessionSwitch() {
+    endHistoryJump();
     options.stickToBottom.value = true;
     userScrollUpUntil = 0;
     cachedLastMessageEl = null;
@@ -351,6 +371,7 @@ export function useMessageScroll(options: {
   });
 
   onUnmounted(() => {
+    endHistoryJump();
     if (growthSignalTimer !== null) window.clearTimeout(growthSignalTimer);
     window.removeEventListener("overlay-content-growth-settled", onGrowthSettled);
     resizeObserver?.disconnect();
@@ -363,6 +384,7 @@ export function useMessageScroll(options: {
   });
 
   return {
+    endHistoryJump,
     markGrowthPending,
     handleScroll,
     handleWheel,

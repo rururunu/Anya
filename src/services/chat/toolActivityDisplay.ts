@@ -67,7 +67,7 @@ export function hasExpandableActivityContent(
   return false;
 }
 
-function categorizeActivity(activity: ToolActivity): "file" | "search" | "other" {
+export function categorizeActivity(activity: ToolActivity): "file" | "search" | "other" {
   if (SEARCH_TOOLS.has(activity.toolName)) return "search";
   if (FILE_TOOLS.has(activity.toolName)) return "file";
   if (/^(search|grep|find)\b/i.test(activity.title)) return "search";
@@ -213,6 +213,37 @@ export function activitySummaryLine(activity: ToolActivity): string {
   }
 
   return activity.toolName?.trim() || "";
+}
+
+export function liveToolLabel(
+  activities: ToolActivity[],
+  latest: WorkTimelineItem | undefined,
+  language: AppLanguage,
+  showExecutionProcess: boolean,
+): string {
+  let tool: ToolActivity | undefined;
+  for (let i = activities.length - 1; i >= 0; i--) {
+    if (activities[i].status === "running" && !isAskUserTool(activities[i].toolName)) {
+      tool = activities[i];
+      break;
+    }
+  }
+  // Quick tools can finish between two paints. Keep their outcome until the next event.
+  if (!tool && latest?.type === "tool") {
+    tool = activities.find((activity) => activity.id === latest.toolActivityId);
+  }
+  if (tool && showExecutionProcess) {
+    const action = toolVariantLabel(tool, language);
+    const subject = activitySummaryLine(tool).split(/\r?\n/, 1)[0].trim();
+    const preview = subject.length > 72 ? `${subject.slice(0, 71)}…` : subject;
+    const status =
+      tool.status === "running"
+        ? ""
+        : tr(language, tool.status === "error" ? "failed" : "mascotState.done");
+    return [status, action, preview].filter(Boolean).join(" · ");
+  }
+  if (tool?.status === "running") return tr(language, "mascotState.working");
+  return "";
 }
 
 export function isProcessSegmentCollapsible(

@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 const backend = vi.hoisted(() => ({ messages: [] as string[] }));
 
+function takeMessage(index: number) {
+  const content = backend.messages.splice(index, 1)[0];
+  return content ? { content, phoneId: null } : null;
+}
+
 vi.mock("@/commands/remote", () => ({
   remotePushStaged: vi.fn(async (_sessionId: string, message: string) => {
     backend.messages.push(message);
@@ -21,10 +26,8 @@ vi.mock("@/commands/remote", () => ({
   ]),
   remoteRemoveStaged: vi.fn(async () => []),
   remoteClearStaged: vi.fn(async () => undefined),
-  remotePopStaged: vi.fn(async () => backend.messages.shift() ?? null),
-  remoteTakeStaged: vi.fn(
-    async (_sessionId: string, index: number) => backend.messages.splice(index, 1)[0] ?? null,
-  ),
+  remotePopStaged: vi.fn(async () => takeMessage(0)),
+  remoteTakeStaged: vi.fn(async (_sessionId: string, index: number) => takeMessage(index)),
 }));
 
 describe("staged queue mirror", () => {
@@ -32,6 +35,22 @@ describe("staged queue mirror", () => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
     backend.messages = [];
+  });
+
+  it("receives a scheduled reminder without adding an outgoing bubble", async () => {
+    const { useChatStore } = await import("./chat");
+    const store = useChatStore();
+    const sessionId = "session-task-water";
+    const started = {
+      sessionId,
+      userMessage: null,
+      assistantMessage: { id: "reminder", role: "assistant" as const, content: "" },
+    };
+    store.applyChatStarted(started);
+    store.applyChatStarted(started);
+    expect(store.sessions[sessionId]?.map((message) => [message.role, message.id])).toEqual([
+      ["assistant", "reminder"],
+    ]);
   });
 
   it("keeps queue origin when optimistic messages receive backend IDs and start events", async () => {
@@ -173,6 +192,22 @@ describe("staged queue mirror", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(backend.messages).toEqual([]);
     expect(store.stagedMessages.delayed).toBeUndefined();
+  });
+
+  it("sends a phone-queued message with its original recipient", async () => {
+    const remote = await import("@/commands/remote");
+    const { useChatStore } = await import("./chat");
+    const store = useChatStore();
+    vi.mocked(remote.remotePopStaged).mockResolvedValueOnce({
+      content: "report",
+      phoneId: "phone-a",
+    });
+    const send = vi.spyOn(store, "send").mockResolvedValue(true);
+    await store.flushStaged("mixed");
+    expect(send).toHaveBeenCalledWith("report", "mixed", {
+      fromQueue: true,
+      stagedPhoneId: "phone-a",
+    });
   });
 
   it("does not send a local copy when dequeue acknowledgement fails", async () => {

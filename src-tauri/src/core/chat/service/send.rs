@@ -86,7 +86,6 @@ impl ChatService {
         }
 
         let session_id = session_id.unwrap_or_else(|| DEFAULT_SESSION_ID.to_string());
-        shared_session_origin_store().mark(&session_id, origin);
 
         // A running turn is never appended to. The queue action cancels it
         // first; a send that still finds an active assistant is rejected.
@@ -117,7 +116,7 @@ impl ChatService {
         // turns that forgot to pass one. Workspace-folder "+" still sends an
         // explicit id; later turns of a bound session use `already_bound`.
         let quick_ask = quick_ask
-            || (matches!(origin, RequestOrigin::Companion)
+            || (matches!(origin, RequestOrigin::Companion(_))
                 && explicit_workspace.is_none()
                 && already_bound.is_none());
         let using_inbox =
@@ -188,7 +187,10 @@ impl ChatService {
         // checklist is model-only (injected into ChatRequest below) so the
         // optimistic `local-user-*` bubble can match ChatStarted by content.
         let content = crate::core::plugins::rewrite_user_message(&content);
-        let user_message = create_message(&session_id, Role::User, content, MessageStatus::Done);
+        let mut user_message = create_message(&session_id, Role::User, content, MessageStatus::Done);
+        if overrides.scheduled {
+            user_message.name = Some("anya_schedule".into());
+        }
         let assistant_message = create_message(
             &session_id,
             Role::Assistant,
@@ -460,7 +462,7 @@ impl ChatService {
             minimal_coding,
             plan_mode,
             suggest_plan_request,
-            companion_origin: shared_session_origin_store().is_companion(&session_id),
+            companion_origin: matches!(origin, RequestOrigin::Companion(_)),
             image_mode: image_mode_options.as_ref().map(ImageModePolicy::from),
         };
         let build_prompt = if provider.uses_dsh_tools() {
@@ -519,6 +521,8 @@ impl ChatService {
         crate::core::tools::tool_approval::shared_tool_approval_store()
             .set_session_mode(&session_id, overrides.tool_approval_mode);
 
+        shared_session_origin_store().mark(&session_id, origin.clone());
+        shared_session_origin_store().start_turn(&assistant_message.id, &origin);
         let spawn_result = self.agent_runtime.spawn(AgentSpawnInput {
             run_id: agent_run_id.clone(),
             provider,
@@ -535,6 +539,7 @@ impl ChatService {
             model,
         });
         if let Err(error) = spawn_result {
+            shared_session_origin_store().finish_turn(&assistant_message.id);
             self.agent_runtime
                 .fail_run(&agent_run_id, "agent runtime failed to start");
             return Err(ChatError::Internal(error.to_string()));
@@ -632,7 +637,6 @@ impl ChatService {
             }
         }
     }
-
 }
 
 fn append_plan_checklist(

@@ -1,8 +1,11 @@
+import { boundAction, type ShortcutOverrides } from "@/services/settings/workbenchShortcuts";
+import { isBrowserShortcut } from "@/services/browserGuards";
 import { nextTick, ref, type Ref } from "vue";
 
 import type ChatInputBar from "@/components/chat/ChatInputBar.vue";
 
 export interface UseWorkbenchHotkeysOptions {
+  shortcuts: Ref<ShortcutOverrides>;
   settingsOpen: Ref<boolean>;
   initializing: Ref<boolean>;
   navigationOpen: Ref<boolean>;
@@ -48,51 +51,39 @@ export function useWorkbenchHotkeys(options: UseWorkbenchHotkeysOptions) {
       return;
     }
 
-    const mod = event.ctrlKey || event.metaKey;
-    if (!mod || event.altKey) return;
-    if (settingsOpen.value || initializing.value) return;
+    if (event.isComposing || settingsOpen.value || initializing.value) return;
+    // The browser guard cancels WebView defaults during capture, before app shortcuts run.
+    if (event.defaultPrevented && !isBrowserShortcut(event)) return;
 
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    const code = event.code;
-
-    if (key === "k" || (key === "f" && event.shiftKey)) {
-      event.preventDefault();
-      searchPaletteOpen.value = !searchPaletteOpen.value;
-      return;
-    }
-    if (key === "f") {
-      event.preventDefault();
-      searchPaletteOpen.value = false;
-      return;
-    }
-    if (key === "n") {
-      event.preventDefault();
-      void createQuickConversation();
-      return;
-    }
-    if (key === "b") {
-      event.preventDefault();
-      navigationOpen.value = !navigationOpen.value;
-      return;
-    }
-    if (key === "r") {
-      event.preventDefault();
-      toggleReviewSidebar();
-      return;
-    }
-    if (key === "," || code === "Comma") {
-      event.preventDefault();
-      openSettings();
-      return;
-    }
-    if (key === "l") {
-      event.preventDefault();
-      focusComposer();
-      return;
-    }
-    if (key === "/" || code === "Slash") {
-      event.preventDefault();
-      shortcutHelpOpen.value = !shortcutHelpOpen.value;
+    const action = boundAction(event, options.shortcuts.value);
+    if (!action) return;
+    event.preventDefault();
+    switch (action) {
+      case "search":
+      case "searchAlternate":
+        searchPaletteOpen.value = !searchPaletteOpen.value;
+        break;
+      case "find":
+        searchPaletteOpen.value = false;
+        break;
+      case "newChat":
+        void createQuickConversation();
+        break;
+      case "navigation":
+        navigationOpen.value = !navigationOpen.value;
+        break;
+      case "review":
+        toggleReviewSidebar();
+        break;
+      case "settings":
+        openSettings();
+        break;
+      case "focus":
+        focusComposer();
+        break;
+      case "help":
+        shortcutHelpOpen.value = !shortcutHelpOpen.value;
+        break;
     }
   }
 

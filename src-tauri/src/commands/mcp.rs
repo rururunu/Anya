@@ -66,10 +66,11 @@ pub async fn reauthenticate_mcp_server(
     let server = manager
         .find_server(&server_id)
         .ok_or_else(|| format!("unknown MCP server `{server_id}`"))?;
-    if !uses_mcp_remote(&server) {
+    if uses_mcp_remote(&server) {
+        clear_saved_credentials(&server)?;
+    } else if !crate::core::mcp::is_builtin_github(&server) {
         return Err("this server does not use mcp-remote OAuth".into());
     }
-    let _ = clear_saved_credentials(&server)?;
 
     let registry = state.core.tools().registry();
     let id = server_id.clone();

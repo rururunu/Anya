@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { shallowMount } from "@vue/test-utils";
+import { nextTick } from "vue";
+import MessageHistoryRail from "./MessageHistoryRail.vue";
 import MessageList from "./MessageList.vue";
 import UserMessageCard from "./UserMessageCard.vue";
 import { useChatStore } from "@/stores/chat";
@@ -37,6 +39,53 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount();
+});
+
+describe("history navigation", () => {
+  it("selects the specific scheduled reply for the composer", async () => {
+    const sessionId = "session-task-reminders";
+    const messages = ["第一条提醒", "第二条提醒"].map((content, index) => ({
+      ...assistant,
+      id: String(index),
+      content,
+      sessionId,
+      status: "done" as const,
+    }));
+    const wrapper = shallowMount(MessageList, { props: { messages, sessionId } });
+    wrappers.push(wrapper);
+    await wrapper.get('[data-message-id="1"] button[aria-label="回复"]').trigger("click");
+    expect(wrapper.emitted("reply")).toEqual([[{ id: "1", text: "第二条提醒" }]]);
+  });
+  it("shows the rail and reserves its gutter only from the second user turn", async () => {
+    const wrapper = shallowMount(MessageList, {
+      props: { messages: [user, assistant], sessionId: user.sessionId },
+    });
+    wrappers.push(wrapper);
+    expect(wrapper.findComponent(MessageHistoryRail).exists()).toBe(false);
+    expect(wrapper.classes()).not.toContain("has-history");
+    await wrapper.setProps({ messages: [user, assistant, { ...user, id: "second" }] });
+    expect(wrapper.getComponent(MessageHistoryRail).props("messages")).toHaveLength(2);
+    expect(wrapper.classes()).toContain("has-history");
+    await wrapper.setProps({ messages: [user] });
+    expect(wrapper.findComponent(MessageHistoryRail).exists()).toBe(false);
+    expect(wrapper.classes()).not.toContain("has-history");
+  });
+
+  it("reveals and selects a loaded turn outside the rendered window", async () => {
+    const messages = Array.from({ length: 85 }, (_, i) => ({ ...user, id: `request-${i}` }));
+    const wrapper = shallowMount(MessageList, {
+      props: { messages, sessionId: user.sessionId },
+    });
+    wrappers.push(wrapper);
+    const rail = wrapper.getComponent(MessageHistoryRail);
+    expect(rail.props("messages")).toHaveLength(85);
+    expect(wrapper.find("[data-turn-user-id='request-0']").exists()).toBe(false);
+    rail.vm.$emit("jump", messages[0].id);
+    await nextTick();
+    await nextTick();
+    expect(wrapper.find("[data-turn-user-id='request-0']").exists()).toBe(true);
+    expect(rail.props("activeId")).toBe(messages[0].id);
+  });
 });
 
 describe("overlay queued conversation", () => {

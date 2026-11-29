@@ -25,6 +25,9 @@ import { loadResourceUsage } from "@/services/usage/resourceUsage";
 import { profileStats, formatProfileTokens } from "@/services/usage/profileStats";
 import type { TokenUsageReport } from "@/types/tokenUsage";
 
+const props = withDefaults(defineProps<{ surface?: "settings" | "account" }>(), {
+  surface: "settings",
+});
 const settingStore = useSettingStore();
 function applyImportedProfile(data: UserInformation) {
   displayName.value = data.profile.displayName;
@@ -327,8 +330,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="profile-page">
-    <ProfileInformationActions @imported="applyImportedProfile" />
+  <section class="profile-page" :class="{ 'is-account': props.surface === 'account' }">
+    <ProfileInformationActions
+      v-if="props.surface !== 'account'"
+      @imported="applyImportedProfile"
+    />
     <header class="profile-identity">
       <button
         class="avatar-button"
@@ -402,6 +408,11 @@ onMounted(() => {
         <Pencil :size="12" />
         {{ copy.edit }}
       </button>
+      <ProfileInformationActions
+        v-if="props.surface === 'account'"
+        inline
+        @imported="applyImportedProfile"
+      />
       <form v-if="editing" class="profile-form" @submit.prevent="saveProfile">
         <label>
           {{ copy.nickname }}
@@ -620,6 +631,9 @@ input:focus-visible {
 .profile-edit {
   margin-top: 14px;
   font-size: 12px;
+}
+.profile-page.is-account {
+  padding-top: 8px;
 }
 .profile-form {
   width: min(100%, 320px);

@@ -41,7 +41,7 @@ pub async fn chat(
             request.workspace_id,
             request.quick_ask,
             overrides,
-            RequestOrigin::Desktop,
+            RequestOrigin::from_phone(request.staged_phone_id),
         )
         .await
         .map_err(|error| error.to_string())?;
@@ -210,7 +210,7 @@ pub async fn set_chat_session_archived(
     state
         .core
         .chat()
-        .set_session_archived(&session_id, archived);
+        .set_session_archived(&session_id, archived).await?;
     if !archived {
         if let Some(workspace_id) = workspace_id {
             if state
@@ -419,7 +419,7 @@ pub async fn list_custom_provider_models(
 }
 
 #[tauri::command]
-pub fn delete_chat_session(
+pub async fn delete_chat_session(
     app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,
@@ -439,7 +439,7 @@ pub fn delete_chat_session(
             .map(|w| w.root)
     });
     crate::core::remote::cleanup_session_uploads(&app, &session_id, workspace_root.as_deref());
-    state.core.chat().conversation().delete_session(&session_id);
+    state.core.chat().delete_session(&session_id).await?;
     crate::core::remote::broadcast_session_snapshots(&app);
     Ok(())
 }
@@ -540,7 +540,10 @@ fn environment_context_from_source(
 }
 
 #[tauri::command]
-pub fn clear_all_chat_sessions(state: State<'_, AppState>) -> Result<(), String> {
+pub async fn clear_all_chat_sessions(state: State<'_, AppState>) -> Result<(), String> {
+    let _guard=crate::core::schedule::delivery_guard().await;
+    state.core.chat().cancel_all_active();
+    crate::core::schedule::remove_sessions(None)?;
     state.core.chat().conversation().clear_all_sessions();
     Ok(())
 }

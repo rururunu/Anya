@@ -107,6 +107,7 @@ const FULL_SETTINGS: AppSettings = {
   showTokenBudget: true,
   agentWorkDisplay: "compact",
   chatPageStyle: "work",
+  overlayPageStyle: "stream",
   fontCjk: "SimHei",
   fontLatin: "Calibri",
   fontMono: "Fira Code",
@@ -120,6 +121,7 @@ const FULL_SETTINGS: AppSettings = {
   primaryHotkeyEnabled: false,
   secondaryHotkey: "Ctrl+Space",
   secondaryHotkeyEnabled: false,
+  workbenchShortcuts: { newChat: "Ctrl+J", find: "" },
   customProviders: [
     {
       id: "c1",

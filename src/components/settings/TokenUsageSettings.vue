@@ -1,6 +1,10 @@
 <template>
-  <section class="settings-page is-wide usage-page">
+  <section
+    class="settings-page is-wide usage-page"
+    :class="{ 'is-account': surface === 'account' }"
+  >
     <DeepSeekBalanceCard
+      v-if="surface !== 'account'"
       :report="balance"
       :loading="balanceLoading"
       :error="balanceError"
@@ -10,7 +14,7 @@
     />
 
     <SettingsPageHeader :title="copy.title">
-      <template #actions>
+      <template v-if="surface !== 'account'" #actions>
         <Select v-model="range" @update:model-value="applyRange">
           <SelectTrigger class="range-select"><SelectValue /></SelectTrigger>
           <SelectContent position="popper">
@@ -31,7 +35,33 @@
       </template>
     </SettingsPageHeader>
 
-    <div class="filter-row">
+    <div v-if="surface === 'account'" class="usage-toolbar">
+      <div class="usage-span">
+        <span>{{ rangeSpan }}</span>
+        <button
+          type="button"
+          class="icon-button"
+          :title="copy.refresh"
+          :aria-label="copy.refresh"
+          @click="load"
+        >
+          <RefreshCw :size="14" :class="{ spinning: loading }" />
+        </button>
+      </div>
+      <div class="usage-presets" role="group" :aria-label="copy.title">
+        <button
+          v-for="item in presetOptions"
+          :key="item.value"
+          type="button"
+          :class="{ on: range === item.value }"
+          @click="setRange(item.value)"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+    </div>
+
+    <div v-if="surface !== 'account'" class="filter-row">
       <div class="settings-seg" role="group">
         <button
           v-for="item in granularityOptions"
@@ -54,6 +84,16 @@
         </label>
       </div>
     </div>
+    <div v-else-if="range === 'custom'" class="custom-range account-custom">
+      <label>
+        <span>{{ copy.from }}</span>
+        <input v-model="customFrom" type="date" @change="load" />
+      </label>
+      <label>
+        <span>{{ copy.to }}</span>
+        <input v-model="customTo" type="date" @change="load" />
+      </label>
+    </div>
 
     <div v-if="error" class="settings-form-error">
       <CircleAlert :size="16" class="inline mr-1.5 align-text-bottom" />
@@ -65,7 +105,11 @@
     </div>
 
     <template v-else>
-      <section class="settings-card summary-strip" aria-label="Token summary">
+      <section
+        class="settings-card summary-strip"
+        :class="{ 'is-split': surface === 'account' }"
+        aria-label="Token summary"
+      >
         <div class="summary-item total">
           <span>{{ copy.total }}</span>
           <strong>{{ format(report.total.totalTokens) }}</strong>
@@ -95,11 +139,25 @@
       </div>
 
       <template v-else>
-        <section class="data-section timeline-section">
+        <section
+          class="data-section timeline-section"
+          :class="{ 'is-card': surface === 'account' }"
+        >
           <header class="section-header">
             <div>
               <h2>{{ copy.timeline }}</h2>
               <p>{{ copy.timelineHint }}</p>
+            </div>
+            <div v-if="surface === 'account'" class="usage-presets" role="group">
+              <button
+                v-for="item in granularityOptions"
+                :key="item.value"
+                type="button"
+                :class="{ on: granularity === item.value }"
+                @click="setGranularity(item.value)"
+              >
+                {{ item.label }}
+              </button>
             </div>
           </header>
           <UsageTimelineChart
@@ -109,6 +167,7 @@
             :total-label="copy.chartTotal"
             :chart-label="copy.timeline"
             :kind-labels="chartKindLabels"
+            :legend-below="surface === 'account'"
           />
         </section>
 
@@ -179,6 +238,7 @@ import type { DeepSeekBalanceReport, TokenUsageReport } from "@/types/tokenUsage
 import { readUsagePreferences, userInformationKeys } from "@/services/settings/userInformation";
 
 type Granularity = "day" | "week" | "month";
+const { surface = "settings" } = defineProps<{ surface?: "settings" | "account" }>();
 const settingStore = useSettingStore();
 const loading = ref(true);
 const error = ref("");
@@ -271,6 +331,22 @@ const rangeOptions = computed(() =>
     label: tr(settingStore.language, `usage.range.${value}` as "usage.range.today"),
   })),
 );
+const presetOptions = computed(() =>
+  (["today", "7d", "30d", "month", "custom"] as const).map((value) => ({
+    value,
+    label: tr(settingStore.language, `usage.preset.${value}`),
+  })),
+);
+const rangeSpan = computed(() => {
+  const start = new Date(bounds.value.from);
+  const end = new Date(Math.max(bounds.value.from, bounds.value.to - 1));
+  const formatDate = new Intl.DateTimeFormat(settingStore.language, {
+    month: "short",
+    day: "numeric",
+  });
+  if (start.toDateString() === end.toDateString()) return formatDate.format(start);
+  return `${formatDate.format(start)} – ${formatDate.format(end)}`;
+});
 const granularityOptions = computed(() =>
   (["day", "week", "month"] as Granularity[]).map((value) => ({
     value,
@@ -447,12 +523,16 @@ async function load() {
 function applyRange() {
   void load();
 }
+function setRange(value: string) {
+  range.value = value;
+  void load();
+}
 function setGranularity(value: Granularity) {
   granularity.value = value;
   void load();
 }
 onMounted(() => {
-  void loadBalance();
+  if (surface !== "account") void loadBalance();
   void load();
 });
 </script>
@@ -460,6 +540,62 @@ onMounted(() => {
 <style scoped>
 .usage-page {
   color: var(--peek-text);
+}
+.usage-page.is-account {
+  padding-top: 0;
+  padding-inline: 0;
+}
+.usage-page.is-account :deep(.settings-page-header) {
+  margin-bottom: 16px;
+}
+.usage-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.usage-span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--peek-border);
+  border-radius: 8px;
+  color: var(--peek-text);
+  font-size: 13px;
+}
+.usage-span .icon-button {
+  width: 26px;
+  height: 26px;
+  border: 0;
+}
+.usage-presets {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.usage-presets button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--peek-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.usage-presets button:hover {
+  color: var(--peek-text);
+}
+.usage-presets button.on {
+  background: color-mix(in srgb, var(--peek-text) 8%, transparent);
+  color: var(--peek-text);
+  font-weight: 600;
+}
+.account-custom {
+  margin: -6px 0 16px;
 }
 .section-header p {
   margin: 4px 0 0;
@@ -560,18 +696,64 @@ onMounted(() => {
   font-size: 14px;
   text-transform: capitalize;
 }
+.summary-strip.is-split {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.summary-strip.is-split .summary-item {
+  border: 1px solid var(--peek-border);
+  border-radius: 12px;
+  background: var(--peek-list-bg, transparent);
+}
+.timeline-section.is-card {
+  margin-top: 4px;
+  padding: 16px 16px 12px;
+  border: 1px solid var(--peek-border);
+  border-radius: 14px;
+}
+.usage-page.is-account .section-header h2 {
+  font-size: 15px;
+}
+.usage-page.is-account .detail-grid {
+  gap: 12px;
+  margin-top: 12px;
+}
+.usage-page.is-account .detail-grid .data-section {
+  padding: 16px;
+  border: 1px solid var(--peek-border);
+  border-radius: 14px;
+}
 .empty-state {
-  min-height: 280px;
+  min-height: 240px;
+  display: flex;
   flex-direction: column;
-  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 36px 24px;
+  border: 1px solid var(--peek-border);
+  border-radius: 14px;
+  text-align: center;
 }
 .empty-state svg {
-  margin-bottom: 5px;
+  margin-bottom: 8px;
   color: var(--peek-faint);
 }
 .empty-state strong {
   color: var(--peek-text);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.empty-state span {
+  max-width: 28em;
+  color: var(--peek-muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 .data-section {
   min-width: 0;
@@ -606,8 +788,13 @@ onMounted(() => {
   }
 }
 @media (max-width: 700px) {
-  .summary-strip {
+  .summary-strip,
+  .summary-strip.is-split {
     grid-template-columns: 1fr 1fr;
+  }
+  .usage-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
   }
   .summary-item:nth-child(2) {
     border-right: 0;

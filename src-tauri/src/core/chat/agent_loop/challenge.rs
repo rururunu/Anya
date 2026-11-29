@@ -668,7 +668,7 @@ fn is_write_tool(name: &str) -> bool {
 }
 
 fn is_share_tool(name: &str) -> bool {
-    matches!(name, "share_to_companion" | "share_preview_url")
+    matches!(name, "share_to_companion" | "share_preview_url" | "present")
 }
 
 fn looks_like_local_dev_server(tool_name: &str, arguments: &str) -> bool {

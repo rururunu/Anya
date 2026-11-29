@@ -111,6 +111,8 @@
                 </SelectContent>
               </Select>
 
+              <ChatPageStyleSwitch v-else-if="item.type === 'overlay-page-style'" overlay />
+
               <FontFamilySelect
                 v-else-if="item.type === 'select-font'"
                 :kind="fontKindForField(item.id)"
@@ -405,18 +407,6 @@
                 :setting-key="item.id === 'primaryHotkey' ? 'primaryHotkey' : 'secondaryHotkey'"
                 :mode="item.id === 'primaryHotkey' ? 'double-modifier' : 'chord'"
                 :default-value="item.id === 'primaryHotkey' ? 'Alt' : 'Ctrl+Alt+Space'"
-                @update:model-value="
-                  (value) =>
-                    item.id === 'primaryHotkey'
-                      ? (settingStore.primaryHotkey = value)
-                      : (settingStore.secondaryHotkey = value)
-                "
-                @update:enabled="
-                  (value) =>
-                    item.id === 'primaryHotkey'
-                      ? (settingStore.primaryHotkeyEnabled = value)
-                      : (settingStore.secondaryHotkeyEnabled = value)
-                "
               />
 
               <span
@@ -444,6 +434,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import HotkeyRecordField from "@/components/settings/HotkeyRecordField.vue";
+import ChatPageStyleSwitch from "@/components/chat/ChatPageStyleSwitch.vue";
 import SettingsHelpTip from "@/components/settings/SettingsHelpTip.vue";
 import SettingsPageHeader from "@/components/settings/SettingsPageHeader.vue";
 import SettingsToggle from "@/components/settings/SettingsToggle.vue";

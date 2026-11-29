@@ -1,5 +1,5 @@
 <template>
-  <section class="settings-page">
+  <section class="settings-page" :class="{ 'is-account': surface === 'account' }">
     <AppConfirmDialog ref="confirmDialogRef" />
 
     <Transition name="fade-slide" mode="out-in">
@@ -103,7 +103,7 @@
             variant="ghost"
             size="sm"
             class="h-8 gap-1.5 pl-1.5 text-muted-foreground hover:text-foreground back-btn"
-            @click="currentView = 'list'"
+            @click="goBack"
           >
             <ChevronLeft class="size-4" />
             {{ t("settings.provider.back") }}
@@ -172,7 +172,7 @@
             variant="ghost"
             size="sm"
             class="h-8 gap-1.5 pl-1.5 text-muted-foreground hover:text-foreground back-btn"
-            @click="currentView = 'list'"
+            @click="goBack"
           >
             <ChevronLeft class="size-4" />
             {{ t("settings.provider.back") }}
@@ -356,9 +356,17 @@ import {
 
 const DEEPSEEK_API_KEYS_URL = "https://platform.deepseek.com/api_keys";
 
-defineProps<{
-  query?: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    query?: string;
+    surface?: "settings" | "account";
+    /** Open one editor and leave the list to the parent. */
+    focus?: string;
+  }>(),
+  { surface: "settings" },
+);
+const emit = defineEmits<{ back: [] }>();
+const surface = computed(() => props.surface);
 
 const settingStore = useSettingStore();
 const chatModelStore = useChatModelStore();
@@ -637,8 +645,13 @@ async function saveDeepSeek() {
   });
 }
 
+function goBack() {
+  if (props.focus) emit("back");
+  else currentView.value = "list";
+}
+
 async function saveDeepSeekAndGoBack() {
-  if (await saveDeepSeek()) currentView.value = "list";
+  if (await saveDeepSeek()) goBack();
 }
 
 function startEditCustom(id: string) {
@@ -804,7 +817,7 @@ async function saveCustom() {
 }
 
 async function saveCustomAndGoBack() {
-  if (await saveCustom()) currentView.value = "list";
+  if (await saveCustom()) goBack();
 }
 
 function onProtocolChange(value: unknown) {
@@ -878,11 +891,23 @@ async function deleteCustom(id: string | null) {
   const list = settingStore.customProviders.filter((p) => p.id !== id);
   await settingStore.update({ customProviders: list });
   await chatModelStore.refresh();
-  currentView.value = "list";
+  goBack();
 }
+
+function openFocusedProvider() {
+  if (!props.focus) return;
+  if (props.focus === "deepseek") startEditDeepSeek();
+  else if (props.focus === "new") addBlankCustomProvider();
+  else startEditCustom(props.focus);
+}
+openFocusedProvider();
 </script>
 
 <style scoped>
+.settings-page.is-account {
+  padding-top: 4px;
+  padding-inline: 8px;
+}
 .provider-settings {
   display: flex;
   flex-direction: column;

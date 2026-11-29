@@ -97,6 +97,7 @@ export function useWorkbenchWorkspaces(options: UseWorkbenchWorkspacesOptions) {
     const ids = [
       ...workspaceNavigationSections.value.map((section) => section.id),
       QUICK_ASK_SECTION_ID,
+      "schedules",
     ];
     return new Set(ids.filter((id) => !expanded.has(id)));
   });

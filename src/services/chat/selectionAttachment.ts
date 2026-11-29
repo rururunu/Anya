@@ -19,11 +19,26 @@ export interface ImageAnalysis {
 
 export interface SelectionAttachment {
   message: string;
+  reply?: MessageReply;
   selection?: string;
   lineCount?: number;
   images?: string[];
   imageAnalyses?: ImageAnalysis[];
   attachedFiles?: AttachedFileDisplay[];
+}
+
+export interface MessageReply {
+  id: string;
+  text: string;
+}
+
+// Keep the quote readable by the agent and recoverable from stored chat history.
+const REPLY_PREFIX =
+  /^<reply-to id="((?:[\w.!~*'()-]|%[\da-f]{2})+)">\n> ([^\n]+)\n<\/reply-to>\n\n/i;
+
+export function attachMessageReply(message: string, reply: MessageReply) {
+  const excerpt = reply.text.trim().replace(/\s+/g, " ");
+  return `<reply-to id="${encodeURIComponent(reply.id)}">\n> ${excerpt}\n</reply-to>\n\n${message}`;
 }
 
 export function selectionLineCount(selection: string) {
@@ -39,7 +54,17 @@ export function attachSelection(message: string, selection?: string) {
 }
 
 export function parseSelectionAttachment(content: string | undefined | null): SelectionAttachment {
-  const source = content ?? "";
+  const raw = content ?? "";
+  let quote = REPLY_PREFIX.exec(raw);
+  let reply: MessageReply | undefined;
+  if (quote) {
+    try {
+      reply = { id: decodeURIComponent(quote[1]), text: quote[2] };
+    } catch {
+      quote = null;
+    }
+  }
+  const source = quote ? raw.slice(quote[0].length) : raw;
   const match = SELECTION_OPEN.exec(source);
   let cleanContent = source;
   let selection: string | undefined = undefined;
@@ -88,6 +113,7 @@ export function parseSelectionAttachment(content: string | undefined | null): Se
 
   return {
     message: messageText,
+    reply,
     selection,
     lineCount,
     images: images.length > 0 ? images : undefined,
@@ -98,6 +124,8 @@ export function parseSelectionAttachment(content: string | undefined | null): Se
 
 /** Swap the human-visible prompt, keeping images, file chips, and selection tags. */
 export function replaceUserVisibleText(content: string, nextMessage: string): string {
+  const quote = REPLY_PREFIX.exec(content);
+  if (quote) return quote[0] + replaceUserVisibleText(content.slice(quote[0].length), nextMessage);
   const parsed = parseSelectionAttachment(content);
   const next = nextMessage.trim();
   const previous = parsed.message;

@@ -9,7 +9,7 @@ pub const COMPUTER_USE_HUD_LABEL: &str = "computer-use-hud";
 pub const COMPUTER_USE_BANNER_LABEL: &str = "computer-use-banner";
 
 const BANNER_WIDTH: u32 = 440;
-const BANNER_HEIGHT: u32 = 56;
+const BANNER_HEIGHT: u32 = 68;
 const BANNER_TOP_INSET: f64 = 44.0;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -23,6 +23,26 @@ pub fn init(app: &AppHandle) {
 
 fn app_handle() -> Option<&'static AppHandle> {
     APP.get()
+}
+
+/// Map physical desktop coordinates into the click-through, virtual-screen HUD.
+pub fn show_pointer(x: i32, y: i32) {
+    if !OPEN.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(window) = app_handle().and_then(|app| app.get_webview_window(COMPUTER_USE_HUD_LABEL))
+    else {
+        return;
+    };
+    let Some((left, top, width, height)) = virtual_screen() else {
+        return;
+    };
+    let x_percent = (f64::from(x) - f64::from(left)) * 100.0 / f64::from(width);
+    let y_percent = (f64::from(y) - f64::from(top)) * 100.0 / f64::from(height);
+    let _ = window.eval(format!(
+        "document.documentElement.style.setProperty('--cu-pointer-x','{x_percent}%');\
+         document.documentElement.style.setProperty('--cu-pointer-y','{y_percent}%');"
+    ));
 }
 
 /// Open the glow + banner. Idempotent — subsequent calls are no-ops while open.
@@ -88,6 +108,9 @@ fn show_windows(app: &AppHandle) {
     if let Some(glow) = app.get_webview_window(COMPUTER_USE_HUD_LABEL) {
         configure_glow(&glow);
         fit_virtual_screen(&glow);
+        if let Some((x, y)) = crate::cursor_pos() {
+            show_pointer(x, y);
+        }
         show_no_activate(&glow);
     } else {
         tracing::warn!("computer-use-hud window is missing from application config");
@@ -145,16 +168,20 @@ fn fit_virtual_screen(window: &WebviewWindow) {
 }
 
 fn place_banner(window: &WebviewWindow) {
-    let Some((vx, vy, vw, _vh)) = virtual_screen() else {
+    let monitor = crate::cursor_pos()
+        .and_then(|(x, y)| window.monitor_from_point(x.into(), y.into()).ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
         return;
     };
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let width = ((BANNER_WIDTH as f64) * scale).round() as u32;
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area();
+    let width = (((BANNER_WIDTH as f64) * scale).round() as u32).min(area.size.width);
     let height = ((BANNER_HEIGHT as f64) * scale).round() as u32;
-    let x = vx + ((vw - width as i32) / 2).max(0);
-    let y = vy + ((BANNER_TOP_INSET * scale).round() as i32).max(24);
-    let _ = window.set_size(PhysicalSize::new(width, height));
+    let x = area.position.x + ((area.size.width - width) / 2) as i32;
+    let y = area.position.y + (BANNER_TOP_INSET * scale).round() as i32;
     let _ = window.set_position(PhysicalPosition::new(x, y));
+    let _ = window.set_size(PhysicalSize::new(width, height));
 }
 
 fn virtual_screen() -> Option<(i32, i32, i32, i32)> {

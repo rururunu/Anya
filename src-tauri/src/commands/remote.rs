@@ -3,9 +3,9 @@ use tauri::Emitter;
 
 use crate::core::remote::{
     broadcast_compose_event, clear_staged, create_pairing_session, gateway_status,
-    get_session_compose, insert_staged, list_paired_devices, list_staged, pop_staged_front,
-    push_staged, remove_staged, revoke_device, set_session_compose, start_gateway, stop_gateway,
-    take_staged_at, GatewayStatus, PairedDevice, PairingSessionInfo, SessionCompose, TunnelPrefs,
+    get_session_compose, insert_staged, list_paired_devices, list_staged, push_staged,
+    remove_staged, revoke_device, set_session_compose, start_gateway, stop_gateway, take_staged_at,
+    GatewayStatus, PairedDevice, PairingSessionInfo, SessionCompose, StagedMessage, TunnelPrefs,
 };
 
 #[tauri::command]
@@ -88,7 +88,7 @@ pub fn remote_list_staged(session_id: String) -> Vec<String> {
 
 #[tauri::command]
 pub fn remote_push_staged(app: AppHandle, session_id: String, message: String) -> Vec<String> {
-    let messages = push_staged(&session_id, &message);
+    let messages = push_staged(&session_id, &message, None);
     emit_staged(&app, &session_id, &messages);
     messages
 }
@@ -125,24 +125,29 @@ pub fn remote_insert_staged(
     session_id: String,
     index: usize,
     message: String,
+    phone_id: Option<String>,
 ) -> Vec<String> {
-    let messages = insert_staged(&session_id, index, &message);
+    let messages = insert_staged(&session_id, index, &message, phone_id.as_deref());
     emit_staged(&app, &session_id, &messages);
     messages
 }
 
 /// Pop the front staged message for post-turn flush (atomic vs Companion).
 #[tauri::command]
-pub fn remote_pop_staged(app: AppHandle, session_id: String) -> Option<String> {
-    let content = pop_staged_front(&session_id)?;
+pub fn remote_pop_staged(app: AppHandle, session_id: String) -> Option<StagedMessage> {
+    let content = take_staged_at(&session_id, 0, None)?;
     emit_staged(&app, &session_id, &list_staged(&session_id));
     Some(content)
 }
 
 /// Take one staged message for soft-inject guide.
 #[tauri::command]
-pub fn remote_take_staged(app: AppHandle, session_id: String, index: usize) -> Option<String> {
-    let content = take_staged_at(&session_id, index)?;
+pub fn remote_take_staged(
+    app: AppHandle,
+    session_id: String,
+    index: usize,
+) -> Option<StagedMessage> {
+    let content = take_staged_at(&session_id, index, None)?;
     emit_staged(&app, &session_id, &list_staged(&session_id));
     Some(content)
 }

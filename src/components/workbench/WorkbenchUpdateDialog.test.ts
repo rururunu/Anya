@@ -29,6 +29,7 @@ describe("WorkbenchUpdateDialog", () => {
     const wrapper = mount(WorkbenchUpdateDialog, { attachTo: host });
     wrapper.vm.open();
     await flushPromises();
+    expect(document.body.textContent).toContain("New version found: 0.2.27");
     expect(document.body.textContent).toContain("Improved input and updater");
 
     const updateButton = [...document.querySelectorAll("button")].find((button) =>

@@ -1,7 +1,11 @@
 <template>
   <div class="timeline-chart">
     <div class="timeline-tools">
-      <div class="settings-seg chart-kind" role="group">
+      <div
+        class="chart-kind"
+        :class="{ 'settings-seg': !legendBelow, 'is-plain': legendBelow }"
+        role="group"
+      >
         <button
           v-for="item in kindOptions"
           :key="item.id"
@@ -14,10 +18,10 @@
           <component :is="item.icon" :size="13" />
         </button>
       </div>
-      <div class="legend">
-        <span v-for="series in props.series" :key="series.id">
-          <i :style="{ background: series.color }" />
-          {{ series.label }}
+      <div v-if="!legendBelow" class="legend">
+        <span v-for="item in props.series" :key="item.id">
+          <i :style="{ background: item.color }" />
+          {{ item.label }}
         </span>
       </div>
     </div>
@@ -134,6 +138,12 @@
         </span>
       </div>
     </div>
+    <div v-if="legendBelow" class="legend legend-below">
+      <span v-for="item in props.series" :key="item.id">
+        <i :style="{ background: item.color }" />
+        {{ item.label }}
+      </span>
+    </div>
   </div>
 </template>
 
@@ -164,6 +174,7 @@ const props = defineProps<{
   totalLabel: string;
   chartLabel: string;
   kindLabels: Record<TimelineChartKind, string>;
+  legendBelow?: boolean;
 }>();
 
 const kind = ref<TimelineChartKind>("stacked");
@@ -266,6 +277,30 @@ function onChartMove(event: MouseEvent) {
   place-items: center;
   padding: 0;
 }
+.chart-kind.is-plain {
+  display: flex;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.chart-kind.is-plain button {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--peek-muted);
+  box-shadow: none;
+}
+.chart-kind.is-plain button:hover {
+  color: var(--peek-text);
+  background: transparent;
+}
+.chart-kind.is-plain button.on {
+  background: color-mix(in srgb, var(--peek-text) 8%, transparent);
+  color: var(--peek-text);
+  box-shadow: none;
+}
 .legend {
   min-width: 0;
   justify-content: flex-end;
@@ -281,7 +316,11 @@ function onChartMove(event: MouseEvent) {
   width: 8px;
   height: 8px;
   display: inline-block;
-  border-radius: 2px;
+  border-radius: 99px;
+}
+.legend-below {
+  justify-content: flex-start;
+  margin-top: 10px;
 }
 .chart-wrap {
   position: relative;

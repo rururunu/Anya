@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -44,6 +45,10 @@ pub(super) fn execute(
                     stopped: Arc::clone(&stopped),
                 });
                 computer_use_hud::open();
+                watch_escape(
+                    Arc::clone(&stopped),
+                    ctx.and_then(|ctx| ctx.app_handle.clone()),
+                );
                 stopped
             }
         }
@@ -53,6 +58,60 @@ pub(super) fn execute(
         stop_matching(|run| Arc::ptr_eq(&run.stopped, &stopped), false);
     }
     result
+}
+
+enum EscapeHold {
+    AwaitRelease,
+    Ready,
+    Pressed(Instant),
+}
+
+impl EscapeHold {
+    fn update(&mut self, down: bool, now: Instant) -> bool {
+        if !down {
+            *self = Self::Ready;
+            return false;
+        }
+        match self {
+            Self::AwaitRelease => false,
+            Self::Ready => {
+                *self = Self::Pressed(now);
+                false
+            }
+            Self::Pressed(start) => now.duration_since(*start) >= Duration::from_millis(800),
+        }
+    }
+}
+
+fn watch_escape(stopped: Arc<AtomicBool>, app: Option<tauri::AppHandle>) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+
+    std::thread::spawn(move || {
+        let escape_down = || unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) < 0 };
+        // A key already held when control starts belongs to the previous interaction.
+        let mut hold = EscapeHold::AwaitRelease;
+        let owns_run = |run: &ComputerRun| Arc::ptr_eq(&run.stopped, &stopped);
+        loop {
+            // A transport failure can stop Ghost while the turn still owns the HUD.
+            if stopped.load(Ordering::Acquire)
+                && !ACTIVE
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner())
+                    .as_ref()
+                    .is_some_and(owns_run)
+            {
+                break;
+            }
+            if hold.update(escape_down(), Instant::now()) {
+                let id = stop_matching(owns_run, true);
+                if let (Some(app), Some(id)) = (app.as_ref(), id) {
+                    let _ = crate::app_state::with_chat(app, |chat| chat.cancel(&id));
+                }
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    });
 }
 
 pub(super) fn stop(message_id: Option<&str>) -> Option<String> {
@@ -85,6 +144,21 @@ fn stop_matching(matches: impl FnOnce(&ComputerRun) -> bool, cancel_turn: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escape_requires_one_uninterrupted_hold_after_activation() {
+        let mut hold = EscapeHold::AwaitRelease;
+        let start = Instant::now();
+        let mut sample = |ms, down| hold.update(down, start + Duration::from_millis(ms));
+        assert!(!sample(0, true));
+        assert!(!sample(1000, true));
+        assert!(!sample(1010, false));
+        assert!(!sample(1020, true));
+        assert!(!sample(1620, false));
+        assert!(!sample(1650, true));
+        assert!(!sample(2449, true));
+        assert!(sample(2450, true));
+    }
 
     #[test]
     fn unrelated_finish_leaves_the_active_turn_running() {

@@ -21,6 +21,45 @@ pub struct StreamTurnResult {
 mod tests {
     use super::*;
     #[tokio::test]
+    async fn fragmented_progress_is_a_status_and_retry_starts_a_fresh_line() {
+        let (provider, input) = mpsc::channel(10);
+        let (events, mut output) = mpsc::channel(10);
+        for event in [
+            StreamEvent::Delta("[prog".into()),
+            StreamEvent::Delta("ress] 检查导航\n".into()),
+            StreamEvent::Status {
+                kind: "stream_retry:1:3".into(),
+            },
+            StreamEvent::Delta("[progress] 验证移动端\r\n第一".into()),
+            StreamEvent::Delta("行\n第二行".into()),
+        ] {
+            provider.send(event).await.unwrap();
+        }
+        drop(provider);
+        let turn = collect_stream_turn(input, &events, &Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap();
+        assert_eq!(turn.content, "第一行\n第二行");
+        for expected in [
+            "agent_progress:检查导航",
+            "stream_retry:1:3",
+            "agent_progress:验证移动端",
+        ] {
+            assert!(
+                matches!(output.try_recv(), Ok(StreamEvent::Status { kind }) if kind == expected)
+            );
+        }
+        assert!(matches!(output.try_recv(), Ok(StreamEvent::Delta(text)) if text == "第一"));
+        assert!(matches!(output.try_recv(), Ok(StreamEvent::Delta(text)) if text == "行\n第二行"));
+        assert!(output.try_recv().is_err());
+        assert_eq!(
+            split_progress("[progress] 核对布局", true),
+            Some((Some("核对布局"), ""))
+        );
+        let plain = "示例\n[progress] text";
+        assert_eq!(split_progress(plain, false), Some((None, plain)));
+    }
+    #[tokio::test]
     async fn cancellation_does_not_wait_for_a_silent_provider() {
         let (_provider, receiver) = mpsc::channel(1);
         let (events, _output) = mpsc::channel(1);
@@ -32,6 +71,39 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(result, Err(ProviderError::Cancelled)));
+    }
+}
+
+/// Only the first line of a model round can be a progress announcement.
+fn split_progress(text: &str, finished: bool) -> Option<(Option<&str>, &str)> {
+    const PREFIX: &str = "[progress] ";
+    let Some(rest) = text.strip_prefix(PREFIX) else {
+        if !finished && PREFIX.starts_with(text) {
+            return None;
+        }
+        return Some((None, text));
+    };
+    let (line, body) = match rest.split_once('\n') {
+        Some(parts) => parts,
+        None if !finished && rest.len() <= 1024 => return None,
+        None => (rest, ""),
+    };
+    if line.len() > 1024 || line.trim().is_empty() {
+        return Some((None, text));
+    }
+    Some((Some(line.trim()), body))
+}
+
+async fn forward_first_line(tx: &mpsc::Sender<StreamEvent>, progress: Option<&str>, body: &str) {
+    if let Some(note) = progress {
+        let _ = tx
+            .send(StreamEvent::Status {
+                kind: format!("agent_progress:{note}"),
+            })
+            .await;
+    }
+    if !body.is_empty() {
+        let _ = tx.send(StreamEvent::Delta(body.to_owned())).await;
     }
 }
 
@@ -48,6 +120,7 @@ pub async fn collect_stream_turn(
 ) -> Result<StreamTurnResult, ProviderError> {
     tracing::debug!("stream_turn start");
     let mut content = String::new();
+    let mut reading_first_line = true;
     let mut reasoning = String::new();
     let mut tool_calls = Vec::new();
     let mut finish_reason = None;
@@ -73,7 +146,14 @@ pub async fn collect_stream_turn(
             }
             StreamEvent::Delta(delta) => {
                 content.push_str(&delta);
-                let _ = tx.send(StreamEvent::Delta(delta)).await;
+                if reading_first_line {
+                    if let Some((progress, body)) = split_progress(&content, false) {
+                        forward_first_line(tx, progress, body).await;
+                        reading_first_line = false;
+                    }
+                } else {
+                    let _ = tx.send(StreamEvent::Delta(delta)).await;
+                }
             }
             StreamEvent::Reasoning(chunk) => {
                 reasoning.push_str(&chunk);
@@ -84,6 +164,7 @@ pub async fn collect_stream_turn(
                 // copy of the same tool_calls into this turn.
                 if kind.starts_with("stream_retry") {
                     content.clear();
+                    reading_first_line = true;
                     reasoning.clear();
                     tool_calls.clear();
                     finish_reason = None;
@@ -133,6 +214,22 @@ pub async fn collect_stream_turn(
         tool_calls = tool_calls.len(),
         "stream_turn done"
     );
+
+    let (progress, body) = split_progress(&content, true).unwrap_or((None, &content));
+    if reading_first_line {
+        forward_first_line(tx, progress, body).await;
+    }
+    // Tool-round prose is context for the next model call. Only answer text
+    // goes into a final TurnComplete. Keep a usable answer for a mislabelled
+    // progress-only completion without tools.
+    if tool_calls.is_empty() && progress.is_some() {
+        content = if body.trim().is_empty() {
+            progress.unwrap_or_default()
+        } else {
+            body
+        }
+        .to_owned();
+    }
 
     Ok(StreamTurnResult {
         content,
