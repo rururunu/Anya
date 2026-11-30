@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Anya",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "identifier": "ai.anya.desktop",
   "build": {
     "beforeDevCommand": "node scripts/fetch-rg.mjs && node scripts/fetch-deno.mjs && pnpm build:office-runtime && node scripts/build-mcp-runtime.mjs && pnpm dev",

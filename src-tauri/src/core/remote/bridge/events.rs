@@ -5,6 +5,7 @@ use serde_json::json;
 use super::super::protocol::ServerMessage;
 use super::tasks::{Change, Phase};
 use super::{broadcast_server_message, update_task, RemoteRunState};
+use crate::core::chat::session_origin::RequestOrigin;
 use crate::core::event::BusEvent;
 
 pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
@@ -95,20 +96,23 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
                     state,
                 },
             );
-            let recipient = crate::core::chat::session_origin::shared_session_origin_store()
+            let origin = crate::core::chat::session_origin::shared_session_origin_store()
                 .finish_turn(message_id);
-            if let Some(device) = recipient
-                .as_ref()
-                .filter(|_| should_notify_completion(waiting_plan, finish_reason.as_deref()))
-            {
-                let device = device.clone();
+            if let Some(payload) = completion_payload(
+                &origin,
+                session_id,
+                message_id,
+                content,
+                waiting_plan,
+                finish_reason.as_deref(),
+            ) {
+                let device = origin.device_id().map(str::to_owned);
                 let app = app.clone();
-                let payload = json!({"sessionId": session_id, "messageId": message_id});
                 tauri::async_runtime::spawn(async move {
                     let event = match super::super::delivery::enqueue_async(
                         &app,
                         "completion",
-                        Some(&device),
+                        device.as_deref(),
                         payload.clone(),
                     )
                     .await
@@ -120,7 +124,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
                         }
                     };
                     super::send_to_companion(
-                        Some(device),
+                        device,
                         &ServerMessage::Event {
                             name: event.into(),
                             data: payload.as_object().cloned().unwrap_or_default(),
@@ -140,7 +144,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
                     "content": content,
                     "reasoning": reasoning,
                     "completedAtEpochMs": completed_at,
-                    "requestOrigin": if recipient.is_some() { "companion" } else { "desktop" },
+                    "requestOrigin": origin.wire_name(),
                 })
                 .as_object()
                 .cloned()
@@ -546,9 +550,55 @@ fn should_notify_completion(waiting_plan: bool, finish_reason: Option<&str>) -> 
         )
 }
 
+fn completion_payload(
+    origin: &RequestOrigin,
+    session_id: &str,
+    message_id: &str,
+    content: &str,
+    waiting_plan: bool,
+    finish_reason: Option<&str>,
+) -> Option<serde_json::Value> {
+    if *origin == RequestOrigin::Desktop || !should_notify_completion(waiting_plan, finish_reason) {
+        return None;
+    }
+    let mut payload = json!({
+        "sessionId": session_id,
+        "messageId": message_id,
+        "requestOrigin": origin.wire_name(),
+    });
+    if *origin == RequestOrigin::Scheduled {
+        payload["preview"] = json!(content.trim().chars().take(160).collect::<String>());
+    }
+    Some(payload)
+}
+
 #[cfg(test)]
 mod completion_tests {
-    use super::should_notify_completion;
+    use super::{completion_payload, should_notify_completion, RequestOrigin};
+
+    #[test]
+    fn scheduled_runs_queue_a_bounded_preview_but_manual_desktop_replies_do_not() {
+        let content = format!("  {}  ", "定".repeat(200));
+        let payload = |origin, waiting| {
+            completion_payload(
+                origin,
+                "session-task-abc",
+                "reply",
+                &content,
+                waiting,
+                Some("stop"),
+            )
+        };
+        let scheduled = payload(&RequestOrigin::Scheduled, false).unwrap();
+        assert_eq!(scheduled["requestOrigin"], "scheduled");
+        assert_eq!(scheduled["preview"], "定".repeat(160));
+        assert_eq!(scheduled["messageId"], "reply");
+        assert!(payload(&RequestOrigin::Scheduled, true).is_none());
+        assert!(payload(&RequestOrigin::Desktop, false).is_none());
+        let phone = payload(&RequestOrigin::Companion("phone-a".into()), false).unwrap();
+        assert_eq!(phone["requestOrigin"], "companion");
+        assert!(phone.get("preview").is_none());
+    }
 
     #[test]
     fn only_finished_replies_notify() {

@@ -90,7 +90,7 @@ pub(crate) async fn deliver_tasks(
                 workspace.clone(),
                 workspace.is_none(),
                 overrides,
-                RequestOrigin::Desktop,
+                RequestOrigin::Scheduled,
             )
             .await
         {
