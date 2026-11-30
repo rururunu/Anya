@@ -29,19 +29,14 @@ impl ConversationManager {
         message_id: &str,
         kind: TimelineTextKind,
         chunk: &str,
-    ) {
+    ) -> Option<String> {
         if chunk.is_empty() {
-            return;
+            return None;
         }
-        let Ok(mut sessions) = self.sessions.lock() else {
-            return;
-        };
-        let Some(message) = sessions
+        let mut sessions = self.sessions.lock().ok()?;
+        let message = sessions
             .get_mut(session_id)
-            .and_then(|messages| messages.iter_mut().find(|item| item.id == message_id))
-        else {
-            return;
-        };
+            .and_then(|messages| messages.iter_mut().find(|item| item.id == message_id))?;
         let timeline = message.work_timeline.get_or_insert_with(Vec::new);
         let next_index = timeline.len();
         if let Some(last) = timeline.last_mut() {
@@ -57,7 +52,7 @@ impl ConversationManager {
                 _ => false,
             };
             if merged {
-                return;
+                return None;
             }
         }
         let item = match kind {
@@ -74,7 +69,12 @@ impl ConversationManager {
                 content: chunk.to_string(),
             },
         };
+        let progress_id = match &item {
+            WorkTimelineItem::Progress { id, .. } => Some(id.clone()),
+            _ => None,
+        };
         timeline.push(item);
+        progress_id
     }
 
     pub fn append_work_timeline_inject(

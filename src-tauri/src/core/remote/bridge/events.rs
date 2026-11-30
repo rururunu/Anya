@@ -152,6 +152,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
         BusEvent::ChatStatus {
             session_id,
             message_id,
+            progress_id,
             kind,
             snapshot,
         } => {
@@ -161,6 +162,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
                     "sessionId": session_id,
                     "messageId": message_id,
                     "kind": kind,
+                    "progressId": progress_id,
                     "snapshot": snapshot,
                 })
                 .as_object()

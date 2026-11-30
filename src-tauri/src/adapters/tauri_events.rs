@@ -120,6 +120,7 @@ impl EventBus for TauriEventBus {
                 message_id,
                 kind,
                 snapshot,
+                ..
             } => {
                 let _ = self.app.emit(
                     "chat-status",

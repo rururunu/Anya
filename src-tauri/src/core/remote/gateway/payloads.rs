@@ -222,7 +222,7 @@ pub(super) fn image_gen_options_payload(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HistoryDetail {
     /// Text boundaries and image results for the mobile reply-only transcript.
-    Reply,
+    Reply { include_progress: bool },
     /// Final answer and summary chips only; the execution process is fetched on expand.
     Light,
     /// Everything the desktop renders.
@@ -231,9 +231,9 @@ pub(super) enum HistoryDetail {
 
 impl HistoryDetail {
     /// Keep the full response for companions that omit the detail level.
-    fn parse(raw: Option<&str>) -> Self {
+    fn parse(raw: Option<&str>, include_progress: bool) -> Self {
         match raw.map(str::trim) {
-            Some(value) if value.eq_ignore_ascii_case("reply") => Self::Reply,
+            Some(value) if value.eq_ignore_ascii_case("reply") => Self::Reply { include_progress },
             Some(value) if value.eq_ignore_ascii_case("light") => Self::Light,
             _ => Self::Full,
         }
@@ -244,11 +244,12 @@ pub(super) async fn session_history(
     app: &AppHandle,
     session_id: &str,
     detail: Option<&str>,
+    include_progress: bool,
     limit: Option<usize>,
     before_message_id: Option<&str>,
     known_revisions: Option<std::collections::HashMap<String, String>>,
 ) -> Result<serde_json::Value, String> {
-    let detail = HistoryDetail::parse(detail);
+    let detail = HistoryDetail::parse(detail, include_progress);
     let Some(state) = app.try_state::<AppState>() else {
         return Err("app not ready".into());
     };
@@ -311,6 +312,9 @@ pub(super) async fn session_history(
                 "messageCacheUsages": cache_usages,
                 "checkpoints": checkpoints,
             });
+            if matches!(detail, HistoryDetail::Reply { include_progress: true }) {
+                response["includesProgress"] = true.into();
+            }
             if let Some(known) = known_revisions {
                 if limit.is_some() {
                     response["pageIds"] = mapped
@@ -364,6 +368,33 @@ mod history_delta_tests {
     use super::*;
 
     #[test]
+    fn reply_history_negotiates_progress_without_sending_private_reasoning() {
+        use crate::core::chat::conversation_manager::create_message;
+        use crate::core::runtime::{MessageStatus, Role, WorkTimelineItem};
+
+        let mut message = create_message("session", Role::Assistant, "Answer".into(), MessageStatus::Done);
+        message.reasoning = Some("private reasoning".into());
+        message.work_timeline = Some(vec![
+            WorkTimelineItem::Progress { id: "p".into(), content: "Checking the file".into() },
+            WorkTimelineItem::Content { id: "c".into(), content: "One moment".into() },
+            WorkTimelineItem::Reasoning { id: "r".into(), content: "private reasoning".into() },
+            WorkTimelineItem::Tool { id: "t".into(), tool_activity_id: "read".into() },
+            WorkTimelineItem::Content { id: "a".into(), content: "Answer".into() },
+        ]);
+        let mut known = std::collections::HashMap::new();
+        for (include_progress, expected) in [(false, vec!["c", "t", "a"]), (true, vec!["p", "c", "t", "a"])] {
+            let row = remote_chat_message(message.clone(), None, HistoryDetail::Reply { include_progress });
+            let timeline = row["workTimeline"].as_array().unwrap();
+            assert_eq!(timeline.iter().map(|i| i["id"].as_str().unwrap()).collect::<Vec<_>>(), expected);
+            assert!(row["reasoning"].is_null());
+            // A phone with an older cached row receives the additional note on its next sync.
+            let (changed, _) = history_delta(vec![row], known);
+            assert_eq!(changed.len(), 1);
+            known = std::collections::HashMap::from([(message.id.clone(), changed[0]["historyRevision"].as_str().unwrap().to_owned())]);
+        }
+    }
+
+    #[test]
     fn sends_only_appended_edited_and_removed_messages() {
         let old = vec![
             json!({"id":"1","content":"same"}),
@@ -404,7 +435,7 @@ fn remote_chat_message(
 ) -> serde_json::Value {
     use crate::core::runtime::{MessageStatus, Role};
     let light = matches!(detail, HistoryDetail::Light);
-    let reply = matches!(detail, HistoryDetail::Reply);
+    let reply = matches!(detail, HistoryDetail::Reply { .. });
     let role = match message.role {
         Role::User => "User",
         Role::Assistant => "Assistant",
@@ -472,13 +503,14 @@ fn remote_chat_message(
     // Same wire shape as the desktop store: `{type, id, content | toolActivityId}`.
     let work_timeline = if light {
         serde_json::Value::Array(Vec::new())
-    } else if reply {
-        use crate::core::runtime::WorkTimelineItem::{Content, Tool};
+    } else if let HistoryDetail::Reply { include_progress } = detail {
+        use crate::core::runtime::WorkTimelineItem::{Content, Progress, Tool};
         json!(message
             .work_timeline
             .iter()
             .flatten()
-            .filter(|item| matches!(item, Content { .. } | Tool { .. }))
+            .filter(|item| matches!(item, Content { .. } | Tool { .. })
+                || (include_progress && matches!(item, Progress { .. })))
             .collect::<Vec<_>>())
     } else {
         message

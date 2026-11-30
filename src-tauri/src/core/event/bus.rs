@@ -76,6 +76,7 @@ pub enum BusEvent {
     ChatStatus {
         session_id: String,
         message_id: String,
+        progress_id: Option<String>,
         kind: String,
         snapshot: Option<Box<ChatMessage>>,
     },

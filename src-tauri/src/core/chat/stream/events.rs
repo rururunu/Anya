@@ -235,11 +235,11 @@ pub(crate) fn handle_stream_event(
             StreamEventOutcome::Continue
         }
         StreamEvent::Status { kind } => {
-            if let Some(note) = kind.strip_prefix("agent_progress:") {
+            let progress_id = kind.strip_prefix("agent_progress:").and_then(|note| {
                 ctx.conversation.append_work_timeline_text(
                     ctx.session_id, ctx.assistant_message_id, TimelineTextKind::Progress, note,
-                );
-            }
+                )
+            });
             if kind.starts_with("stream_retry") {
                 ctx.content.truncate(*ctx.stable_content_len);
                 ctx.reasoning.truncate(*ctx.stable_reasoning_len);
@@ -284,6 +284,7 @@ pub(crate) fn handle_stream_event(
             ctx.event_bus.emit(BusEvent::ChatStatus {
                 session_id: ctx.session_id.to_string(),
                 message_id: ctx.assistant_message_id.to_string(),
+                progress_id,
                 snapshot: if kind.starts_with("stream_retry") {
                     ctx.conversation
                         .find_message(ctx.assistant_message_id)

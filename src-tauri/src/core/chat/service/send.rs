@@ -311,6 +311,7 @@ impl ChatService {
                 session_id: session_id.clone(),
                 message_id: assistant_message.id.clone(),
                 kind: "context_compacting".to_string(),
+                progress_id: None,
                 snapshot: None,
             });
         }
@@ -351,6 +352,7 @@ impl ChatService {
                 session_id: session_id.clone(),
                 message_id: assistant_message.id.clone(),
                 kind,
+                progress_id: None,
                 snapshot: None,
             });
         }

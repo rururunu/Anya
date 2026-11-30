@@ -72,6 +72,9 @@ pub enum ClientMessage {
         /// `"light"` (final answer only) or `"full"`; absent means full.
         #[serde(rename = "detail", default)]
         detail: Option<String>,
+        /// The companion can decode user-facing progress notes in a reply timeline.
+        #[serde(rename = "includeProgress", default)]
+        include_progress: bool,
         /// Maximum messages to return, counting back from the end (or from the cursor).
         #[serde(rename = "limit", default)]
         limit: Option<usize>,

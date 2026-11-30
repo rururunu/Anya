@@ -684,10 +684,7 @@
               </TooltipProvider>
             </div>
 
-            <div
-              v-if="showThinkingTierPicker && currentWorkspace"
-              class="model-picker thinking-slot"
-            >
+            <div v-if="showThinkingTierPicker" class="model-picker thinking-slot">
               <button
                 ref="thinkingTierButtonRef"
                 type="button"

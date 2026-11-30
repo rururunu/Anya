@@ -32,6 +32,7 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--tag") options.tag = argv[++i] ?? "";
     else if (arg === "--notes") options.notes = argv[++i] ?? "";
+    else if (arg === "--notes-file") options.notesFile = argv[++i];
     else if (arg === "--repo") options.repo = argv[++i] ?? defaultRepo;
     else if (arg === "--pub-date") options.pubDate = argv[++i] ?? options.pubDate;
     else if (arg === "--previous-msi") options.previous = argv[++i];
@@ -67,6 +68,7 @@ async function findMsiPair(version, productName) {
 }
 
 const options = parseArgs(process.argv.slice(2));
+if (options.notesFile) options.notes = await readFile(options.notesFile, "utf8");
 const msiDir = resolve(
   options.msiDir || join(root, "src-tauri", "target", "release", "bundle", "msi"),
 );
@@ -130,6 +132,7 @@ if (delta) latest.platforms["windows-x86_64"].delta = delta;
 await writeFile(outFile, `${JSON.stringify(latest, null, 2)}\n`, "utf8");
 
 const notesSlug = String(options.notes)
+  .replace(/[\p{Cc}]/gu, "")
   .replace(/[\\/:*?"<>|]/g, "")
   .replace(/\s+/g, "")
   .slice(0, 32);
