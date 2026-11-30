@@ -1,6 +1,6 @@
 # Office document workflows
 
-Office processing uses saved files, on-demand skills and a bundled JavaScript runtime. It does not attach to Microsoft Office through COM or collect live document/selection context. Save live changes or attach a saved copy before processing.
+Office processing uses saved files, on-demand skills and versioned Office and Deno runtimes. Save live changes or attach a saved copy before processing.
 
 ## Available workflows
 
@@ -10,13 +10,13 @@ Office processing uses saved files, on-demand skills and a bundled JavaScript ru
 - `read_office_file`: structured saved-file reading with `path`, `sheet`, `slide`, 1-based `offset` and `limit` (maximum 500 records). `read_file` also routes Office files through this reader; its Office offset counts records, not text lines.
 - `prepare_office_runtime`: exact executable, import URL, CLI and API paths. Loading an Office skill prepares these automatically.
 
-These three Office skills are always available while the engine is on. **Settings → Components** can turn the bundled Office engine off. `generate_word` and `docx` remain compatibility shortcuts to `documents`. No `word_*`, `excel_*` or `ppt_*` live automation tools remain.
+These three Office skills are available while the engine is on. You can turn it off under **Settings → Components**. `generate_word` and `docx` remain compatibility shortcuts to `documents`.
 
 ## Execution and packaging
 
-Anya bundles Deno, an offline module containing docx, ExcelJS, PptxGenJS, JSZip and fast-xml-parser, and LibreOffice Kit 0.2.3 with its platform engine and private Node runtime. This follows the skill/script/verification approach; it does not redistribute Codex's `@oai/artifact-tool` or claim identical document-library coverage.
+Since desktop version 0.3.2, the MSI carries a catalog of the required component versions. On first use, Anya reuses matching installed components or verifies files preserved from an older installation. When it needs a missing version, it downloads the corresponding Office or Deno archive and checks it against the catalog. For offline work, open **Settings → Components → Download now** while connected and wait until installation completes. Both components then work offline and are reused by later app versions that request the same content.
 
-`pnpm build:office-runtime` produces `src-tauri/resources/office/`. Tauri dev/build commands run this automatically and package the result as resources, including third-party notices. The runtime locates installed resources first and materializes them under `{workspace}/.anya/office-runtime/v1/`, preserving task scripts. Library loading, reading and generation require no first-run npm downloads or global Node/Python installation.
+The Office component contains docx, ExcelJS, PptxGenJS, JSZip, fast-xml-parser, LibreOffice Kit and its private Node runtime. `pnpm build:office-runtime` prepares the libraries, engine and third-party notices in `src-tauri/resources/office/`. The desktop build packages Office and Deno as separate ZIPs. The app places the script entry points and API guide in `{workspace}/.anya/office-runtime/v1/` and uses the engine from the installed component. The components provide the dependencies needed to run these scripts. [Desktop release packaging](./release.md)
 
 The agent writes a reusable JavaScript task script, runs it using the returned Deno path and the existing shell lifecycle, validates the output package, reads back content and renders previews for inspection. Long commands use background jobs and actual exit polling. Script sources and outputs remain available for task recovery; application-restart continuation is not implied.
 

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::grant::get_grant;
-use super::locate::{deno_command_candidates, first_existing};
+use crate::core::runtime_components::Component;
 use crate::core::tools::error::ToolError;
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(8);
@@ -28,9 +28,7 @@ impl DenoBridge {
         entry: &str,
         workspace: Option<&Path>,
     ) -> Result<Self, ToolError> {
-        let deno = first_existing(&deno_command_candidates()).ok_or_else(|| {
-            ToolError::new("Deno sidecar not found; run `pnpm fetch-deno` or install deno on PATH")
-        })?;
+        let deno = Component::Deno.ensure()?;
         let script = plugin_dir.join(entry);
         if !script.is_file() {
             return Err(ToolError::new(format!(
@@ -211,11 +209,6 @@ fn apply_allow_flags(
 }
 
 #[allow(dead_code)]
-pub fn deno_available() -> bool {
-    first_existing(&deno_command_candidates()).is_some()
-}
-
-#[allow(dead_code)]
 pub fn deno_path() -> Option<PathBuf> {
-    first_existing(&deno_command_candidates())
+    Component::Deno.installed()
 }

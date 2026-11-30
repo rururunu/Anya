@@ -1,4 +1,4 @@
-//! Materialize a bundled, offline document runtime; no Office process or COM.
+//! Materialize the pinned document runtime for workspace scripts.
 
 use std::fs;
 use std::io::Read;
@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
+use crate::core::runtime_components::Component;
 use crate::core::tools::context::ToolContext;
 use crate::core::tools::error::ToolError;
 
@@ -20,23 +21,6 @@ pub(crate) fn disabled_marker(app: &tauri::AppHandle) -> tauri::Result<PathBuf> 
         .join(".disabled"))
 }
 
-pub(crate) fn bundled_runtime(app: Option<&tauri::AppHandle>) -> Option<PathBuf> {
-    if let Some(directory) = app.and_then(|app| app.path().resource_dir().ok()) {
-        let installed = directory.join("office");
-        if installed.join("kit/BUILD.json").is_file() {
-            return Some(installed);
-        }
-    }
-    #[cfg(debug_assertions)]
-    {
-        let development = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/office");
-        if development.join("kit/BUILD.json").is_file() {
-            return Some(development);
-        }
-    }
-    None
-}
-
 fn runtime_source(ctx: &ToolContext) -> Result<PathBuf, ToolError> {
     if let Some(app) = &ctx.app_handle {
         if disabled_marker(app).is_ok_and(|path| path.exists()) {
@@ -45,9 +29,7 @@ fn runtime_source(ctx: &ToolContext) -> Result<PathBuf, ToolError> {
             ));
         }
     }
-    bundled_runtime(ctx.app_handle.as_ref()).ok_or_else(|| {
-        ToolError::new("Office runtime resources are missing. Build with pnpm build:office-runtime, or reinstall Anya.")
-    })
+    Component::Office.ensure()
 }
 
 fn materialize(source: &Path, workspace: &Path) -> Result<PathBuf, ToolError> {
@@ -101,13 +83,14 @@ fn materialize(source: &Path, workspace: &Path) -> Result<PathBuf, ToolError> {
 }
 
 pub fn prepare(ctx: &ToolContext) -> Result<String, ToolError> {
-    let deno = crate::core::plugins::deno_path().ok_or_else(|| ToolError::new("Bundled Deno runtime is missing. Reinstall Anya or run `pnpm fetch-deno` in development."))?;
-    let dir = materialize(&runtime_source(ctx)?, &ctx.workspace_root)?;
+    let source = runtime_source(ctx)?;
+    let deno = Component::Deno.ensure()?;
+    let dir = materialize(&source, &ctx.workspace_root)?;
     let module_url = reqwest::Url::from_file_path(dir.join("runtime.mjs"))
         .map_err(|_| ToolError::new("Cannot construct document runtime module URL"))?;
     Ok(format!(
         "## Document runtime\nDeno executable: `{}`\nRuntime import URL: `{module_url}`\nCLI: `{}/cli.mjs`\nAPI reference: `{}/API.md`\nBundled Office Node: `{}`\n\nUse these exact paths; dependencies and LibreOffice Kit are bundled, so no npm install or network is required.\nWrite task-specific JavaScript in the workspace and execute it with run_shell using the bundled Deno (`run --no-prompt --allow-read --allow-write --allow-env <script>`). Rendering, conversion and recalculation additionally need `--allow-run` for the exact bundled Office Node path and `taskkill.exe`. System LibreOffice and Poppler are not required. Use PowerShell's `&` operator before a quoted executable. Read API.md before authoring.\nNo active Office window or unsaved selection is read; operate on saved files. Do not use COM/ActiveX/PowerShell Office automation.\n",
-        deno.display(), dir.display(), dir.display(), runtime_source(ctx)?.join(if cfg!(windows) { "node.exe" } else { "node" }).display()
+        deno.display(), dir.display(), dir.display(), source.join(if cfg!(windows) { "node.exe" } else { "node" }).display()
     ))
 }
 
@@ -127,9 +110,8 @@ pub fn read_file(
     options: &serde_json::Value,
 ) -> Result<String, ToolError> {
     ctx.ensure_not_cancelled()?;
-    let deno = crate::core::plugins::deno_path()
-        .ok_or_else(|| ToolError::new("Bundled Deno runtime is missing"))?;
     let dir = materialize(&runtime_source(ctx)?, &ctx.workspace_root)?;
+    let deno = Component::Deno.ensure()?;
     let mut command = Command::new(deno);
     command
         .args([

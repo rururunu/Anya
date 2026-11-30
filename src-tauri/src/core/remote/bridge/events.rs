@@ -3,7 +3,8 @@
 use serde_json::json;
 
 use super::super::protocol::ServerMessage;
-use super::{broadcast_server_message, run_state_for, set_run_state, RemoteRunState};
+use super::tasks::{Change, Phase};
+use super::{broadcast_server_message, update_task, RemoteRunState};
 use crate::core::event::BusEvent;
 
 pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
@@ -14,7 +15,13 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             assistant_message,
             ..
         } => {
-            set_run_state(session_id, RemoteRunState::Streaming);
+            update_task(
+                session_id,
+                Change::Start {
+                    id: &assistant_message.id,
+                    started_at: assistant_message.timestamp,
+                },
+            );
             broadcast_server_message(&ServerMessage::Event {
                 name: "chat.started".into(),
                 data: json!({
@@ -46,7 +53,13 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             message_id,
             delta,
         } => {
-            set_run_state(session_id, RemoteRunState::Streaming);
+            update_task(
+                session_id,
+                Change::Model {
+                    id: message_id,
+                    phase: Phase::Running,
+                },
+            );
             broadcast_server_message(&ServerMessage::Event {
                 name: "chat.delta".into(),
                 data: json!({
@@ -66,14 +79,22 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             reasoning,
             finish_reason,
         } => {
-            let waiting_plan = crate::core::tools::plan_mode::shared_plan_mode_store()
-                .is_awaiting_approval(session_id)
-                || crate::core::tools::plan_mode::content_requests_plan_approval(content);
-            if waiting_plan {
-                set_run_state(session_id, RemoteRunState::WaitingApproval);
+            let waiting_plan = finish_reason.as_deref() != Some("cancelled")
+                && (crate::core::tools::plan_mode::shared_plan_mode_store()
+                    .is_awaiting_approval(session_id)
+                    || crate::core::tools::plan_mode::content_requests_plan_approval(content));
+            let state = if waiting_plan {
+                RemoteRunState::WaitingApproval
             } else {
-                set_run_state(session_id, RemoteRunState::Idle);
-            }
+                RemoteRunState::Idle
+            };
+            update_task(
+                session_id,
+                Change::Finish {
+                    id: message_id,
+                    state,
+                },
+            );
             let recipient = crate::core::chat::session_origin::shared_session_origin_store()
                 .finish_turn(message_id);
             if let Some(device) = recipient
@@ -192,6 +213,13 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             message_id,
             content,
         } => {
+            update_task(
+                session_id,
+                Change::Model {
+                    id: message_id,
+                    phase: Phase::Thinking,
+                },
+            );
             broadcast_server_message(&ServerMessage::Event {
                 name: "chat.reasoning".into(),
                 data: json!({
@@ -221,14 +249,8 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             active,
             source,
         } => {
-            if !*active && run_state_for(session_id) == RemoteRunState::WaitingApproval {
-                let still_blocked = crate::core::tools::tool_approval::shared_tool_approval_store()
-                    .pending_items()
-                    .iter()
-                    .any(|item| item.session_id == *session_id);
-                if !still_blocked {
-                    set_run_state(session_id, RemoteRunState::Idle);
-                }
+            if !*active {
+                super::resume_run_state_after_interaction(app, session_id);
             }
             broadcast_server_message(&ServerMessage::Event {
                 name: "session.planMode".into(),
@@ -249,7 +271,13 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
         } => {
             crate::core::chat::session_origin::shared_session_origin_store()
                 .finish_turn(message_id);
-            set_run_state(session_id, RemoteRunState::Error);
+            update_task(
+                session_id,
+                Change::Finish {
+                    id: message_id,
+                    state: RemoteRunState::Error,
+                },
+            );
             broadcast_server_message(&ServerMessage::Event {
                 name: "chat.error".into(),
                 data: json!({
@@ -269,7 +297,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             title,
             ..
         } => {
-            set_run_state(session_id, RemoteRunState::WaitingApproval);
+            update_task(session_id, Change::Wait(RemoteRunState::WaitingApproval));
             broadcast_server_message(&ServerMessage::Event {
                 name: "tool-approval".into(),
                 data: json!({
@@ -288,7 +316,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             request_id,
             questions,
         } => {
-            set_run_state(session_id, RemoteRunState::WaitingAskUser);
+            update_task(session_id, Change::Wait(RemoteRunState::WaitingAskUser));
             let title = questions
                 .first()
                 .map(|q| {
@@ -378,7 +406,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             // Same interaction surface as tool approval on Companion (allow once /
             // always / deny). Dedicated event so phone does not treat it as AskUser
             // with empty questions.
-            set_run_state(session_id, RemoteRunState::WaitingApproval);
+            update_task(session_id, Change::Wait(RemoteRunState::WaitingApproval));
             broadcast_server_message(&ServerMessage::Event {
                 name: "path.permission".into(),
                 data: json!({
@@ -419,7 +447,19 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             arguments,
             preview,
         } => {
-            set_run_state(session_id, RemoteRunState::Streaming);
+            let phase = if kind == "read" {
+                Phase::Reading
+            } else {
+                Phase::UsingTool
+            };
+            update_task(
+                session_id,
+                Change::ToolStarted {
+                    id: message_id,
+                    activity: activity_id,
+                    phase,
+                },
+            );
             broadcast_server_message(&ServerMessage::Event {
                 name: "tool.started".into(),
                 data: json!({
@@ -459,11 +499,16 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
         } => {
             // A plan-gate rejection ends the turn; do not leave Companion on
             // Streaming ("回答中") until ChatFinished arrives.
-            if !*success && result.contains(crate::core::tools::plan_mode::PLAN_GATE_BLOCKED) {
-                set_run_state(session_id, RemoteRunState::WaitingApproval);
-            } else {
-                set_run_state(session_id, RemoteRunState::Streaming);
-            }
+            let waiting =
+                !*success && result.contains(crate::core::tools::plan_mode::PLAN_GATE_BLOCKED);
+            update_task(
+                session_id,
+                Change::ToolFinished {
+                    id: message_id,
+                    activity: activity_id,
+                    waiting,
+                },
+            );
             broadcast_server_message(&ServerMessage::Event {
                 name: "tool.finished".into(),
                 data: json!({

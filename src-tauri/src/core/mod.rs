@@ -19,6 +19,7 @@ pub mod plugins;
 pub mod remote;
 pub mod rules;
 pub mod runtime;
+pub(crate) mod runtime_components;
 pub mod token;
 pub mod tools;
 pub mod workspace;

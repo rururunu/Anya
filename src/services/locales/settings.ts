@@ -171,7 +171,7 @@ type ArchiveKey =
   | "deleteSelectedMixed";
 
 export type SettingsI18nKey =
-  | `settings.components.${"office" | "officeDescription" | "officialSource" | "notInstalled" | "engineSource" | "working" | "enabled" | "disabled" | "enable" | "disable"}`
+  | `settings.components.${"office" | "officeDescription" | "officialSource" | "notInstalled" | "engineSource" | "working" | "enabled" | "disabled" | "enable" | "disable" | "install"}`
   | "settings.profile.searchTerms"
   | "settings.title"
   | "settings.minimize"
@@ -335,8 +335,10 @@ export const settingsEn: Record<SettingsI18nKey, string> = {
   "settings.components.officeDescription":
     "Read, create and render Word, Excel and PowerPoint files.",
   "settings.components.officialSource": "Official source",
-  "settings.components.notInstalled": "Engine not installed",
-  "settings.components.engineSource": "Built-in engine · DeepSeek LibreOffice Kit",
+  "settings.components.install": "Download now",
+  "settings.components.notInstalled":
+    "Downloads on first use. You can download it now for offline use.",
+  "settings.components.engineSource": "DeepSeek LibreOffice Kit",
   "settings.components.working": "Working…",
   "settings.components.enabled": "Enabled",
   "settings.components.disabled": "Disabled",
@@ -638,8 +640,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.components.office": "Office",
     "settings.components.officeDescription": "读取、生成和渲染 Word、Excel 和 PowerPoint 文件。",
     "settings.components.officialSource": "官方来源",
-    "settings.components.notInstalled": "引擎未安装",
-    "settings.components.engineSource": "内置引擎 · DeepSeek LibreOffice Kit",
+    "settings.components.install": "立即下载",
+    "settings.components.notInstalled": "首次使用时自动下载。也可提前下载，以便离线使用。",
+    "settings.components.engineSource": "DeepSeek LibreOffice Kit",
     "settings.components.working": "正在处理…",
     "settings.components.enabled": "已开启",
     "settings.components.disabled": "已关闭",

@@ -1,6 +1,6 @@
 [package]
 name = "peek"
-version = "0.3.1"
+version = "0.3.2"
 license = "MIT"
 description = "Hand your work & questions to Anya anytime."
 authors = ["you"]
@@ -14,6 +14,10 @@ path = "src/main.rs"
 [[bin]]
 name = "anya-eval"
 path = "src/bin/anya_eval.rs"
+required-features = ["eval-cli"]
+
+[features]
+eval-cli = []
 
 [[bin]]
 name = "anya-browser-bridge"
@@ -40,6 +44,7 @@ serde_json = "1"
 
 [dependencies]
 dirs = "6"
+tempfile = "3"
 tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
@@ -65,6 +70,7 @@ regex = "1"
 similar = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 base64 = "0.22"
+minisign-verify = "0.2.5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "bmp", "png", "gif", "webp"] }
 url = "2"
 urlencoding = "2.1"
@@ -81,6 +87,8 @@ windows = { version = "0.58", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Accessibility",
     "Win32_System_Threading",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_Security_Cryptography",
     "Win32_System_JobObjects",
     "Win32_Security",
     "Win32_System_ProcessStatus",

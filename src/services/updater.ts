@@ -14,8 +14,7 @@ export type UpdaterProgress = {
 };
 
 type NativeProgressEvent =
-  | { event: "Started"; data: { contentLength?: number | null } }
-  | { event: "Progress"; data: { chunkLength: number } }
+  | { event: "Downloading"; data: { downloadedBytes: number; totalBytes?: number | null } }
   | { event: "Finished" };
 
 type NativeUpdateCheck = {
@@ -60,6 +59,7 @@ export async function checkForAppUpdate(options?: {
 
 /** Install the prefetched package, downloading it first when prefetch has not finished. */
 export async function installCachedUpdate(
+  version: string,
   onProgress?: (progress: UpdaterProgress) => void,
 ): Promise<void> {
   let downloadedBytes = 0;
@@ -69,13 +69,9 @@ export async function installCachedUpdate(
   try {
     unlisten = await listen<NativeProgressEvent>("updater://progress", (event) => {
       switch (event.payload.event) {
-        case "Started":
-          totalBytes = event.payload.data.contentLength ?? 0;
-          downloadedBytes = 0;
-          onProgress?.({ phase: "downloading", downloadedBytes: 0, totalBytes });
-          break;
-        case "Progress":
-          downloadedBytes += event.payload.data.chunkLength;
+        case "Downloading":
+          totalBytes = event.payload.data.totalBytes ?? 0;
+          downloadedBytes = event.payload.data.downloadedBytes;
           onProgress?.({ phase: "downloading", downloadedBytes, totalBytes });
           break;
         case "Finished":
@@ -84,7 +80,7 @@ export async function installCachedUpdate(
       }
     });
 
-    await invoke("download_and_install_update");
+    await invoke("download_and_install_update", { version });
 
     onProgress?.({ phase: "relaunching", downloadedBytes, totalBytes });
     await relaunch();

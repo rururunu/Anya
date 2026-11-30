@@ -44,6 +44,13 @@ pub enum ClientMessage {
         #[serde(rename = "requestId")]
         request_id: String,
     },
+    #[serde(rename = "task.status.get")]
+    TaskStatusGet {
+        #[serde(rename = "requestId")]
+        request_id: String,
+        #[serde(rename = "sessionIds")]
+        session_ids: Vec<String>,
+    },
     #[serde(rename = "delivery.list")]
     DeliveryList {
         #[serde(rename = "requestId")]
@@ -71,6 +78,8 @@ pub enum ClientMessage {
         /// Paging cursor: return only messages older than this one.
         #[serde(rename = "beforeMessageId", default)]
         before_message_id: Option<String>,
+        #[serde(rename = "knownRevisions", default)]
+        known_revisions: Option<std::collections::HashMap<String, String>>,
     },
     /// Full detail for individual messages (`session.messageDetail`). The companion asks for
     /// a turn's execution process only when the user expands it.
@@ -467,6 +476,8 @@ pub enum ServerMessage {
         protocol_version: i32,
         #[serde(rename = "serverName")]
         server_name: String,
+        #[serde(rename = "supportsTaskStatus")]
+        supports_task_status: bool,
         #[serde(rename = "serverVersion", skip_serializing_if = "Option::is_none")]
         server_version: Option<String>,
     },
@@ -496,6 +507,7 @@ impl ServerMessage {
         Self::HelloOk {
             protocol_version: PROTOCOL_VERSION,
             server_name: "Anya".into(),
+            supports_task_status: true,
             server_version: version,
         }
     }

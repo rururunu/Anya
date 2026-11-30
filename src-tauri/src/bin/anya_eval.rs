@@ -1,8 +1,8 @@
 //! CLI entry for the real AgentRunner eval harness.
 //!
 //! Usage:
-//!   cargo run --bin anya-eval -- --tasks ../eval/tasks --results ../eval/results
-//!   cargo run --bin anya-eval -- --no-challenge --filter empty
+//!   cargo run --features eval-cli --bin anya-eval -- --tasks ../eval/tasks --results ../eval/results
+//!   cargo run --features eval-cli --bin anya-eval -- --no-challenge --filter empty
 
 use std::env;
 use std::path::PathBuf;

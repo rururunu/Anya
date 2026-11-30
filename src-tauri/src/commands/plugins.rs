@@ -96,31 +96,41 @@ pub fn close_all_user_plugin_windows(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn delete_user_plugin(id: String) -> Result<(), String> {
+pub async fn delete_user_plugin(id: String) -> Result<(), String> {
     if is_official_plugin_id(&id) {
         return Err(format!("cannot uninstall official plugin `{id}`"));
     }
-    shared_runtime()
-        .uninstall_cleanup(&id)
-        .map_err(|e| e.to_string())?;
-    delete_plugin(&id).map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        shared_runtime().uninstall_cleanup(&id)?;
+        delete_plugin(&id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn enable_user_plugin(id: String, permissions: Vec<String>) -> Result<(), String> {
-    shared_runtime()
-        .enable(&id, permissions)
+pub async fn enable_user_plugin(id: String, permissions: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || shared_runtime().enable(&id, permissions))
+        .await
+        .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn disable_user_plugin(id: String) -> Result<(), String> {
-    shared_runtime().disable(&id).map_err(|e| e.to_string())
+pub async fn disable_user_plugin(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || shared_runtime().disable(&id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn reload_user_plugin(id: String) -> Result<(), String> {
-    shared_runtime().reload(&id).map_err(|e| e.to_string())
+pub async fn reload_user_plugin(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || shared_runtime().reload(&id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -181,9 +191,10 @@ pub fn plugin_safe_mode_status() -> PluginSafeModeStatus {
 }
 
 #[tauri::command]
-pub fn clear_plugin_safe_mode() -> Result<(), String> {
-    shared_runtime()
-        .exit_safe_mode_and_restore()
+pub async fn clear_plugin_safe_mode() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| shared_runtime().exit_safe_mode_and_restore())
+        .await
+        .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
 

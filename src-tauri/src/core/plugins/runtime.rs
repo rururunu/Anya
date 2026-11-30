@@ -1,7 +1,7 @@
 //! Enable / disable / host RPC / Deno lifecycle.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
@@ -32,6 +32,7 @@ struct PluginSession {
 }
 
 pub struct PluginRuntime {
+    lifecycle: Mutex<()>,
     registry: Mutex<Option<Arc<ToolRegistry>>>,
     sessions: Mutex<HashMap<String, PluginSession>>,
     app: Mutex<Option<AppHandle>>,
@@ -40,13 +41,14 @@ pub struct PluginRuntime {
 impl PluginRuntime {
     fn new() -> Self {
         Self {
+            lifecycle: Mutex::new(()),
             registry: Mutex::new(None),
             sessions: Mutex::new(HashMap::new()),
             app: Mutex::new(None),
         }
     }
 
-    pub fn attach(&self, app: AppHandle, registry: Arc<ToolRegistry>) {
+    pub fn attach(&'static self, app: AppHandle, registry: Arc<ToolRegistry>) {
         if let Ok(mut slot) = self.app.lock() {
             *slot = Some(app);
         }
@@ -61,13 +63,23 @@ impl PluginRuntime {
             );
             return;
         }
-        let restore = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.restore_enabled();
-        }));
-        if restore.is_err() {
-            let _ = safe::enter_plugin_safe_mode("panic while restoring plugins");
-            self.stop_all_sessions();
-        }
+        // Restoring an enabled host can fetch its Deno runtime on first use.
+        // Keep Tauri's startup thread available to display the workbench.
+        tauri::async_runtime::spawn_blocking(move || {
+            let _guard = self.lifecycle_guard();
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.restore_enabled()))
+                .is_err()
+            {
+                let _ = safe::enter_plugin_safe_mode("panic while restoring plugins");
+                self.stop_all_sessions();
+            }
+        });
+    }
+
+    fn lifecycle_guard(&self) -> MutexGuard<'_, ()> {
+        self.lifecycle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn registry(&self) -> Option<Arc<ToolRegistry>> {
@@ -89,6 +101,13 @@ impl PluginRuntime {
         };
         for item in list {
             if item.enabled {
+                if self
+                    .sessions
+                    .lock()
+                    .is_ok_and(|map| map.contains_key(&item.id))
+                {
+                    continue;
+                }
                 if let Err(err) = self.start_session(&item.id) {
                     tracing::warn!(plugin = %item.id, %err, "failed to restore plugin");
                 }
@@ -97,6 +116,7 @@ impl PluginRuntime {
     }
 
     pub fn enable(&self, id: &str, permissions: Vec<String>) -> Result<(), ToolError> {
+        let _guard = self.lifecycle_guard();
         if safe::is_plugin_safe_mode() {
             return Err(ToolError::new(
                 "plugin safe mode is on; clear it in Plugins before enabling",
@@ -127,6 +147,7 @@ impl PluginRuntime {
     }
 
     pub fn disable(&self, id: &str) -> Result<(), ToolError> {
+        let _guard = self.lifecycle_guard();
         let mut grant = get_grant(id);
         grant.enabled = false;
         save_grant(id, grant)?;
@@ -138,6 +159,7 @@ impl PluginRuntime {
     }
 
     pub fn uninstall_cleanup(&self, id: &str) -> Result<(), ToolError> {
+        let _guard = self.lifecycle_guard();
         self.close_window(id);
         self.stop_session(id);
         clear_plugin_errors(Some(id));
@@ -151,6 +173,7 @@ impl PluginRuntime {
     }
 
     pub fn reload(&self, id: &str) -> Result<(), ToolError> {
+        let _guard = self.lifecycle_guard();
         if safe::is_plugin_safe_mode() {
             return Err(ToolError::new("plugin safe mode: reload disabled"));
         }
@@ -174,6 +197,7 @@ impl PluginRuntime {
     }
 
     pub fn exit_safe_mode_and_restore(&self) -> Result<(), ToolError> {
+        let _guard = self.lifecycle_guard();
         safe::clear_plugin_safe_mode()?;
         if safe::is_plugin_safe_mode() {
             return Err(ToolError::new(

@@ -99,6 +99,7 @@ Desktop.ini
 
 # Office document libraries bundled before Tauri dev/build
 src-tauri/resources/office/
+src-tauri/resources/components.json*
 src-tauri/resources/mcp/
 
 # Root build and document QA outputs

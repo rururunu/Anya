@@ -176,6 +176,22 @@ impl ConversationManager {
             .unwrap_or_default()
     }
 
+    /// Collect just the visible window requested by a Companion, in display order.
+    pub(crate) fn companion_history_page(
+        &self,
+        session_id: &str,
+        before: Option<&str>,
+        limit: Option<usize>,
+    ) -> Result<(Vec<ChatMessage>, bool), String> {
+        self.ensure_session_loaded(session_id);
+        let sessions = self.sessions.lock().map_err(|error| error.to_string())?;
+        let rows = sessions
+            .get(session_id)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        visible_history_page(rows, before, limit)
+    }
+
     pub fn history(&self, session_id: &str) -> Result<Vec<ChatMessage>, ChatError> {
         Ok(self.messages(session_id))
     }
@@ -356,5 +372,65 @@ impl ConversationManager {
             return Some((session_id.clone(), updated));
         }
         None
+    }
+}
+
+fn visible_history_page(
+    rows: &[ChatMessage],
+    before: Option<&str>,
+    limit: Option<usize>,
+) -> Result<(Vec<ChatMessage>, bool), String> {
+    let end = match before {
+        Some(id) => rows
+            .iter()
+            .rposition(|row| row.id == id)
+            .ok_or_else(|| "history cursor no longer exists".to_string())?,
+        None => rows.len(),
+    };
+    let mut visible = rows[..end].iter().rev().filter(|row| {
+        !row.is_schedule_trigger()
+            && !matches!(
+                row.role,
+                crate::core::runtime::Role::System | crate::core::runtime::Role::Tool
+            )
+    });
+    let mut page: Vec<_> = visible
+        .by_ref()
+        .take(limit.unwrap_or(usize::MAX))
+        .cloned()
+        .collect();
+    page.reverse();
+    Ok((page, visible.next().is_some()))
+}
+
+#[cfg(test)]
+mod companion_paging_tests {
+    use super::*;
+    use crate::core::chat::conversation_manager::create_message;
+    use crate::core::runtime::Role;
+
+    #[test]
+    fn traverses_visible_history_without_gaps_or_repeating_the_cursor() {
+        let rows: Vec<_> = (0..85)
+            .map(|n| {
+                let role = if n % 5 == 0 { Role::Tool } else { Role::User };
+                create_message("session", role, n.to_string(), MessageStatus::Done)
+            })
+            .collect();
+        let (recent, more) = visible_history_page(&rows, None, Some(40)).unwrap();
+        assert!(more);
+        assert_eq!(recent.len(), 40);
+        assert_eq!(recent.last().unwrap().id, rows.last().unwrap().id);
+        let (older, more) = visible_history_page(&rows, Some(&recent[0].id), Some(40)).unwrap();
+        assert!(!more);
+        let ids: Vec<_> = older.iter().chain(&recent).map(|row| &row.id).collect();
+        assert_eq!(
+            ids,
+            rows.iter()
+                .filter(|row| matches!(row.role, Role::User))
+                .map(|row| &row.id)
+                .collect::<Vec<_>>()
+        );
+        assert!(visible_history_page(&rows, Some("missing"), Some(40)).is_err());
     }
 }

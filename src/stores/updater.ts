@@ -130,7 +130,7 @@ export const useUpdaterStore = defineStore("updater", {
         : { phase: "downloading", downloadedBytes: 0, totalBytes: 0 };
 
       try {
-        await installCachedUpdate((progress) => {
+        await installCachedUpdate(this.latestVersion, (progress) => {
           this.progress = progress;
         });
       } catch (error) {

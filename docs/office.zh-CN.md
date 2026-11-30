@@ -1,6 +1,6 @@
 # Office 文档工作流
 
-Office 能力采用保存文件、按需加载技能和内置 JavaScript 文档运行时。不会通过 COM 连接 Microsoft Office，也不采集当前文档、选区或未保存内容。处理前应保存修改或提供文件副本。
+Office 能力使用已保存的文件、按需加载的技能以及有独立版本的 Office 和 Deno 运行时。处理前应保存修改或提供文件副本。
 
 ## 可用能力
 
@@ -10,13 +10,13 @@ Office 能力采用保存文件、按需加载技能和内置 JavaScript 文档�
 - `read_office_file`：结构化读取保存文件，支持 `path`、`sheet`、`slide`、从 1 开始的 `offset` 和 `limit`（最多 500 条记录）。`read_file` 也使用此读取器；Office 文件的 offset 表示记录位置，而不是文本行号。
 - `prepare_office_runtime`：返回准确的可执行文件、模块导入 URL、CLI 和 API 路径。加载 Office 技能时自动准备。
 
-引擎开启时，这三个 Office 技能始终可用。**设置 → 组件**可以关闭内置 Office 引擎。`generate_word` 和 `docx` 保留为 `documents` 的兼容快捷入口。原有 `word_*`、`excel_*`、`ppt_*` 实时自动化工具已删除。
+引擎开启时，这三个 Office 技能可用。在**设置 → 组件**中可以关闭 Office 引擎。`generate_word` 和 `docx` 保留为 `documents` 的兼容快捷入口。
 
 ## 执行与打包
 
-Anya 内置 Deno，以及包含 docx、ExcelJS、PptxGenJS、JSZip 和 fast-xml-parser 的离线模块，以及 LibreOffice Kit 0.2.3、对应平台引擎和专用 Node 运行时。采用技能、脚本、验证的工作方式，不分发 Codex 的 `@oai/artifact-tool`，也不宣称文档库能力完全一致。
+从桌面版 0.3.2 起，MSI 内置所需组件的版本清单。首次使用时，Anya 会复用已安装的匹配组件，或校验从旧安装中保留的文件。缺少所需版本时，应用下载对应的 Office 或 Deno 组件并按清单校验。需要离线办公时，请提前联网打开**设置 → 组件 → 立即下载**并等待安装完成。两个组件就绪后可离线使用，后续应用升级也会复用内容相同的组件。
 
-`pnpm build:office-runtime` 生成 `src-tauri/resources/office/`。Tauri 开发和构建命令自动执行此步骤，并将模块和第三方许可声明作为资源打包。运行时优先使用安装资源，再放入 `{workspace}/.anya/office-runtime/v1/`，保留任务脚本。加载文档库、读取和生成文件不需要首次 npm 下载或全局 Node/Python。
+Office 组件包含 docx、ExcelJS、PptxGenJS、JSZip、fast-xml-parser、LibreOffice Kit 及其专用 Node 运行时。`pnpm build:office-runtime` 在 `src-tauri/resources/office/` 中准备文档库、引擎和第三方许可声明。桌面构建会分别生成 Office 和 Deno 的 ZIP。应用把脚本入口和 API 文档写入 `{workspace}/.anya/office-runtime/v1/`，使用已安装组件中的引擎和依赖运行脚本。[桌面端发布流程](./release.zh-CN.md)
 
 Agent 编写可复用 JavaScript 任务脚本，使用返回的 Deno 路径和现有 Shell 生命周期执行，检查文件包、回读内容，再渲染预览进行检查。长命令使用后台作业并等待真实退出。脚本和输出可供任务恢复使用，但不意味着应用重启后自动续跑。
 

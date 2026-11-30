@@ -89,6 +89,7 @@ where
     });
     let out = Outbound { tx: out_tx };
 
+    let mut outbound = crate::core::remote::bridge::subscribe_outbound();
     let snapshot = crate::core::remote::bridge::build_session_snapshot(&app);
     let _ = out
         .send(&ServerMessage::Event {
@@ -111,7 +112,6 @@ where
         tracing::debug!(error = %e, "failed to replay pending interactions");
     }
 
-    let mut outbound = crate::core::remote::bridge::subscribe_outbound();
     let mut ping_timer = tokio::time::interval(PING_INTERVAL);
     ping_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_inbound = Instant::now();

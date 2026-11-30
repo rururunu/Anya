@@ -22,7 +22,7 @@
 | [文件交付卡片](./file-delivery.zh-CN.md)                     | 用户 / 贡献者       | 显式交付、历史恢复、打开与预览、彩色图标及许可                                                                         |
 | [浏览器选区桥接](../browser-extension/README.zh-CN.md)       | 用户 / 贡献者       | 可选 Chrome / Edge 网页选区采集、安装、本地数据流与能力边界                                                            |
 | [OpenCLI](./opencli.zh-CN.md)                                | 贡献者 / Agent 作者 | 官方 `opencli`：站点适配器 + 已登录 Chrome Browser Bridge（与 Computer Use 互补）                                      |
-| [发布与远程更新](./release.zh-CN.md)                         | 发版负责人          | 签名、`latest.json`、GitHub Releases、应用内更新流程与 CI                                                              |
+| [Windows MSI 构建与更新](./release.zh-CN.md)                 | 发版负责人          | 构建和签名、首次安装、按需组件、GitCode / GitHub 发布与差分更新                                                        |
 | [Companion（安卓）](https://github.com/rururunu/AnyaAndroid) | 用户 / 手机         | 手机远程：配对、对话、审批、文件。[架构](https://github.com/rururunu/AnyaAndroid/blob/main/docs/ARCHITECTURE.zh-CN.md) |
 | [权限与代码预览](./permissions-and-preview.zh-CN.md)         | 用户 / 贡献者       | 权限范围、双窗口审批恢复、代码卡片与读取范围预览                                                                       |
 

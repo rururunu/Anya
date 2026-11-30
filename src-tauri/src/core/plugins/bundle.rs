@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::locate::{deno_command_candidates, first_existing};
 use super::manifest::{load_manifest, plugin_dir};
+use crate::core::runtime_components::Component;
 use crate::core::tools::error::ToolError;
 
 const BUNDLE_TIMEOUT: Duration = Duration::from_secs(90);
@@ -91,8 +91,7 @@ pub fn bundle_plugin_ui(id: &str, rebuild: bool) -> Result<PathBuf, ToolError> {
 }
 
 fn run_esbuild(plugin_dir: &Path, source: &Path, out: &Path) -> Result<(), ToolError> {
-    let deno = first_existing(&deno_command_candidates())
-        .ok_or_else(|| ToolError::new("Deno sidecar not found; run `pnpm fetch-deno`"))?;
+    let deno = Component::Deno.ensure()?;
     let cache = super::locate::deno_cache_dir();
     fs::create_dir_all(&cache).map_err(|e| ToolError::new(e.to_string()))?;
     let script = cache.join("bundle_ui.ts");

@@ -6,6 +6,7 @@ fn main() {
         println!("cargo:rustc-env=TARGET_TRIPLE={triple}");
     }
     ensure_windows_rc_tool();
+    embed_component_manifest();
     configure_debug_identity();
     configure_updater_pubkey();
     tauri_build::build();
@@ -21,6 +22,46 @@ fn main() {
          publicKeyToken='6595b64144ccf1df' \
          language='*'"
     );
+}
+
+fn embed_component_manifest() {
+    let source = Path::new("resources/components.json");
+    println!("cargo:rerun-if-changed={}", source.display());
+    let manifest = match fs::read(source) {
+        Ok(bytes) => {
+            let data: serde_json::Value =
+                serde_json::from_slice(&bytes).expect("read component manifest");
+            assert_eq!(
+                data["target"].as_str(),
+                std::env::var("TARGET").ok().as_deref(),
+                "Build the runtime components for the selected target"
+            );
+            bytes
+        }
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && std::env::var("PROFILE").as_deref() != Ok("release") =>
+        {
+            b"{}".to_vec()
+        }
+        Err(error) => {
+            panic!("Run node scripts/build-components.mjs before building a release: {error}")
+        }
+    };
+    let output = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo output directory"));
+    // The legacy MSI may carry an older JS bundle and notices alongside an
+    // identical native engine. Ship these small files to allow offline migration.
+    for name in ["runtime.mjs", "THIRD_PARTY_LICENSES.txt"] {
+        let path = Path::new("resources/office").join(name);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let contents = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(_) if manifest == b"{}" => Vec::new(),
+            Err(error) => panic!("Missing Office migration resource {name}: {error}"),
+        };
+        fs::write(output.join(name), contents).expect("write Office migration resource");
+    }
+    fs::write(output.join("components.json"), manifest).expect("embed runtime component manifest");
 }
 
 fn ensure_windows_rc_tool() {

@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Anya",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "identifier": "ai.anya.desktop",
   "build": {
     "beforeDevCommand": "node scripts/fetch-rg.mjs && node scripts/fetch-deno.mjs && pnpm build:office-runtime && node scripts/build-mcp-runtime.mjs && pnpm dev",
     "devUrl": "http://localhost:13330",
-    "beforeBuildCommand": "node scripts/fetch-rg.mjs && node scripts/fetch-deno.mjs && pnpm build:office-runtime && node scripts/build-mcp-runtime.mjs && pnpm build",
+    "beforeBuildCommand": "node scripts/fetch-rg.mjs && node scripts/fetch-deno.mjs && pnpm build:office-runtime && node scripts/build-components.mjs && node scripts/build-installer-cache.mjs && node scripts/build-mcp-runtime.mjs && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -112,12 +112,16 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/rg",
-      "binaries/deno"
+      "binaries/rg"
     ],
     "resources": {
-      "resources/office/": "office/",
       "resources/mcp/": "mcp/"
+    },
+    "windows": {
+      "wix": {
+        "fragmentPaths": ["installer/update-cache.wxs"],
+        "componentGroupRefs": ["UpdateCacheActions"]
+      }
     }
   },
   "plugins": {

@@ -1,4 +1,4 @@
-import { readdir, rename, access } from "node:fs/promises";
+import { readdir, rename, access, readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,9 +19,13 @@ try {
 }
 
 const files = await readdir(msiDir);
+const { productName, version } = JSON.parse(
+  await readFile(join(root, "src-tauri/tauri.conf.json"), "utf8"),
+);
 let renamed = 0;
 
 for (const file of files) {
+  if (!file.startsWith(`${productName}_${version}_`)) continue;
   let target;
   if (localeSuffixMsi.test(file)) {
     target = file.replace(localeSuffixMsi, ".msi");
@@ -34,14 +38,6 @@ for (const file of files) {
   const to = join(msiDir, target);
 
   if (file === target) continue;
-
-  try {
-    await access(to);
-    console.warn(`[rename-msi] skip: target already exists (${target})`);
-    continue;
-  } catch {
-    // target does not exist — proceed
-  }
 
   await rename(from, to);
   console.log(`[rename-msi] ${file} → ${target}`);

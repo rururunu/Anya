@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
+pub(super) use events::finish_with_error;
 pub(crate) use lifecycle::StreamSpawnInput;
 
 pub struct StreamManager {

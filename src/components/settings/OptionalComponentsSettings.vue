@@ -15,6 +15,7 @@ const settings = useSettingStore();
 interface OfficeStatus {
   version: string | null;
   enabled: boolean;
+  offlineReady: boolean;
 }
 
 const status = ref<OfficeStatus>();
@@ -75,8 +76,16 @@ onMounted(() => run("office_runtime_status"));
             <ExternalLink class="size-4" aria-hidden="true" />
             {{ tr(settings.language, "settings.components.officialSource") }}
           </Button>
+          <Button
+            v-if="status && !status.offlineReady && status.enabled"
+            size="sm"
+            :disabled="busy"
+            @click="run('set_office_runtime_enabled', { enabled: true })"
+          >
+            {{ tr(settings.language, "settings.components.install") }}
+          </Button>
           <SettingsToggle
-            v-if="status?.version"
+            v-if="status"
             :model-value="status.enabled"
             :disabled="busy"
             :aria-label="tr(settings.language, 'settings.components.office')"
@@ -90,11 +99,11 @@ onMounted(() => run("office_runtime_status"));
             {{
               tr(
                 settings.language,
-                !status.version
-                  ? "settings.components.notInstalled"
-                  : status.enabled
+                !status.enabled
+                  ? "settings.components.disabled"
+                  : status.offlineReady
                     ? "settings.components.enabled"
-                    : "settings.components.disabled",
+                    : "settings.components.notInstalled",
               )
             }}
           </p>

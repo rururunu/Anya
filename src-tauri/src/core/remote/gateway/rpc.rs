@@ -117,12 +117,17 @@ pub(super) async fn handle_text(
             let sessions = crate::core::remote::bridge::build_session_snapshot(app);
             send_msg(ws, &ServerMessage::rpc_ok(request_id, sessions)).await
         }
+        ClientMessage::TaskStatusGet { request_id, session_ids } => {
+            let data = crate::core::remote::bridge::task_statuses(&session_ids);
+            send_msg(ws, &ServerMessage::rpc_ok(request_id, data)).await
+        }
         ClientMessage::SessionHistory {
             request_id,
             session_id,
             detail,
             limit,
             before_message_id,
+            known_revisions,
         } => {
             let data = session_history(
                 app,
@@ -130,9 +135,14 @@ pub(super) async fn handle_text(
                 detail.as_deref(),
                 limit,
                 before_message_id.as_deref(),
+                known_revisions,
             )
             .await;
-            send_msg(ws, &ServerMessage::rpc_ok(request_id, data)).await
+            let response = match data {
+                Ok(data) => ServerMessage::rpc_ok(request_id, data),
+                Err(error) => ServerMessage::rpc_err(request_id, error),
+            };
+            send_msg(ws, &response).await
         }
         ClientMessage::SessionMessageDetail {
             request_id,

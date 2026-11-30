@@ -251,6 +251,10 @@ impl ChatService {
             Err(error) => {
                 self.agent_runtime
                     .fail_run(&agent_run_id, "task preparation failed");
+                crate::core::chat::stream::finish_with_error(
+                    &self.event_bus, &self.conversation, &session_id, &assistant_message.id,
+                    String::new(), String::new(), error.to_string(),
+                );
                 return Err(ChatError::Provider(error.to_string()));
             }
         };
@@ -542,6 +546,10 @@ impl ChatService {
             shared_session_origin_store().finish_turn(&assistant_message.id);
             self.agent_runtime
                 .fail_run(&agent_run_id, "agent runtime failed to start");
+            crate::core::chat::stream::finish_with_error(
+                &self.event_bus, &self.conversation, &session_id, &assistant_message.id,
+                String::new(), String::new(), error.to_string(),
+            );
             return Err(ChatError::Internal(error.to_string()));
         }
 

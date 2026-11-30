@@ -246,10 +246,11 @@ pub(super) async fn session_history(
     detail: Option<&str>,
     limit: Option<usize>,
     before_message_id: Option<&str>,
-) -> serde_json::Value {
+    known_revisions: Option<std::collections::HashMap<String, String>>,
+) -> Result<serde_json::Value, String> {
     let detail = HistoryDetail::parse(detail);
     let Some(state) = app.try_state::<AppState>() else {
-        return json!({ "sessionId": session_id, "messages": [] });
+        return Err("app not ready".into());
     };
     // Companion renders the same turn footer as the desktop ("已处理 12 s"), which
     // needs the persisted completion time — the runtime message does not carry it.
@@ -289,32 +290,12 @@ pub(super) async fn session_history(
             })
         })
         .collect();
-    match state.core.chat().history(session_id) {
-        Ok(messages) => {
-            let mut visible: Vec<crate::core::runtime::ChatMessage> = messages
-                .into_iter()
-                .filter(|message| {
-                    !matches!(
-                        message.role,
-                        crate::core::runtime::Role::Tool | crate::core::runtime::Role::System
-                    )
-                })
-                .collect();
-            // Paging: `beforeMessageId` is an exclusive cursor and `limit` counts back from it,
-            // so the companion walks backwards one page at a time.
-            if let Some(cursor) = before_message_id {
-                if let Some(index) = visible.iter().position(|message| message.id == cursor) {
-                    visible.truncate(index);
-                }
-            }
-            let mut has_more = false;
-            if let Some(limit) = limit {
-                if visible.len() > limit {
-                    let start = visible.len() - limit;
-                    has_more = start > 0;
-                    visible.drain(..start);
-                }
-            }
+    match state.core.chat().conversation().companion_history_page(
+        session_id,
+        before_message_id,
+        limit,
+    ) {
+        Ok((visible, has_more)) => {
             let mapped: Vec<serde_json::Value> = visible
                 .into_iter()
                 .map(|message| {
@@ -322,24 +303,97 @@ pub(super) async fn session_history(
                     remote_chat_message(message, completed, detail)
                 })
                 .collect();
-            json!({
+            let mut response = json!({
                 "sessionId": session_id,
-                "messages": mapped,
                 "hasMore": has_more,
                 "planModeActive": crate::core::tools::plan_mode::shared_plan_mode_store()
                     .is_active(session_id),
                 "messageCacheUsages": cache_usages,
                 "checkpoints": checkpoints,
-            })
+            });
+            if let Some(known) = known_revisions {
+                if limit.is_some() {
+                    response["pageIds"] = mapped
+                        .iter()
+                        .map(|message| message["id"].clone())
+                        .collect::<Vec<_>>()
+                        .into();
+                }
+                let (mut changed, removed) = history_delta(mapped, known);
+                // Return the newest changes first. The next request acknowledges this batch.
+                const MAX_CHANGED_MESSAGES: usize = 100;
+                if limit.is_none() && changed.len() > MAX_CHANGED_MESSAGES {
+                    changed.drain(..changed.len() - MAX_CHANGED_MESSAGES);
+                    response["hasMore"] = true.into();
+                }
+                response["messages"] = changed.into();
+                response["removedIds"] = removed.into();
+            } else {
+                response["messages"] = mapped.into();
+            }
+            Ok(response)
         }
-        Err(_) => json!({
-            "sessionId": session_id,
-            "messages": [],
-            "planModeActive": crate::core::tools::plan_mode::shared_plan_mode_store()
-                .is_active(session_id),
-            "messageCacheUsages": cache_usages,
-            "checkpoints": checkpoints,
-        }),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+// Hash the exact history representation sent to this client, including same-ID edits.
+fn history_delta(
+    messages: Vec<serde_json::Value>,
+    mut known: std::collections::HashMap<String, String>,
+) -> (Vec<serde_json::Value>, Vec<String>) {
+    use sha2::{Digest, Sha256};
+    let mut changed = Vec::new();
+    for mut message in messages {
+        let id = message["id"]
+            .as_str()
+            .expect("mapped history row has an id");
+        let mut digest = Sha256::new();
+        serde_json::to_writer(&mut digest, &message).expect("JSON value is serializable");
+        let revision = format!("{:x}", digest.finalize());
+        if known.remove(id).as_ref() != Some(&revision) {
+            message["historyRevision"] = revision.into();
+            changed.push(message);
+        }
+    }
+    (changed, known.into_keys().collect())
+}
+
+#[cfg(test)]
+mod history_delta_tests {
+    use super::*;
+
+    #[test]
+    fn sends_only_appended_edited_and_removed_messages() {
+        let old = vec![
+            json!({"id":"1","content":"same"}),
+            json!({"id":"2","content":"old"}),
+            json!({"id":"3"}),
+        ];
+        let (first, _) = history_delta(old.clone(), Default::default());
+        let known = first
+            .iter()
+            .map(|m| {
+                (
+                    m["id"].as_str().unwrap().into(),
+                    m["historyRevision"].as_str().unwrap().into(),
+                )
+            })
+            .collect::<std::collections::HashMap<_, _>>();
+        assert_eq!(history_delta(old.clone(), known.clone()), (vec![], vec![]));
+        let (changed, removed) = history_delta(
+            vec![
+                old[0].clone(),
+                json!({"id":"2","content":"edited"}),
+                json!({"id":"4"}),
+            ],
+            known,
+        );
+        assert_eq!(
+            changed.iter().map(|m| &m["id"]).collect::<Vec<_>>(),
+            vec!["2", "4"]
+        );
+        assert_eq!(removed, vec!["3"]);
     }
 }
 
@@ -384,8 +438,11 @@ fn remote_chat_message(
                 activities
                     .iter()
                     .filter(|a| {
-                        !reply || a.kind == "image" || a.tool_name == "generate_image"
-                            || (message.session_id.starts_with("session-task-") && a.tool_name == "present")
+                        !reply
+                            || a.kind == "image"
+                            || a.tool_name == "generate_image"
+                            || (message.session_id.starts_with("session-task-")
+                                && a.tool_name == "present")
                             || a.preview.is_some()
                     })
                     .map(|activity| {
@@ -417,7 +474,10 @@ fn remote_chat_message(
         serde_json::Value::Array(Vec::new())
     } else if reply {
         use crate::core::runtime::WorkTimelineItem::{Content, Tool};
-        json!(message.work_timeline.iter().flatten()
+        json!(message
+            .work_timeline
+            .iter()
+            .flatten()
             .filter(|item| matches!(item, Content { .. } | Tool { .. }))
             .collect::<Vec<_>>())
     } else {

@@ -129,11 +129,11 @@ pub(super) fn resource_roots() -> Vec<PathBuf> {
 pub(super) fn builtin_runtime() -> Result<(PathBuf, PathBuf), crate::core::tools::error::ToolError>
 {
     for root in resource_roots() {
-        let node = root
-            .join("office")
-            .join(if cfg!(windows) { "node.exe" } else { "node" });
         let proxy = root.join("mcp/proxy.mjs");
-        if node.is_file() && proxy.is_file() {
+        if proxy.is_file() {
+            let node = crate::core::runtime_components::Component::Office
+                .ensure()?
+                .join(if cfg!(windows) { "node.exe" } else { "node" });
             return Ok((node, proxy));
         }
     }

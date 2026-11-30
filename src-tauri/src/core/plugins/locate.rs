@@ -9,19 +9,6 @@ pub fn deno_cache_dir() -> PathBuf {
     plugins_dir().join(".cache").join("deno")
 }
 
-pub fn deno_command_candidates() -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    if let Some(bundled) = bundled_named("deno") {
-        out.push(bundled);
-    }
-    out.push(PathBuf::from(if cfg!(windows) {
-        "deno.exe"
-    } else {
-        "deno"
-    }));
-    out
-}
-
 pub fn plugin_host_candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(bundled) = bundled_named("anya-plugin-host") {

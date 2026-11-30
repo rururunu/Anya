@@ -1,7 +1,9 @@
 //! Live session status fan-out for Companion clients.
 
 mod events;
+mod tasks;
 pub use events::on_bus_event;
+use tasks::{Change, RemoteTask, StatusStore};
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -14,9 +16,10 @@ use tokio::sync::broadcast;
 use super::protocol::ServerMessage;
 use crate::app_state::AppState;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub enum RemoteRunState {
+    #[default]
     Idle,
     Streaming,
     WaitingApproval,
@@ -35,6 +38,8 @@ pub struct RemoteSessionDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_name: Option<String>,
     pub run_state: RemoteRunState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_task: Option<RemoteTask>,
     pub plan_mode_active: bool,
 }
 
@@ -46,20 +51,12 @@ pub struct RemoteWorkspaceDto {
     pub pinned: bool,
 }
 
-struct StatusStore {
-    states: HashMap<String, RemoteRunState>,
-}
-
 static STATUS: OnceLock<Mutex<StatusStore>> = OnceLock::new();
 type OutboundFrame = (Option<String>, String);
 static OUTBOUND: OnceLock<broadcast::Sender<OutboundFrame>> = OnceLock::new();
 
 fn status_store() -> &'static Mutex<StatusStore> {
-    STATUS.get_or_init(|| {
-        Mutex::new(StatusStore {
-            states: HashMap::new(),
-        })
-    })
+    STATUS.get_or_init(|| Mutex::new(StatusStore::default()))
 }
 
 pub fn outbound_sender() -> broadcast::Sender<OutboundFrame> {
@@ -121,19 +118,14 @@ pub fn push_session_rewound(session_id: &str, turn: usize) {
 /// badge unless another request is still blocking this session.
 pub fn resume_run_state_after_interaction(app: &AppHandle, session_id: &str) {
     if session_has_blocking_approval(app, session_id) {
-        set_run_state(session_id, RemoteRunState::WaitingApproval);
+        update_task(session_id, Change::Wait(RemoteRunState::WaitingApproval));
         return;
     }
     if session_has_ask(app, session_id) {
-        set_run_state(session_id, RemoteRunState::WaitingAskUser);
+        update_task(session_id, Change::Wait(RemoteRunState::WaitingAskUser));
         return;
     }
-    match run_state_for(session_id) {
-        RemoteRunState::WaitingApproval | RemoteRunState::WaitingAskUser => {
-            set_run_state(session_id, RemoteRunState::Streaming);
-        }
-        _ => {}
-    }
+    update_task(session_id, Change::Resume);
 }
 
 fn session_has_blocking_approval(app: &AppHandle, session_id: &str) -> bool {
@@ -172,33 +164,37 @@ fn session_has_ask(app: &AppHandle, session_id: &str) -> bool {
         })
 }
 
-pub fn set_run_state(session_id: &str, state: RemoteRunState) {
-    if let Ok(mut guard) = status_store().lock() {
-        if state == RemoteRunState::Idle {
-            guard.states.remove(session_id);
-        } else {
-            guard.states.insert(session_id.to_string(), state);
-        }
+fn update_task(session_id: &str, change: Change<'_>) {
+    let mut store = status_store().lock().unwrap_or_else(|e| e.into_inner());
+    let (state_changed, task_changed) = store.apply(session_id, change);
+    if state_changed {
+        broadcast_server_message(&ServerMessage::Event {
+            name: "session.status".into(),
+            data: json!({"sessionId": session_id, "runState": store.state(session_id)})
+                .as_object()
+                .unwrap()
+                .clone(),
+        });
     }
-    let run_state = serde_json::to_value(state).unwrap_or(Value::String("Idle".into()));
-    broadcast_server_message(&ServerMessage::Event {
-        name: "session.status".into(),
-        data: json!({
-            "sessionId": session_id,
-            "runState": run_state,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    });
+    if task_changed {
+        broadcast_server_message(&ServerMessage::Event {
+            name: "task.status".into(),
+            data: store.status(session_id).as_object().unwrap().clone(),
+        });
+    }
 }
 
-pub fn run_state_for(session_id: &str) -> RemoteRunState {
+pub(super) fn task_statuses(session_ids: &[String]) -> Value {
+    let store = status_store().lock().unwrap_or_else(|e| e.into_inner());
+    let tasks: Vec<_> = session_ids.iter().map(|id| store.status(id)).collect();
+    json!({ "tasks": tasks })
+}
+
+pub(super) fn run_state_for(session_id: &str) -> RemoteRunState {
     status_store()
         .lock()
-        .ok()
-        .and_then(|g| g.states.get(session_id).copied())
-        .unwrap_or(RemoteRunState::Idle)
+        .unwrap_or_else(|e| e.into_inner())
+        .state(session_id)
 }
 
 pub fn build_session_snapshot(app: &AppHandle) -> Value {
@@ -210,20 +206,21 @@ pub fn build_session_snapshot(app: &AppHandle) -> Value {
         .iter()
         .map(|w| (w.id.clone(), w.name.clone()))
         .collect();
-    let sessions: Vec<RemoteSessionDto> = state
-        .core
-        .chat()
-        .list_sessions()
+    let summaries = state.core.chat().list_sessions();
+    let store = status_store().lock().unwrap_or_else(|e| e.into_inner());
+    let revision = store.revision;
+    let sessions: Vec<RemoteSessionDto> = summaries
         .into_iter()
         .filter(|session| {
             !session.session_id.starts_with("plugin:") && !session.session_id.contains("-sub-")
         })
         .map(|session| {
-            let mut dto = map_remote_session(&session, &workspace_names);
+            let mut dto = map_remote_session(&session, &workspace_names, &store);
             dto.workspace_id = session.workspace_id;
             dto
         })
         .collect();
+    drop(store);
     let workspace_dtos: Vec<RemoteWorkspaceDto> = workspaces
         .into_iter()
         .map(|w| RemoteWorkspaceDto {
@@ -232,7 +229,7 @@ pub fn build_session_snapshot(app: &AppHandle) -> Value {
             pinned: w.pinned,
         })
         .collect();
-    json!({ "sessions": sessions, "workspaces": workspace_dtos })
+    json!({ "sessions": sessions, "workspaces": workspace_dtos, "taskRevision": revision })
 }
 
 /// Archived sessions only (for Companion `session.listArchived`).
@@ -249,12 +246,11 @@ pub fn build_archived_session_list(app: &AppHandle) -> Value {
         .chain(state.core.workspaces().list_archived())
         .map(|w| (w.id, w.name))
         .collect();
-    let sessions: Vec<RemoteSessionDto> = state
-        .core
-        .chat()
-        .list_archived_sessions()
+    let summaries = state.core.chat().list_archived_sessions();
+    let store = status_store().lock().unwrap_or_else(|e| e.into_inner());
+    let sessions: Vec<RemoteSessionDto> = summaries
         .into_iter()
-        .map(|session| map_remote_session(&session, &workspace_names))
+        .map(|session| map_remote_session(&session, &workspace_names, &store))
         .collect();
     json!({ "sessions": sessions })
 }
@@ -284,6 +280,7 @@ pub fn build_archived_workspace_list(app: &AppHandle) -> Value {
 fn map_remote_session(
     session: &crate::models::chat::ChatSessionSummary,
     workspace_names: &HashMap<String, String>,
+    store: &StatusStore,
 ) -> RemoteSessionDto {
     RemoteSessionDto {
         id: session.session_id.clone(),
@@ -300,7 +297,8 @@ fn map_remote_session(
             .workspace_id
             .as_ref()
             .and_then(|id| workspace_names.get(id).cloned()),
-        run_state: run_state_for(&session.session_id),
+        run_state: store.state(&session.session_id),
+        active_task: store.task(&session.session_id).cloned(),
         plan_mode_active: crate::core::tools::plan_mode::shared_plan_mode_store()
             .is_active(&session.session_id),
     }
@@ -325,12 +323,13 @@ mod tests {
             updated_at: 1,
             archived: false,
         };
-        let orphan = map_remote_session(&session, &HashMap::new());
+        let store = super::StatusStore::default();
+        let orphan = map_remote_session(&session, &HashMap::new(), &store);
         assert_eq!(orphan.workspace_id, None);
         assert_eq!(orphan.workspace_name, None);
 
         let known = HashMap::from([("deleted".into(), "Restored".into())]);
-        let bound = map_remote_session(&session, &known);
+        let bound = map_remote_session(&session, &known, &store);
         assert_eq!(bound.workspace_id.as_deref(), Some("deleted"));
         assert_eq!(bound.workspace_name.as_deref(), Some("Restored"));
     }
