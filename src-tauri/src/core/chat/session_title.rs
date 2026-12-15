@@ -463,6 +463,7 @@ pub async fn generate_session_title(
         tools: std::sync::Arc::from([]),
         temperature: Some(0.2),
         max_tokens: Some(256),
+        suppress_thinking: false,
     };
 
     let provider_task = async_runtime::spawn(async move { provider.stream(request, tx).await });

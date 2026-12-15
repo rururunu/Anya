@@ -106,18 +106,26 @@ pub(super) async fn handle_text(
     match parsed {
         ClientMessage::Hello { .. } => Ok(()),
         ClientMessage::Pong { .. } => Ok(()),
-        ClientMessage::DeliveryList { request_id, after, completions } => {
-            let response = match super::super::delivery::list(app, device_id, after, completions).await {
-                Ok(data) => ServerMessage::rpc_ok(request_id, data),
-                Err(error) => ServerMessage::rpc_err(request_id, &error),
-            };
+        ClientMessage::DeliveryList {
+            request_id,
+            after,
+            completions,
+        } => {
+            let response =
+                match super::super::delivery::list(app, device_id, after, completions).await {
+                    Ok(data) => ServerMessage::rpc_ok(request_id, data),
+                    Err(error) => ServerMessage::rpc_err(request_id, &error),
+                };
             send_msg(ws, &response).await
         }
         ClientMessage::SessionList { request_id } => {
             let sessions = crate::core::remote::bridge::build_session_snapshot(app);
             send_msg(ws, &ServerMessage::rpc_ok(request_id, sessions)).await
         }
-        ClientMessage::TaskStatusGet { request_id, session_ids } => {
+        ClientMessage::TaskStatusGet {
+            request_id,
+            session_ids,
+        } => {
             let data = crate::core::remote::bridge::task_statuses(&session_ids);
             send_msg(ws, &ServerMessage::rpc_ok(request_id, data)).await
         }
@@ -245,7 +253,7 @@ pub(super) async fn handle_text(
                 workspace_root.as_deref(),
             );
             if let Err(message) = state.core.chat().delete_session(&session_id).await {
-                return send_msg(ws,&ServerMessage::rpc_err(request_id,&message)).await;
+                return send_msg(ws, &ServerMessage::rpc_err(request_id, &message)).await;
             }
             let _ = app.emit("history-updated", json!({ "sessionId": session_id }));
             let snapshot = crate::core::remote::bridge::build_session_snapshot(app);
@@ -279,8 +287,13 @@ pub(super) async fn handle_text(
                 .chat()
                 .conversation()
                 .workspace_for_session(&session_id);
-            if let Err(message) = state.core.chat().set_session_archived(&session_id, archived).await {
-                return send_msg(ws,&ServerMessage::rpc_err(request_id,&message)).await;
+            if let Err(message) = state
+                .core
+                .chat()
+                .set_session_archived(&session_id, archived)
+                .await
+            {
+                return send_msg(ws, &ServerMessage::rpc_err(request_id, &message)).await;
             }
             // Restoring a session also un-archives its workspace (same as desktop IPC).
             if !archived {
@@ -384,8 +397,13 @@ pub(super) async fn handle_text(
             if let Err(message) = manager.set_archived(&workspace_id, archived).await {
                 return send_msg(ws, &ServerMessage::rpc_err(request_id, &message)).await;
             }
-            if let Err(message) = state.core.chat().set_sessions_archived_for_workspace(&workspace_id, archived).await {
-                return send_msg(ws,&ServerMessage::rpc_err(request_id,&message)).await;
+            if let Err(message) = state
+                .core
+                .chat()
+                .set_sessions_archived_for_workspace(&workspace_id, archived)
+                .await
+            {
+                return send_msg(ws, &ServerMessage::rpc_err(request_id, &message)).await;
             }
             let _ = app.emit("workspaces-changed", manager.current());
             let _ = app.emit("history-updated", json!({ "workspaceId": workspace_id }));
@@ -885,7 +903,8 @@ pub(super) async fn handle_text(
             session_id,
             index,
         } => {
-            let Some(content) = crate::core::remote::take_staged_at(&session_id, index, None) else {
+            let Some(content) = crate::core::remote::take_staged_at(&session_id, index, None)
+            else {
                 return send_msg(
                     ws,
                     &ServerMessage::rpc_err(request_id, "staged message not found"),
@@ -920,7 +939,8 @@ pub(super) async fn handle_text(
             request_id,
             session_id,
         } => {
-            let message = crate::core::remote::take_staged_at(&session_id, 0, Some(device_id)).map(|item| item.content);
+            let message = crate::core::remote::take_staged_at(&session_id, 0, Some(device_id))
+                .map(|item| item.content);
             let messages = crate::core::remote::list_staged(&session_id);
             let _ = app.emit(
                 "remote-staged-changed",

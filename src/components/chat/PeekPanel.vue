@@ -364,6 +364,12 @@
         >
           {{ contextPreview }}
         </p>
+        <ComputerUseApprovalCard
+          v-if="askUserSession && computerUsePending"
+          :session="askUserSession"
+          :language="settingStore.language"
+          :submit-answer="handleAskUserComplete"
+        />
         <ChatInputBar
           ref="inputRef"
           appearance="overlay"
@@ -379,7 +385,7 @@
           overlay-pickers
           :placeholder="mode === 'chat' ? tr(settingStore.language, 'continueQuestion') : greeting"
           :close-on-escape="mode === 'input'"
-          :ask-user="askUserSession"
+          :ask-user="computerUsePending ? null : askUserSession"
           :path-permission="pathPermissionSession"
           :tool-approval="toolApprovalSession"
           :history-sessions="historySessions"
@@ -475,6 +481,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { tr } from "@/services/i18n";
 import { SUBAGENT_TOOLS } from "@/services/chat/subagentTools";
 import { parseAskUserAnswerItems } from "@/services/chat/askUserAnswer";
+import { computerUseAsk } from "@/services/chat/computerUseAsk";
+import ComputerUseApprovalCard from "@/components/chat/ComputerUseApprovalCard.vue";
 import type {
   CapturedContext,
   ChatSessionSummary,
@@ -590,6 +598,7 @@ const askUserSession = computed<AskUserSession | null>({
       interactionQueue.remove(activeSessionId.value, askUserSession.value.requestId);
   },
 });
+const computerUsePending = computed(() => computerUseAsk(askUserSession.value));
 const askUserSubmitting = ref(false);
 const pathPermissionSession = computed<PathPermissionSession | null>({
   get: () =>

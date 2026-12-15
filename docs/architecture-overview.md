@@ -65,7 +65,7 @@ flowchart LR
 | Anya Companion           | Android remote; LAN `ws` or Cloudflare `wss`; files over HTTP Range `/f/`                              |
 | IDE plugins              | Best-effort local context push (file, workspace, selection)                                            |
 | Browser Selection Bridge | Optional extension forwards selected webpage text to the local host; no browsing history               |
-| Ghost                    | Managed MCP subprocess for built-in computer use; private stdio                                        |
+| Computer Use helper      | Vendored DeepSeek Windows helper for built-in `cua`; private named pipe                                |
 | Microsoft Office         | Saved-file skills + bundled Deno/JavaScript document runtime; can be disabled in Settings → Components |
 | Model providers          | Authenticated HTTPS SSE; Chat Completions, Responses, or Anthropic Messages                            |
 | MCP / search / mem0      | Optional; enabled explicitly in settings                                                               |
@@ -353,7 +353,7 @@ sequenceDiagram
 | Protocol types      | `core/runtime/`                             | `ChatMessage`, `StreamEvent`, `WorkTimelineItem`                                                                                                                                                                 |
 | Event bus           | `core/event/`                               | Domain events                                                                                                                                                                                                    |
 | Plugins             | `core/plugins/`                             | Manifest, grants, Deno host. Launch copies **opencli** only. Ids `terminal` and `computer-use` are reserved built-ins. PTY hub: `pty.rs`                                                                         |
-| Computer use        | `core/computer/`                            | Windows Ghost MCP tools (`computer_*`), release checks, HUD turn ownership, learned playbooks                                                                                                                    |
+| Computer use        | `core/computer/`                            | Windows `cua` tool, vendored DeepSeek helper, HUD during foreground actions, learned playbooks                                                                                                                   |
 | Remote gateway      | `core/remote/`                              | WS `/remote/v1`; `gateway/`, `state/`, `bridge/`, pairing, tunnel, upload, **download `/f/`**, preview `/p/`                                                                                                     |
 
 ### 5.2 Naming: three “runtime” modules
@@ -795,7 +795,7 @@ Implementation: `core/tools/workspace_index.rs`; tool entry point: `core/tools/b
 
 ### 11.3 Computer use and the workbench terminal
 
-[Computer use](./computer-use.md) is built into Anya on Windows (`core/computer/`). Tools are `computer_*`. The first call in a turn starts a Ghost MCP subprocess over private stdio. Anya checks the official Windows x64 archive, then keeps tool approval and the HUD. One chat turn owns the desktop. Learned procedures are stored by `core/computer/playbook/`. The ids `computer-use` and `terminal` cannot be loaded as plugins.
+[Computer use](./computer-use.md) is built into Anya on Windows (`core/computer/`). The model tool is `cua`. The first call in a turn starts the vendored DeepSeek Windows helper over a private named pipe. Anya asks before each application. The HUD appears only while a call raises a window, launches an app, or uses the real mouse and keyboard. One chat turn owns the desktop. Learned procedures are stored by `core/computer/playbook/`. The ids `computer-use` and `terminal` cannot be loaded as plugins.
 
 The workbench terminal is `commands/terminal.rs` and `PtyHub::open_native`. It starts PowerShell in the session workspace when one exists and inherits the Windows user environment. It does not prepend plugin `bin/` directories. Plugin-owned PTY sessions still do. Agent shell commands stay on `run_shell` and the chat approval policy.
 
@@ -914,7 +914,7 @@ Call diagnostics go to configuration-directory JSONL files; `scripts/deepseek-me
 
 ### 15.3 Built-in desktop, terminal, and workbench in v0.3.0
 
-Computer use registers in `core/computer/` on Windows. `ghost_bridge.rs`, `ghost_process.rs`, and `ghost_release.rs` own the Ghost MCP process. HUD Stop cancels that turn. `commands/optional_components.rs` can disable the Office runtime from Settings → Components; the bundled engine is LibreOffice Kit 0.2.3.
+Computer use registers in `core/computer/` on Windows. `session.rs` owns the DeepSeek helper process. HUD Stop cancels that turn. `commands/optional_components.rs` can disable the Office runtime from Settings → Components; the bundled engine is LibreOffice Kit 0.2.3.
 
 `chatPageStyle` is `work`, `chat`, or `stream` (`ChatPageStyleSwitch.vue`, `layouts/Main.vue`). The default is `chat`. The first-run tour is driver.js in `services/onboarding/productTour.ts`. Settings → About can start it again. `ensure_bundled_plugins` copies `opencli` only.
 

@@ -387,6 +387,7 @@ mod tests {
             })]),
             temperature: None,
             max_tokens: None,
+            suppress_thinking: false,
         };
         let body = build_anthropic_body(
             &request,
@@ -424,6 +425,7 @@ mod tests {
             tools: std::sync::Arc::from([]),
             temperature: None,
             max_tokens: Some(1024),
+            suppress_thinking: false,
         };
         let body = build_anthropic_body(&request, "minimax-m3", true, ReasoningEffort::High, true);
         assert_eq!(body["messages"][1]["content"][0]["type"], "tool_use");

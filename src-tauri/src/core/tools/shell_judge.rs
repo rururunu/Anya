@@ -92,6 +92,7 @@ pub fn judge_shell_completion(ctx: &ToolContext, command: &str, output: &str) ->
         tools: Arc::from([]),
         temperature: Some(0.0),
         max_tokens: Some(JUDGE_MAX_TOKENS),
+        suppress_thinking: false,
     };
 
     let answer = block_on(async {

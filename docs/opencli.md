@@ -32,7 +32,7 @@ Agent names: `plugin_opencli__*`.
 
 - Logged-in web / known sites → OpenCLI
 - Desktop apps, Paint, Explorer, UIA → Computer Use
-- Same Chrome profile: **one** stack per turn (do not mix Ghost CDP and OpenCLI Bridge)
+- Same Chrome profile: **one** stack per turn (do not mix desktop `cua` and the OpenCLI bridge)
 
 ## Code map
 

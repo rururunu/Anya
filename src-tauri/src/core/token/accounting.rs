@@ -347,6 +347,7 @@ mod tests {
             tools: Arc::from([]),
             temperature: None,
             max_tokens: None,
+            suppress_thinking: false,
         };
         let (tx, mut rx) = mpsc::channel(16);
         let wrapper = tokio::spawn(async move { provider.stream(request, tx).await });
@@ -398,6 +399,7 @@ mod tests {
             tools: Arc::from([]),
             temperature: None,
             max_tokens: None,
+            suppress_thinking: false,
             messages: vec![ChatMessage {
                 id: "context-s-1".into(),
                 session_id: "s".into(),
@@ -433,6 +435,7 @@ mod tests {
             tools: Arc::from([]),
             temperature: None,
             max_tokens: None,
+            suppress_thinking: false,
             messages: Vec::new(),
         };
         let (tx, mut rx) = mpsc::channel(8);

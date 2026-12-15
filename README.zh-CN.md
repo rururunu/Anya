@@ -116,4 +116,4 @@ IDE 上下文插件：[VS Code](https://marketplace.visualstudio.com/items?itemN
 
 采用 [MIT 许可证](./LICENSE)。第三方许可见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
-感谢 [Ghost](https://github.com/NORTHTEKDevs/ghost)、[OpenCLI](https://github.com/jackwener/OpenCLI) 以及本项目使用的开源工具与素材。
+感谢 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 提供的 Windows 电脑操控助手、[OpenCLI](https://github.com/jackwener/OpenCLI) 以及本项目使用的开源工具与素材。

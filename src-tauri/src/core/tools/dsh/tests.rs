@@ -747,15 +747,21 @@ fn ordinary_chats_own_their_schedules() {
         .unwrap();
     let task: Value = serde_json::from_str(&created).unwrap();
     assert_ne!(task["sessionId"], ctx.session_id);
-    assert_eq!(task["sourceSessionId"],ctx.session_id);
+    assert_eq!(task["sourceSessionId"], ctx.session_id);
     let id = &task["id"];
     let mut dedicated = ctx.clone();
     dedicated.session_id = task["sessionId"].as_str().unwrap().into();
     crate::core::tools::tool_approval::shared_tool_approval_store().set_session_mode(
-        &dedicated.session_id, Some(crate::models::settings::ToolApprovalMode::Auto));
+        &dedicated.session_id,
+        Some(crate::models::settings::ToolApprovalMode::Auto),
+    );
     for tool in ["manage_schedule", "schedule_edit"] {
         let mut args = json!({"action":"update", "spec":{"type":"daily", "time":"18:58"}});
-        args[if tool == "manage_schedule" { "instruction" } else { "prompt" }] = json!("Leave work");
+        args[if tool == "manage_schedule" {
+            "instruction"
+        } else {
+            "prompt"
+        }] = json!("Leave work");
         let result = tools.dispatch(&dedicated, tool, args).unwrap();
         let updated: Value = serde_json::from_str(&result).unwrap();
         assert_eq!(updated["instruction"], "Leave work");

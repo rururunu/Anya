@@ -176,7 +176,9 @@ pub fn registry(backing: Arc<ToolManager>) -> ToolRegistry {
             "session_send_message" => supports("list_chats") && supports("write_file"),
             "schedule_edit" | "schedule_view" => supports("manage_schedule"),
             "user_terminal_list" | "user_terminal_read" => supports("run_shell"),
-            "office_convert" | "office_recalculate" | "office_render" => supports("prepare_office_runtime") && supports("write_file"),
+            "office_convert" | "office_recalculate" | "office_render" => {
+                supports("prepare_office_runtime") && supports("write_file")
+            }
             _ => false,
         };
         if available {
@@ -191,6 +193,7 @@ pub fn registry(backing: Arc<ToolManager>) -> ToolRegistry {
     // Image mode passes only generate_image into this adapter.
     for name in backing.registry().names() {
         if HOST_TOOLS.contains(&name.as_str())
+            || name == "cua"
             || name.starts_with("computer_")
             || name.starts_with("plugin_")
             || name.starts_with("mcp__")
@@ -232,8 +235,11 @@ impl Tool for DshTool {
                 | "job_list"
                 | "skill"
                 | "present"
-                | "list_session" | "list_workspace" | "schedule_view"
-                | "user_terminal_list" | "user_terminal_read"
+                | "list_session"
+                | "list_workspace"
+                | "schedule_view"
+                | "user_terminal_list"
+                | "user_terminal_read"
         )
     }
     fn preview(&self, ctx: &ToolContext, args: &Value) -> Result<Option<ToolPreview>, ToolError> {
@@ -241,7 +247,12 @@ impl Tool for DshTool {
         match self.name() {
             "write" => files::preview(ctx, args, false).map(Some),
             "edit" => files::preview(ctx, args, true).map(Some),
-            "apply_patch" => self.backing.registry().get("apply_patch").ok_or_else(|| ToolError::new("apply_patch unavailable"))?.preview(ctx, args),
+            "apply_patch" => self
+                .backing
+                .registry()
+                .get("apply_patch")
+                .ok_or_else(|| ToolError::new("apply_patch unavailable"))?
+                .preview(ctx, args),
             _ => Ok(None),
         }
     }

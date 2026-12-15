@@ -114,9 +114,10 @@ async function choose(category: AccountCategory | "directory" | "logs") {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: none;
+  flex: 0 1 auto;
   max-width: 100%;
-  min-width: 0;
+  min-width: 52px;
+  overflow: hidden;
   padding: 6px;
   border-radius: 10px;
   color: var(--peek-text);

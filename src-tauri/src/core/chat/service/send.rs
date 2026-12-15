@@ -187,7 +187,8 @@ impl ChatService {
         // checklist is model-only (injected into ChatRequest below) so the
         // optimistic `local-user-*` bubble can match ChatStarted by content.
         let content = crate::core::plugins::rewrite_user_message(&content);
-        let mut user_message = create_message(&session_id, Role::User, content, MessageStatus::Done);
+        let mut user_message =
+            create_message(&session_id, Role::User, content, MessageStatus::Done);
         if overrides.scheduled {
             user_message.name = Some("anya_schedule".into());
         }
@@ -252,8 +253,13 @@ impl ChatService {
                 self.agent_runtime
                     .fail_run(&agent_run_id, "task preparation failed");
                 crate::core::chat::stream::finish_with_error(
-                    &self.event_bus, &self.conversation, &session_id, &assistant_message.id,
-                    String::new(), String::new(), error.to_string(),
+                    &self.event_bus,
+                    &self.conversation,
+                    &session_id,
+                    &assistant_message.id,
+                    String::new(),
+                    String::new(),
+                    error.to_string(),
                 );
                 return Err(ChatError::Provider(error.to_string()));
             }
@@ -549,8 +555,13 @@ impl ChatService {
             self.agent_runtime
                 .fail_run(&agent_run_id, "agent runtime failed to start");
             crate::core::chat::stream::finish_with_error(
-                &self.event_bus, &self.conversation, &session_id, &assistant_message.id,
-                String::new(), String::new(), error.to_string(),
+                &self.event_bus,
+                &self.conversation,
+                &session_id,
+                &assistant_message.id,
+                String::new(),
+                String::new(),
+                error.to_string(),
             );
             return Err(ChatError::Internal(error.to_string()));
         }

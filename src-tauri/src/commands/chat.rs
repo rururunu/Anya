@@ -210,7 +210,8 @@ pub async fn set_chat_session_archived(
     state
         .core
         .chat()
-        .set_session_archived(&session_id, archived).await?;
+        .set_session_archived(&session_id, archived)
+        .await?;
     if !archived {
         if let Some(workspace_id) = workspace_id {
             if state
@@ -541,7 +542,7 @@ fn environment_context_from_source(
 
 #[tauri::command]
 pub async fn clear_all_chat_sessions(state: State<'_, AppState>) -> Result<(), String> {
-    let _guard=crate::core::schedule::delivery_guard().await;
+    let _guard = crate::core::schedule::delivery_guard().await;
     state.core.chat().cancel_all_active();
     crate::core::schedule::remove_sessions(None)?;
     state.core.chat().conversation().clear_all_sessions();

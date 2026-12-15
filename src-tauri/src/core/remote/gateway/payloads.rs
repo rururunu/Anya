@@ -312,7 +312,12 @@ pub(super) async fn session_history(
                 "messageCacheUsages": cache_usages,
                 "checkpoints": checkpoints,
             });
-            if matches!(detail, HistoryDetail::Reply { include_progress: true }) {
+            if matches!(
+                detail,
+                HistoryDetail::Reply {
+                    include_progress: true
+                }
+            ) {
                 response["includesProgress"] = true.into();
             }
             if let Some(known) = known_revisions {
@@ -372,25 +377,61 @@ mod history_delta_tests {
         use crate::core::chat::conversation_manager::create_message;
         use crate::core::runtime::{MessageStatus, Role, WorkTimelineItem};
 
-        let mut message = create_message("session", Role::Assistant, "Answer".into(), MessageStatus::Done);
+        let mut message = create_message(
+            "session",
+            Role::Assistant,
+            "Answer".into(),
+            MessageStatus::Done,
+        );
         message.reasoning = Some("private reasoning".into());
         message.work_timeline = Some(vec![
-            WorkTimelineItem::Progress { id: "p".into(), content: "Checking the file".into() },
-            WorkTimelineItem::Content { id: "c".into(), content: "One moment".into() },
-            WorkTimelineItem::Reasoning { id: "r".into(), content: "private reasoning".into() },
-            WorkTimelineItem::Tool { id: "t".into(), tool_activity_id: "read".into() },
-            WorkTimelineItem::Content { id: "a".into(), content: "Answer".into() },
+            WorkTimelineItem::Progress {
+                id: "p".into(),
+                content: "Checking the file".into(),
+            },
+            WorkTimelineItem::Content {
+                id: "c".into(),
+                content: "One moment".into(),
+            },
+            WorkTimelineItem::Reasoning {
+                id: "r".into(),
+                content: "private reasoning".into(),
+            },
+            WorkTimelineItem::Tool {
+                id: "t".into(),
+                tool_activity_id: "read".into(),
+            },
+            WorkTimelineItem::Content {
+                id: "a".into(),
+                content: "Answer".into(),
+            },
         ]);
         let mut known = std::collections::HashMap::new();
-        for (include_progress, expected) in [(false, vec!["c", "t", "a"]), (true, vec!["p", "c", "t", "a"])] {
-            let row = remote_chat_message(message.clone(), None, HistoryDetail::Reply { include_progress });
+        for (include_progress, expected) in [
+            (false, vec!["c", "t", "a"]),
+            (true, vec!["p", "c", "t", "a"]),
+        ] {
+            let row = remote_chat_message(
+                message.clone(),
+                None,
+                HistoryDetail::Reply { include_progress },
+            );
             let timeline = row["workTimeline"].as_array().unwrap();
-            assert_eq!(timeline.iter().map(|i| i["id"].as_str().unwrap()).collect::<Vec<_>>(), expected);
+            assert_eq!(
+                timeline
+                    .iter()
+                    .map(|i| i["id"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                expected
+            );
             assert!(row["reasoning"].is_null());
             // A phone with an older cached row receives the additional note on its next sync.
             let (changed, _) = history_delta(vec![row], known);
             assert_eq!(changed.len(), 1);
-            known = std::collections::HashMap::from([(message.id.clone(), changed[0]["historyRevision"].as_str().unwrap().to_owned())]);
+            known = std::collections::HashMap::from([(
+                message.id.clone(),
+                changed[0]["historyRevision"].as_str().unwrap().to_owned(),
+            )]);
         }
     }
 

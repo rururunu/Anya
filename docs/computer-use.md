@@ -2,19 +2,16 @@
 
 [简体中文](./computer-use.zh-CN.md)
 
-Computer Use is built into Anya on Windows. Describe the task in chat.
+Computer Use is built into Anya on Windows. Describe the task in chat. The agent calls `cua` with `{method, params}`: `getApp` selects an application, `listWindows` and `getState` or `screenshot` inspect it, then `invoke`, `click`, or `typeText` acts. A fresh read confirms the result.
 
-- Use `computer_window` to select a target, then `computer_see` or `computer_find` to inspect it.
-- Use `computer_act` to click or type, and check `verified`. Use `computer_wait` and `computer_assert` to confirm the result.
-- Use `computer_click` or `computer_drag` for canvases and `computer_browser` or `computer_tab` for browser automation.
-- Desktop mutations follow the current chat's tool approval settings.
+The first call in a turn starts the vendored DeepSeek Windows helper (`src-tauri/native/cua-windows`). Anya builds `dsh-cua-windows.exe` with the .NET SDK when that executable is missing or older than its sources. Set `ANYA_CUA_HELPER` to skip the build. The helper talks to Anya over a private named pipe. It is not Ghost.
 
-On the first Computer Use call in a turn, Anya starts a dedicated [Ghost MCP](https://github.com/NORTHTEKDevs/ghost) process and communicates over private stdio. Anya checks the official Windows x64 archive's SHA-256, MCP identity and available tools before activating a release. Anya checks for updates at most once every 24 hours before starting a session. It retains verified versions and tries the preceding version if a candidate fails to start. The first use needs access to the official release download.
+`getApp` asks before the first use of an application. Allow once applies to this conversation. Always allow is remembered on this computer. One chat turn owns the desktop at a time. "Anya is controlling your computer" appears only while a call raises a window, launches an app, or uses the real mouse and keyboard, and it hides when that call returns. Screenshots, window reads, and background clicks do not show it. **Stop** on the HUD cancels that turn. The helper process stays up until Anya exits. After a timeout or a cancelled action, look at the target before sending more input.
 
-One chat turn owns desktop control at a time. **Stop** on the HUD cancels that turn and stops Ghost. Ending the turn releases the process and its window anchor. After a timeout or disconnect, inspect the target to confirm the last action's outcome.
+Lock screens and UAC prompts are left for the person at the computer. Background input is the default. Real mouse and keyboard input is requested once per conversation.
 
 ## Terminal
 
 The Terminal tab in the right workbench sidebar opens local PowerShell. It inherits the current Windows user's permissions and environment, with access to files, drives, and executables available to that user. The current chat's workspace is the starting directory when available. The terminal session stays open when the sidebar is hidden or another tab is selected. Agent shell commands use built-in shell tools and follow the chat's tool approval mode.
 
-The Rust implementation lives in `src-tauri/src/core/computer/` and `src-tauri/src/commands/terminal.rs`.
+The Rust implementation lives in `src-tauri/src/core/computer/` and `src-tauri/src/commands/terminal.rs`. The Windows helper sources live in `src-tauri/native/cua-windows/`.

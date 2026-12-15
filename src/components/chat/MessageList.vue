@@ -290,8 +290,20 @@
                   @preview-image="emit('previewImage', $event)"
                   @edit-from-image="emit('editFromImage', $event)"
                 />
+                <ComputerUseApprovalCard
+                  v-if="
+                    askUser &&
+                    computerUsePending &&
+                    submitAskAnswer &&
+                    askHostId === item.message.id
+                  "
+                  :key="askUser.requestId"
+                  :session="askUser"
+                  :language="settingStore.language"
+                  :submit-answer="submitAskAnswer"
+                />
                 <AskUserCard
-                  v-if="askUser && submitAskAnswer && askHostId === item.message.id"
+                  v-else-if="askUser && submitAskAnswer && askHostId === item.message.id"
                   :key="askUser.requestId"
                   :session="askUser"
                   :language="settingStore.language"
@@ -478,8 +490,15 @@
             />
           </article>
         </section>
+        <ComputerUseApprovalCard
+          v-if="askUser && computerUsePending && submitAskAnswer && !askHostId"
+          :key="askUser.requestId"
+          :session="askUser"
+          :language="settingStore.language"
+          :submit-answer="submitAskAnswer"
+        />
         <AskUserCard
-          v-if="askUser && submitAskAnswer && !askHostId"
+          v-else-if="askUser && submitAskAnswer && !askHostId"
           :key="askUser.requestId"
           :session="askUser"
           :language="settingStore.language"
@@ -526,6 +545,8 @@ import PlanApprovalCard from "@/components/chat/PlanApprovalCard.vue";
 import AssistantActivityIndicator from "@/components/chat/AssistantActivityIndicator.vue";
 import MascotFace from "@/components/icons/MascotFace.vue";
 import AskUserCard from "@/components/chat/AskUserCard.vue";
+import ComputerUseApprovalCard from "@/components/chat/ComputerUseApprovalCard.vue";
+import { computerUseAsk } from "@/services/chat/computerUseAsk";
 import type { AskUserSession } from "@/composables/chat/useAskUserFlow";
 import ImageAnalysisDetails from "@/components/chat/ImageAnalysisDetails.vue";
 import EnvironmentContextCard from "@/components/chat/EnvironmentContextCard.vue";
@@ -949,6 +970,8 @@ const displayItems = computed((): DisplayItem[] => {
   }
   return items;
 });
+
+const computerUsePending = computed(() => computerUseAsk(props.askUser));
 
 const askHostId = computed(() => {
   if (!props.askUser) return undefined;

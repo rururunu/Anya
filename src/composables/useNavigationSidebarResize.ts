@@ -1,7 +1,8 @@
 import { onUnmounted, ref, type Ref, watch } from "vue";
 
-const DEFAULT_WIDTH = 258;
-const MIN_WIDTH = 200;
+const DEFAULT_WIDTH = 320;
+const MIN_WIDTH = 288;
+const PREVIOUS_DEFAULT_WIDTH = 258;
 const MAX_WIDTH = 480;
 const RESIZE_HANDLE_WIDTH = 7;
 const REVIEW_PANEL_RESIZE_HANDLE_WIDTH = 7;
@@ -15,7 +16,8 @@ export const NAVIGATION_SIDEBAR_DEFAULT_WIDTH = DEFAULT_WIDTH;
 
 function readStoredWidth(): number {
   const stored = Number(localStorage.getItem(STORAGE_KEY));
-  if (!Number.isFinite(stored)) return DEFAULT_WIDTH;
+  // Widths from the old default still hide the footer icons, so treat them as unset.
+  if (!Number.isFinite(stored) || stored <= PREVIOUS_DEFAULT_WIDTH) return DEFAULT_WIDTH;
   return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, stored));
 }
 

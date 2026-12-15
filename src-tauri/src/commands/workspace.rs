@@ -176,7 +176,6 @@ fn normalize_shell_path(path: &Path) -> PathBuf {
     strip_verbatim_path(resolved)
 }
 
-
 fn require_workspace_dir(path: &Path) -> Result<PathBuf, String> {
     if !path.is_dir() {
         return Err("Workspace folder no longer exists".to_string());
@@ -373,7 +372,8 @@ pub async fn set_workspace_archived(
     state
         .core
         .chat()
-        .set_sessions_archived_for_workspace(&id, archived).await?;
+        .set_sessions_archived_for_workspace(&id, archived)
+        .await?;
     app.emit("workspaces-changed", manager.current())
         .map_err(|error| error.to_string())?;
     crate::core::remote::broadcast_session_snapshots(&app);

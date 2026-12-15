@@ -511,6 +511,7 @@ async fn run_one_task(task: &EvalTask, options: &EvalOptions, seed: u32) -> Task
         tools: std::sync::Arc::from([]),
         temperature: None,
         max_tokens: None,
+        suppress_thinking: false,
     };
 
     if options.live.is_some() {

@@ -21,7 +21,10 @@
           {{ item.header }}
         </div>
         <div v-if="promptFor(item)" class="ask-answer-question">{{ promptFor(item) }}</div>
-        <ul v-if="item.options?.length" class="ask-answer-options">
+        <ul
+          v-if="item.options?.length && !item.kind?.startsWith('computer_use')"
+          class="ask-answer-options"
+        >
           <li
             v-for="(option, optionIndex) in item.options"
             :key="optionIndex"
@@ -41,7 +44,7 @@
           </li>
         </ul>
         <div class="ask-answer-value" :class="{ muted: item.userSupplement }">
-          {{ item.userSupplement ? supplementText : item.selected.join("、") }}
+          {{ item.userSupplement ? supplementText : choiceText(item) }}
         </div>
       </div>
     </div>
@@ -72,6 +75,17 @@ const supplementText = computed(() => tr(language.value, "customAnswer"));
 
 function promptFor(item: AskUserAnswerItem) {
   return item.question?.trim() || item.header?.trim() || "";
+}
+
+function choiceText(item: AskUserAnswerItem) {
+  return item.selected
+    .map((value) => {
+      if (!item.kind?.startsWith("computer_use")) return value;
+      if (value === "deny") return tr(language.value, "cuaDeny");
+      if (value === "allow" || value === "allow_always") return tr(language.value, "cuaAllow");
+      return value;
+    })
+    .join("、");
 }
 </script>
 

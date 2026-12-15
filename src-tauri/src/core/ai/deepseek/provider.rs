@@ -183,11 +183,14 @@ impl DeepSeekProvider {
             .ok()
             .as_deref()
             == Some("configured");
-        let effort = if self.uses_dsh_tools() && !configured_policy {
-            dsh_task_effort(&request, self.effort())
-        } else {
-            self.effort()
-        };
+        let effort = effort_for_round(
+            &request,
+            if self.uses_dsh_tools() && !configured_policy {
+                dsh_task_effort(&request, self.effort())
+            } else {
+                self.effort()
+            },
+        );
         if self.uses_dsh_tools() {
             let task_class = if request.request_id.starts_with("title-") {
                 "title"
@@ -202,7 +205,8 @@ impl DeepSeekProvider {
                 "kind":"reasoning_policy", "model":primary_model, "task_class":task_class,
                 "configured_effort":self.effort(), "selected_effort":effort,
                 "policy_mode":if configured_policy { "configured" } else { "adaptive" },
-                "policy_version":1, "timestamp":chrono::Utc::now().to_rfc3339()
+                "policy_version":1, "thinking_suppressed":request.suppress_thinking,
+                "timestamp":chrono::Utc::now().to_rfc3339()
             }));
         }
         let pass_tool_reasoning = self.pass_tool_reasoning();
@@ -312,6 +316,18 @@ impl DeepSeekProvider {
             Err(error) if error.is_context_window_exceeded() => Err(error),
             Err(error) => emit_stream_error(&tx, error).await,
         }
+    }
+}
+
+/// Honor an agent-loop request to skip thinking for this round.
+pub(super) fn effort_for_round(
+    request: &ChatRequest,
+    selected: ReasoningEffort,
+) -> ReasoningEffort {
+    if request.suppress_thinking {
+        ReasoningEffort::Disabled
+    } else {
+        selected
     }
 }
 

@@ -25,6 +25,7 @@ fn sample_request(messages: Vec<ChatMessage>) -> ChatRequest {
         tools: std::sync::Arc::from([]),
         temperature: None,
         max_tokens: None,
+        suppress_thinking: false,
     }
 }
 
@@ -522,6 +523,80 @@ fn tool_continuation_can_skip_thinking_when_setting_off() {
     assert_eq!(obj.get("thinking"), Some(&json!({ "type": "disabled" })));
     let messages = body["messages"].as_array().expect("messages");
     assert_eq!(messages[0]["reasoning_content"], "plan once");
+}
+
+#[test]
+fn suppress_thinking_forces_disabled_effort() {
+    use super::provider::effort_for_round;
+
+    let request = sample_request(vec![]);
+    assert_eq!(
+        effort_for_round(&request, ReasoningEffort::High),
+        ReasoningEffort::High
+    );
+    let mut suppressed = request;
+    suppressed.suppress_thinking = true;
+    assert_eq!(
+        effort_for_round(&suppressed, ReasoningEffort::High),
+        ReasoningEffort::Disabled
+    );
+}
+
+#[test]
+fn disabled_effort_stays_off_and_keeps_tool_reasoning() {
+    use crate::core::runtime::ToolCallPayload;
+
+    let assistant = ChatMessage {
+        id: "a1".into(),
+        session_id: "default".into(),
+        role: Role::Assistant,
+        content: String::new(),
+        reasoning: Some("plan once".into()),
+        work_timeline: None,
+        tool_activities: None,
+        tool_calls: Some(vec![ToolCallPayload {
+            id: "call-1".into(),
+            name: "read".into(),
+            arguments: r#"{"file_path":"a.xlsx"}"#.into(),
+            thought_signature: None,
+        }]),
+        tool_call_id: None,
+        name: None,
+        status: MessageStatus::Done,
+        timestamp: 1,
+        estimated_tokens: None,
+    };
+    let tool = ChatMessage {
+        id: "t1".into(),
+        session_id: "default".into(),
+        role: Role::Tool,
+        content: "ok".into(),
+        reasoning: None,
+        work_timeline: None,
+        tool_activities: None,
+        tool_calls: None,
+        tool_call_id: Some("call-1".into()),
+        name: Some("read".into()),
+        status: MessageStatus::Done,
+        timestamp: 2,
+        estimated_tokens: None,
+    };
+    let mut request = sample_request(vec![assistant, tool]);
+    request.tools = std::sync::Arc::from([json!({
+        "type": "function",
+        "function": { "name": "read" }
+    })]);
+    let body = build_api_body(
+        &request,
+        "deepseek-flash",
+        true,
+        ReasoningEffort::Disabled,
+        true,
+        true,
+        true,
+    );
+    assert_eq!(body["thinking"]["type"], "disabled");
+    assert_eq!(body["messages"][0]["reasoning_content"], "plan once");
 }
 
 #[test]

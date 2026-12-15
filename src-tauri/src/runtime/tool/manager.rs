@@ -525,6 +525,7 @@ mod tests {
             tools: Arc::from([]),
             temperature: None,
             max_tokens: None,
+            suppress_thinking: false,
         };
         let empty = std::collections::HashSet::new();
         let full = manager.focused_schemas(&request, &sid, &empty);
@@ -595,6 +596,7 @@ mod tests {
             tools: Arc::from([]),
             temperature: None,
             max_tokens: None,
+            suppress_thinking: false,
         };
         assert!(
             is_question_only_request(&request),

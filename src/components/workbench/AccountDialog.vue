@@ -23,9 +23,13 @@ const category = defineModel<AccountCategory>("category", { default: "profile" }
 
 const settingStore = useSettingStore();
 function keepNestedLayer(event: Event) {
-  const target = event.target;
+  const original = (event as CustomEvent<{ originalEvent?: Event }>).detail?.originalEvent;
+  const target = original?.target ?? event.target;
   if (!(target instanceof Element)) return;
-  if (target.closest("[data-slot='select-content']")) event.preventDefault();
+  const nested = target.closest(
+    "[data-slot='select-content'], .confirm-dialog, .confirm-overlay, .key-transfer-layer",
+  );
+  if (nested) event.preventDefault();
 }
 
 const title = computed(() => {

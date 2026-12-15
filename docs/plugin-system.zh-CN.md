@@ -255,7 +255,7 @@ Agent 插件不需要 `activate.js` / `ui.workbench`。启用后工具会出现�
 
 ### 6.2c 电脑操控不是插件
 
-桌面操控内置于 Anya（`core/computer/`），由独立的 Ghost MCP 进程执行。不要再发布或启用 `computer-use` 插件。工具顺序和工作台终端见[电脑操控](./computer-use.zh-CN.md)。
+桌面操控内置于 Anya（`core/computer/`），由内置的 DeepSeek Windows 助手执行。不要再发布或启用 `computer-use` 插件。工具顺序和工作台终端见[电脑操控](./computer-use.zh-CN.md)。
 
 ### 6.3 常见插件类型速查
 
@@ -419,7 +419,7 @@ ctx.onDeactivate(fn)   // 注册清理函数，deactivate 时统一调用
 | `pty.open/write/resize/kill` | 需要 `pty` 权限时，Anya 内置转发，host 不用自己实现                                                                                                |
 | `deepseek.balance`           | Anya 实现。需要 `deepseek.balance`。返回 `{ configured, isAvailable?, balances: [{ currency, totalBalance, grantedBalance, toppedUpBalance }] }`。 |
 
-桌面操控不是 host 方法。对话里的 Agent 使用内置 `computer_*` 工具。见[电脑操控](./computer-use.zh-CN.md)。
+桌面操控不是 host 方法。对话里的 Agent 使用内置 `cua` 工具。见[电脑操控](./computer-use.zh-CN.md)。
 
 ### 7.6 `manage_plugin` 工具动作（agent 用）
 

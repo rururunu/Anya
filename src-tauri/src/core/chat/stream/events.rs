@@ -74,7 +74,9 @@ pub(crate) fn enrich_from_work_timeline(
         match item {
             WorkTimelineItem::Content { content: text, .. } => timeline_content.push_str(text),
             WorkTimelineItem::Reasoning { content: text, .. } => timeline_reasoning.push_str(text),
-            WorkTimelineItem::Tool { .. } | WorkTimelineItem::Inject { .. } | WorkTimelineItem::Progress { .. } => {}
+            WorkTimelineItem::Tool { .. }
+            | WorkTimelineItem::Inject { .. }
+            | WorkTimelineItem::Progress { .. } => {}
         }
     }
 
@@ -237,7 +239,10 @@ pub(crate) fn handle_stream_event(
         StreamEvent::Status { kind } => {
             let progress_id = kind.strip_prefix("agent_progress:").and_then(|note| {
                 ctx.conversation.append_work_timeline_text(
-                    ctx.session_id, ctx.assistant_message_id, TimelineTextKind::Progress, note,
+                    ctx.session_id,
+                    ctx.assistant_message_id,
+                    TimelineTextKind::Progress,
+                    note,
                 )
             });
             if kind.starts_with("stream_retry") {

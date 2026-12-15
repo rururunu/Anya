@@ -605,7 +605,8 @@ impl DoubleModifierDetector {
         }
         if let Some((previous_key, release)) = self.last_tap.take() {
             let gap = press.saturating_sub(release);
-            if previous_key == key && (DOUBLE_TAP_GAP_MIN_MS..=DOUBLE_TAP_GAP_MAX_MS).contains(&gap) {
+            if previous_key == key && (DOUBLE_TAP_GAP_MIN_MS..=DOUBLE_TAP_GAP_MAX_MS).contains(&gap)
+            {
                 return true;
             }
         }

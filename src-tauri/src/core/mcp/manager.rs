@@ -206,7 +206,7 @@ impl McpManager {
     ) -> Result<usize, ToolError> {
         if is_legacy_anya_ghost(server) {
             return Err(ToolError::new(
-                "Ghost MCP is now managed by Anya Computer Use",
+                "Ghost MCP is no longer used. Computer Use is built into Anya",
             ));
         }
         if !server.enabled || self.find_server(&server.id).as_ref() != Some(server) {

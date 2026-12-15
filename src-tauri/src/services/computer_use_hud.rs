@@ -1,4 +1,4 @@
-//! Session-scoped Computer Use HUD: open once, stay up, close explicitly.
+//! Computer Use HUD for a foreground action: real mouse and keyboard, or a call that raises a window.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -45,6 +45,10 @@ pub fn show_pointer(x: i32, y: i32) {
     ));
 }
 
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::Acquire)
+}
+
 /// Open the glow + banner. Idempotent — subsequent calls are no-ops while open.
 pub fn open() {
     if OPEN.swap(true, Ordering::SeqCst) {
@@ -57,7 +61,7 @@ pub fn open() {
     let _ = app.clone().run_on_main_thread(move || show_windows(&app));
 }
 
-/// Close the glow + banner (chat finished / user stop). Idempotent.
+/// Close the glow + banner (action finished / user stop). Idempotent.
 pub fn close() {
     if !OPEN.swap(false, Ordering::SeqCst) {
         CAPTURE_SUSPENDED.store(false, Ordering::SeqCst);
@@ -68,6 +72,27 @@ pub fn close() {
         return;
     };
     let _ = app.clone().run_on_main_thread(move || hide_windows(&app));
+}
+
+/// Shows the banner for one foreground action, then hides it when the action returns.
+pub struct ForegroundBanner(bool);
+
+impl ForegroundBanner {
+    /// Show the banner for this action when it takes the screen.
+    pub fn arm(show: bool) -> Self {
+        if show {
+            open();
+        }
+        Self(show)
+    }
+}
+
+impl Drop for ForegroundBanner {
+    fn drop(&mut self) {
+        if self.0 {
+            close();
+        }
+    }
 }
 
 /// Temporarily cloak the HUD so desktop screenshots do not include the glow.

@@ -47,7 +47,7 @@ Host guidance lists the tools exposed for the current turn and requires capabili
 - Todos replace the list and allow one in-progress item by default. Questions retain stable ids and wait for an answer or cancellation. Plan writers unlock only after the user chooses Approve.
 - Skills use the dsh catalog and `skill_content` framing. Office skills continue using the bundled Deno, Office Node and LibreOffice Kit.
 
-This ports core tool contracts rather than running the complete official plugin ecosystem. Anya supplies search, interaction UI, skill storage, image upload, child execution and permissions. Child delegation uses the upstream foreground configuration and exposes no background parameter. Enabled Anya MCP and plugin tools remain available as host tools. Built-in computer tools are separate from those plugins. This does not port the upstream harness's optional MCP, LSP, PTY, computer-use, teams, or continuable-agent plugins. This implementation must not be described as a byte-for-byte copy of all official plugins and protocols.
+This ports core tool contracts rather than running the complete official plugin ecosystem. Anya supplies search, interaction UI, skill storage, image upload, child execution and permissions. Child delegation uses the upstream foreground configuration and exposes no background parameter. Enabled Anya MCP and plugin tools remain available as host tools. Built-in computer tools are separate from those plugins. Windows computer use drives the upstream helper from `cua-windows`; this does not port the upstream harness's optional MCP, LSP, PTY, macOS computer-use, teams, or continuable-agent plugins. This implementation must not be described as a byte-for-byte copy of all official plugins and protocols.
 
 ## Permissions and read previews
 
@@ -57,7 +57,7 @@ Successful `read` output uses the same code cards and highlighted sidebar as nat
 
 ## Requests and diagnostics
 
-Identity, tool guidance, skill catalog, workspace and project rules form a stable prefix; volatile context and retrieval follow history. Tool definitions are fixed throughout an agent turn and bypass Anya plugin argument/result hooks. The dsh path omits legacy completion challenges and implicit shell verification; the model verifies its work using tool guidance.
+Identity, tool guidance, skill catalog, workspace and project rules form a stable prefix; volatile context and retrieval follow history. Tool definitions are fixed throughout an agent turn and bypass Anya plugin argument/result hooks. The dsh path omits legacy completion challenges and implicit shell verification; the model verifies its work using tool guidance. A separate brake stops a thinking loop before it fills the window: eight consecutive explore rounds with long reasoning and a tiny read or shell call turn thinking off for the rest of the turn, and six further explore-only rounds without a write end the turn. A long shell script or any non-explore tool resets that counter. An empty answer with `finish_reason=length` and no tool calls is retried once with thinking disabled, then stopped. Prior `reasoning_content` is still sent back while tools are present.
 
 Near the context ceiling, large tool payloads are clipped in a request copy and remeasured before summarization. Reasoning and tool-call ids survive. Durable original history is preserved.
 
@@ -67,7 +67,7 @@ The application configuration directory's `logs/deepseek-calls-YYYY-MM-DD.jsonl`
 
 Titles and summaries disable thinking. Explicit short ordinary questions can lower a high budget to Low. Code diagnosis, project analysis and execution retain the configured budget. This is a conservative heuristic; production task success and cache performance have not been measured.
 
-Normal cancellation writes an ending record with `outcome: interrupted`, preserving observed event/text latency and retry counts. A process crash can still leave a start-only record. Correlated `reasoning_policy` records include task class, configured/selected effort, policy mode and version.
+Normal cancellation writes an ending record with `outcome: interrupted`, preserving observed event/text latency and retry counts. A process crash can still leave a start-only record. Correlated `reasoning_policy` records include task class, configured/selected effort, policy mode, version, and `thinking_suppressed` when the loop has turned thinking off for that call.
 
 ### Validate effort against real task outcomes
 

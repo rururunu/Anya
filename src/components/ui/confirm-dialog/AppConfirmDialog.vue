@@ -136,7 +136,7 @@ defineExpose({ ask });
 .confirm-overlay {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 130;
   background: color-mix(in srgb, #000 48%, transparent);
   backdrop-filter: blur(2px);
 }
@@ -145,7 +145,7 @@ defineExpose({ ask });
   position: fixed;
   top: 50%;
   left: 50%;
-  z-index: 51;
+  z-index: 131;
   box-sizing: border-box;
   width: min(360px, calc(100vw - 32px));
   padding: 16px;

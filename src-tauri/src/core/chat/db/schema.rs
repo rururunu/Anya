@@ -28,15 +28,24 @@ pub(crate) async fn init_all(pool: &SqlitePool) -> Result<(), String> {
 async fn migrate_legacy_schedule_triggers(pool: &SqlitePool) -> Result<(), String> {
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-        .fetch_one(&mut *tx).await.map_err(|e| e.to_string())?;
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
     if version == 0 {
         // Only old dedicated task chats used this exact scheduler envelope.
-        sqlx::query("UPDATE chat_messages SET name = 'anya_schedule'
+        sqlx::query(
+            "UPDATE chat_messages SET name = 'anya_schedule'
             WHERE session_id GLOB 'session-task-*' AND session_id NOT GLOB '*-sub-*'
             AND role = 'user' AND name IS NULL
-            AND content GLOB ('定时任务到点了：「?*」' || char(10,10) || '?*')")
-            .execute(&mut *tx).await.map_err(|e| e.to_string())?;
-        sqlx::query("PRAGMA user_version = 1").execute(&mut *tx).await.map_err(|e| e.to_string())?;
+            AND content GLOB ('定时任务到点了：「?*」' || char(10,10) || '?*')",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+        sqlx::query("PRAGMA user_version = 1")
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
     }
     tx.commit().await.map_err(|e| e.to_string())
 }

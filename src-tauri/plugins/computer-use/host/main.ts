@@ -1,4 +1,4 @@
-/** Agent tools for computer use. Actions run in Anya Rust via GhostSession (`computer` permission). */
+/** Reserved plugin id. Desktop actions run in Anya Rust through the cua tool. */
 
 const tools = [
   {
@@ -420,7 +420,7 @@ while (true) {
     } else if (method === "tool") {
       write({
         id,
-        result: { content: "computer actions are implemented by Anya (Ghost engine), not the Deno host" },
+        result: { content: "computer actions are implemented by Anya's cua tool, not the Deno host" },
       });
     } else {
       write({ id, error: "unknown method" });

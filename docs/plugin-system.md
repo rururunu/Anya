@@ -296,7 +296,7 @@ Agent plugins skip `activate.js` / `ui.workbench`. After Enable, their tools are
 
 ### 6.2c Computer use is not a plugin
 
-Desktop control is built into Anya (`core/computer/`) and uses a managed Ghost MCP process. Do not ship or enable a `computer-use` plugin. Tool order and the workbench terminal are documented in [Computer use](./computer-use.md).
+Desktop control is built into Anya (`core/computer/`) and uses the vendored DeepSeek Windows helper. Do not ship or enable a `computer-use` plugin. Tool order and the workbench terminal are documented in [Computer use](./computer-use.md).
 
 ### 6.3 Common plugin shapes at a glance
 
@@ -478,7 +478,7 @@ One JSON object per line over stdin/stdout:
 | `pty.open/write/resize/kill` | Forwarded by Anya when `pty` is granted; the host doesn't implement it itself                                                                          |
 | `deepseek.balance`           | Anya-owned. Needs `deepseek.balance`. Returns `{ configured, isAvailable?, balances: [{ currency, totalBalance, grantedBalance, toppedUpBalance }] }`. |
 
-Desktop control is not a host method. The chat agent uses the built-in `computer_*` tools. See [Computer use](./computer-use.md).
+Desktop control is not a host method. The chat agent uses the built-in `cua` tool. See [Computer use](./computer-use.md).
 
 ### 7.6 `manage_plugin` tool actions (for agents)
 

@@ -243,7 +243,12 @@ mod tests {
             let history = chat.history(&t.session_id).unwrap();
             assert_eq!(history.len(), 1);
             assert_eq!(history[0].role, Role::Assistant);
-            for expected in [&t.title[..], &t.instruction[..], "每隔 1 分钟", "直接在这里"] {
+            for expected in [
+                &t.title[..],
+                &t.instruction[..],
+                "每隔 1 分钟",
+                "直接在这里",
+            ] {
                 assert!(history[0].content.contains(expected));
             }
         }
@@ -269,8 +274,11 @@ mod tests {
             let history = chat.history(&t.session_id).unwrap();
             let users: Vec<_> = history.iter().filter(|m| m.role == Role::User).collect();
             assert!(users.is_empty());
-            assert!(chat.conversation().messages(&t.session_id).iter().any(|m|
-                m.is_schedule_trigger() && m.content.contains(&t.title)));
+            assert!(chat
+                .conversation()
+                .messages(&t.session_id)
+                .iter()
+                .any(|m| m.is_schedule_trigger() && m.content.contains(&t.title)));
             assert!(list_tasks(&t.session_id).unwrap()[0]
                 .running_message_id
                 .is_some());

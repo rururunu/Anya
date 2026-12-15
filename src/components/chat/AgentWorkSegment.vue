@@ -181,7 +181,7 @@ const emit = defineEmits<{
   flex-direction: column;
   gap: 4px;
   padding: 2px 0 2px 2px;
-  border-left: 1.5px solid color-mix(in srgb, var(--peek-border) 70%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--peek-border) 36%, transparent);
 }
 
 .agent-work-content :deep(> *:first-child) {

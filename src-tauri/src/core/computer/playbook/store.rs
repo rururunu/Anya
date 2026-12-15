@@ -324,7 +324,7 @@ pub fn prompt_catalog() -> Option<String> {
         return None;
     }
     let mut body = String::from(
-        "## Learned playbooks (local)\nUse `playbook` lookup before exploring unfamiliar apps. After a novel success, `playbook` save. On step failure, `playbook` fail.\n",
+        "## Learned playbooks (local)\nUse `computer_playbook` lookup before exploring unfamiliar apps. After a novel success, `computer_playbook` save. On step failure, `computer_playbook` fail.\n",
     );
     for pb in active {
         let app = pb.app.as_deref().or(pb.exe.as_deref()).unwrap_or("-");

@@ -1,0 +1,32 @@
+Operate the Windows desktop with the `cua` tool. Each call is {"method","params"}. Actions report dispatch, not verified completion. After a change, read fresh state. If a call fails, observe again. Do not synthesize clicks, keys, or window moves with the shell.
+
+Disruption, least first:
+1. System mouse or keyboard (`useSystemInput: true`). Ask only when background input cannot do the step. The user is asked once per session.
+2. `activate` brings the app to the foreground.
+3. `show` restores a window without taking focus.
+4. Background UI Automation and posted window messages. Start here. Prefer `invoke` on an element id over a click. `invoke` does not move the pointer.
+
+Setup:
+- `getCapabilities` {} -> platform, permissions, sessionLocked, methods, keyboard.
+- `listApps` {} -> running apps `{id, name, identity, isRunning}`. Copy `id` unchanged.
+- `findApps` {query} -> installed apps `{id, displayName, identity, isRunning}`. `query` "" or null lists the catalog. An absolute .exe path is allowed. The StartApps list can be incomplete.
+- `getApp` {selector} -> `{appHandle, name, running}`. selector is an id from listApps or findApps, or an existing absolute .exe path. This asks the user for permission and launches a stopped app in the background. Then use the returned appHandle.
+
+Windows:
+- Accessibility, screenshots, and pointer input are window-scoped. Pass `windowId` from `listWindows`.
+- `listWindows` {appHandle} -> windows with opaque `windowId` and bounds.
+- `getState` {appHandle, windowId, includeMenus?, details?, showDiff?, maxElements?, maxDepth?} -> a text tree plus `snapshotId`. Element ids are UI Automation RuntimeIds such as "12/345/6". Pass them unchanged. A new read replaces the previous snapshot.
+- `listActions` {appHandle, windowId, snapshotId, elementId}
+- `getActionSchema` {action}
+- `invoke` {appHandle, windowId, snapshotId, elementId}
+- `performAction` {appHandle, windowId, snapshotId, elementId, action, argument?} uses Pattern.Action names such as "Invoke.Invoke" or "Value.SetValue".
+- `setValue` {appHandle, windowId, snapshotId, elementId, value}
+- `selectText` {appHandle, windowId, snapshotId, elementId, text, prefix?, suffix?, selectionType?}
+- `screenshot` {appHandle, windowId} -> an image. Absolute x/y are pixels of that image. `relative: true` uses integers 0..999 of the window. Take a fresh screenshot after a resize, and before absolute coordinates.
+- `mouseMove`, `click`, `drag`, `scroll` need appHandle and windowId. `click` accepts an elementId or x/y, mouseButton left|right|middle, clickCount 1|2, modifiers ctrl|alt|shift|win, holdMs.
+- `toggleMouse` {appHandle, windowId, mouseButton, direction: down|up} at the current pointer. Release with up.
+- `typeText` and `paste` {appHandle, windowId, text}. paste overwrites the clipboard and sends Ctrl+V. `pressKey` {appHandle, windowId, key, modifiers?}. `sendKeyEvent` adds direction down|up.
+- `scroll` {appHandle, windowId, x, y, deltaLinesX, deltaLinesY}. Deltas are integers from -10 to 10.
+- `launchApp` {appHandle} starts another instance. `activate` {appHandle} is foreground. `show` {appHandle, windowId?} restores a window.
+
+Background keyboard does not reach UWP. Posted mouse does not reach UWP, WPF, or WinUI; Chromium usually accepts it. `useSystemInput: true` uses the real mouse and keyboard and needs the target in front. Lock screens and UAC prompts are for the user. Do not type passwords or submit payments, messages, or deletions unless the user named that exact action.

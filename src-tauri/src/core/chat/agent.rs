@@ -22,6 +22,7 @@ use super::agent_loop::mid_turn_compact;
 use super::agent_loop::post_edit_verify::{verify_feedback_content, VerificationReport};
 use super::agent_loop::soft_inject::drain_soft_injects;
 use super::agent_loop::stream_turn::{self, StreamTurnResult};
+use super::agent_loop::think_loop::{NoToolAction, ThinkLoopGuard, ToolRoundAction};
 use super::agent_loop::tools::ToolExecutor;
 use super::agent_loop::types::{estimate_request_tokens, non_empty, now_millis};
 
@@ -181,6 +182,7 @@ impl AgentRunner {
         let mut context_recoveries = 0u32;
         let mut failure_breaker = FailureBreaker::new();
         let mut completion_gate = CompletionGate::new();
+        let mut think_guard = ThinkLoopGuard::new();
         completion_gate.set_workspace_root(tool_ctx.workspace_root.clone());
         let mut task_state = super::agent_loop::task_state::TaskState::new(&request);
         let mut criteria_retries = 0u32;
@@ -190,7 +192,8 @@ impl AgentRunner {
             completion_gate.require_image();
         }
         if crate::core::chat::session_origin::shared_session_origin_store()
-            .recipient(&tool_ctx.assistant_message_id).is_some()
+            .recipient(&tool_ctx.assistant_message_id)
+            .is_some()
         {
             completion_gate.require_share_deliverable();
         }
@@ -212,14 +215,26 @@ impl AgentRunner {
                 .map_err(|error| ProviderError::message(error.to_string()))?;
             completion_gate.set_workspace_root(tool_ctx.workspace_root.clone());
             if tool_ctx.workspace_root != base_tool_ctx.workspace_root {
-                let text = format!("Current session Git worktree and working directory: {}", tool_ctx.workspace_root.display());
-                if !request.messages.iter().any(|m| m.id == "session-worktree" && m.content == text) {
+                let text = format!(
+                    "Current session Git worktree and working directory: {}",
+                    tool_ctx.workspace_root.display()
+                );
+                if !request
+                    .messages
+                    .iter()
+                    .any(|m| m.id == "session-worktree" && m.content == text)
+                {
                     request.messages.retain(|m| m.id != "session-worktree");
                     let mut message = crate::core::chat::conversation_manager::create_message(
-                        &request.session_id, Role::System, text, MessageStatus::Done,
+                        &request.session_id,
+                        Role::System,
+                        text,
+                        MessageStatus::Done,
                     );
                     message.id = "session-worktree".into();
-                    request.messages.insert(1.min(request.messages.len()), message);
+                    request
+                        .messages
+                        .insert(1.min(request.messages.len()), message);
                 }
             } else {
                 request.messages.retain(|m| m.id != "session-worktree");
@@ -346,6 +361,9 @@ impl AgentRunner {
                     tool_ctx.root_session_id(),
                 );
             }
+            if self.tools.is_dsh() {
+                request.suppress_thinking = think_guard.thinking_suppressed();
+            }
             let stream_turn_span = tracing::info_span!(
                 target: "peek.agent",
                 "agent.stream_turn",
@@ -414,15 +432,43 @@ impl AgentRunner {
 
             if tool_calls.is_empty() {
                 if self.tools.is_dsh() {
-                    let _ = tx
-                        .send(StreamEvent::TurnComplete {
+                    match think_guard.on_no_tools(&content, finish_reason.as_deref()) {
+                        NoToolAction::Finish => {
+                            let _ = tx
+                                .send(StreamEvent::TurnComplete {
+                                    content,
+                                    reasoning: non_empty(reasoning),
+                                    tool_calls: vec![],
+                                    finish_reason,
+                                })
+                                .await;
+                            break;
+                        }
+                        NoToolAction::Challenge { message } => {
+                            push_challenge_message(&mut request, &mut user_msg_index, message);
+                            let _ = tx
+                                .send(StreamEvent::Status {
+                                    kind: "think_cutoff".into(),
+                                })
+                                .await;
+                            steps += 1;
+                            continue;
+                        }
+                        NoToolAction::Stop {
                             content,
-                            reasoning: non_empty(reasoning),
-                            tool_calls: vec![],
                             finish_reason,
-                        })
-                        .await;
-                    break;
+                        } => {
+                            let _ = tx
+                                .send(StreamEvent::TurnComplete {
+                                    content,
+                                    reasoning: non_empty(reasoning),
+                                    tool_calls: vec![],
+                                    finish_reason: Some(finish_reason.into()),
+                                })
+                                .await;
+                            break;
+                        }
+                    }
                 }
                 if task_state.execution_paused() {
                     let _ = tx
@@ -437,21 +483,18 @@ impl AgentRunner {
                 }
                 let pending = std::mem::take(&mut tool_executor.verification);
                 let mut verify_ctx = tool_ctx.clone();
-                let report =
-                    tauri::async_runtime::spawn_blocking(move || {
-                        let mut combined = VerificationReport::default();
-                        for (root, mut queue) in pending {
-                            verify_ctx.workspace_root = root;
-                            let report = queue.run_pending(&verify_ctx);
-                            combined.outcomes.extend(report.outcomes);
-                            combined.verified_paths.extend(report.verified_paths);
-                        }
-                        combined
-                    })
-                        .await
-                        .map_err(|e| {
-                            ProviderError::message(format!("verification task failed: {e}"))
-                        })?;
+                let report = tauri::async_runtime::spawn_blocking(move || {
+                    let mut combined = VerificationReport::default();
+                    for (root, mut queue) in pending {
+                        verify_ctx.workspace_root = root;
+                        let report = queue.run_pending(&verify_ctx);
+                        combined.outcomes.extend(report.outcomes);
+                        combined.verified_paths.extend(report.verified_paths);
+                    }
+                    combined
+                })
+                .await
+                .map_err(|e| ProviderError::message(format!("verification task failed: {e}")))?;
                 if cancelled.load(Ordering::Relaxed) {
                     return Err(ProviderError::cancelled());
                 }
@@ -698,6 +741,34 @@ impl AgentRunner {
                 break;
             }
 
+            if self.tools.is_dsh() {
+                match think_guard.on_tool_round(&content, &reasoning, &tool_calls) {
+                    ToolRoundAction::Continue => {}
+                    ToolRoundAction::Challenge { message } => {
+                        push_challenge_message(&mut request, &mut user_msg_index, message);
+                        let _ = tx
+                            .send(StreamEvent::Status {
+                                kind: "think_loop".into(),
+                            })
+                            .await;
+                    }
+                    ToolRoundAction::Stop {
+                        content,
+                        finish_reason,
+                    } => {
+                        let _ = tx
+                            .send(StreamEvent::TurnComplete {
+                                content,
+                                reasoning: None,
+                                tool_calls: vec![],
+                                finish_reason: Some(finish_reason.into()),
+                            })
+                            .await;
+                        break;
+                    }
+                }
+            }
+
             // Soft-inject at tool boundary before the next provider call.
             drain_soft_injects(&soft_queue, &mut request, &tx, &mut user_msg_index).await;
             steps += 1;
@@ -807,6 +878,7 @@ impl AgentRunner {
             tools: std::sync::Arc::from([]),
             temperature: None,
             max_tokens: None,
+            suppress_thinking: false,
         };
 
         // Spawn a background task to receive from rx concurrently to avoid channel deadlocks.

@@ -125,7 +125,8 @@ fn start_hotkey_listener(app: AppHandle) {
                     false
                 }
                 EventType::KeyRelease(key) => {
-                    let primary_hit = primary_detector.key_release(key, now, primary) && primary_enabled;
+                    let primary_hit =
+                        primary_detector.key_release(key, now, primary) && primary_enabled;
                     let chord_hit = secondary_enabled && secondary.key_release(key, &chord);
                     primary_hit || chord_hit
                 }

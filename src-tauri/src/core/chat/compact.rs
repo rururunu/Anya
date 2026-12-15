@@ -150,6 +150,7 @@ impl ConversationSummarizer for ProviderSummarizer {
             tools: std::sync::Arc::from([]),
             temperature: Some(0.2),
             max_tokens: Some(1200),
+            suppress_thinking: false,
         };
 
         let provider = Arc::clone(&self.provider);

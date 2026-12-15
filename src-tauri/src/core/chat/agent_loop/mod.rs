@@ -13,6 +13,8 @@
 //! - [`challenge`]: honest-completion / verification challenge policy.
 //! - [`failure`]: consecutive-failure and repeated-identical-error circuit
 //!   breaker.
+//! - [`think_loop`]: stops a DeepSeek turn that keeps thinking instead of
+//!   writing, and recovers a reasoning-only length cutoff once.
 //! - [`tools`]: serial/parallel tool dispatch and tool-activity UI events.
 
 pub mod challenge;
@@ -22,5 +24,6 @@ pub mod post_edit_verify;
 pub mod soft_inject;
 pub mod stream_turn;
 pub mod task_state;
+pub mod think_loop;
 pub mod tools;
 pub mod types;

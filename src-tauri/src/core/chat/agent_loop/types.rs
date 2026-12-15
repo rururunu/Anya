@@ -103,6 +103,7 @@ mod tests {
             })]),
             temperature: None,
             max_tokens: None,
+            suppress_thinking: false,
         };
         let with_tools = estimate_request_tokens(&request);
         let mut without = request.clone();

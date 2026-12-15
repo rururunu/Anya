@@ -1283,6 +1283,7 @@ mod tests {
             tools: std::sync::Arc::from([]),
             temperature: None,
             max_tokens: None,
+            suppress_thinking: false,
         }
     }
 

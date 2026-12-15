@@ -32,7 +32,7 @@ Agent 工具名：`plugin_opencli__*`。
 
 - 已登录网页 / 已知站点 → OpenCLI
 - 桌面应用、画图、资源管理器、UIA → Computer Use
-- 同一 Chrome：一轮对话里只用一套（不要混用 Ghost CDP 与 OpenCLI Bridge）
+- 同一 Chrome：一轮对话里只用一套（不要混用桌面 `cua` 与 OpenCLI Bridge）
 
 ## 代码地图
 

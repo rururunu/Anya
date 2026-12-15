@@ -1017,7 +1017,8 @@ mod tests {
             "primaryHotkey": "",
             "secondaryHotkey": "",
             "workbenchShortcuts": { "newChat": "", "find": "Ctrl+Shift+G" }
-        })).unwrap();
+        }))
+        .unwrap();
         let settings = AppSettings::default().merge(patch);
         let saved = serde_json::to_string(&settings).unwrap();
         let loaded: AppSettings = serde_json::from_str(&saved).unwrap();

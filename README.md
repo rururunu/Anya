@@ -114,4 +114,4 @@ IDE context plugins: [VS Code](https://marketplace.visualstudio.com/items?itemNa
 
 Licensed under [MIT](./LICENSE). Third-party notices are in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
-Thanks to [Ghost](https://github.com/NORTHTEKDevs/ghost), [OpenCLI](https://github.com/jackwener/OpenCLI), and the open-source tools and artwork used in Anya.
+Thanks to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) for the Windows Computer Use helper, [OpenCLI](https://github.com/jackwener/OpenCLI), and the open-source tools and artwork used in Anya.

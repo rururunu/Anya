@@ -358,7 +358,8 @@ use share_preview_url instead."
             })
             .unwrap_or_else(|| rel_path.clone());
         let mime = guess_share_mime(&absolute);
-        let recipient = crate::core::chat::session_origin::shared_session_origin_store().recipient(&ctx.assistant_message_id);
+        let recipient = crate::core::chat::session_origin::shared_session_origin_store()
+            .recipient(&ctx.assistant_message_id);
         let offer_id = uuid::Uuid::new_v4().to_string();
         if let Some(app) = ctx.app_handle.as_ref() {
             crate::core::remote::delivery::enqueue(
@@ -450,7 +451,8 @@ Use after starting a Vite/Next/static server, or whenever the deliverable is a r
             crate::core::remote::preview::register_preview(app, raw, ctx.root_session_id())
                 .map_err(ToolError::new)?;
         let public_url = crate::core::remote::preview::public_preview_url(app, &preview.id);
-        let recipient = crate::core::chat::session_origin::shared_session_origin_store().recipient(&ctx.assistant_message_id);
+        let recipient = crate::core::chat::session_origin::shared_session_origin_store()
+            .recipient(&ctx.assistant_message_id);
         let offer_id = preview.id.clone();
         crate::core::remote::delivery::enqueue(
             app,
@@ -548,7 +550,11 @@ fn prepare_share_path(
 
     if source_norm.starts_with(&share_norm) {
         if workspace_id.is_none() {
-            return Ok((source_norm.to_string_lossy().into_owned(), source_norm, None));
+            return Ok((
+                source_norm.to_string_lossy().into_owned(),
+                source_norm,
+                None,
+            ));
         }
         let rel = source_norm
             .strip_prefix(&share_norm)

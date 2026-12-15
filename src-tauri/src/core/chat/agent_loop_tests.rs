@@ -501,6 +501,7 @@ fn base_request() -> ChatRequest {
         tools: std::sync::Arc::from([]),
         temperature: None,
         max_tokens: None,
+        suppress_thinking: false,
     }
 }
 
@@ -1595,5 +1596,161 @@ async fn stops_after_consecutive_failures() {
         }
         _ => panic!("unexpected"),
     }
+    let _ = std::fs::remove_file(db);
+}
+
+fn dsh_read_tools(counter: Arc<AtomicUsize>) -> Arc<ToolManager> {
+    let mut registry = ToolRegistry::new();
+    registry.register(Arc::new(CountingTool {
+        name: "read",
+        read_only: true,
+        counter,
+        parallel_peak: Arc::new(AtomicUsize::new(0)),
+        active: Arc::new(AtomicUsize::new(0)),
+        payload: "sheet".into(),
+    }));
+    Arc::new(ToolManager::from_registry(Arc::new(registry)))
+}
+
+struct ThinkLoopProvider {
+    calls: AtomicUsize,
+    mode: ThinkLoopMode,
+}
+
+enum ThinkLoopMode {
+    LengthThenAnswer,
+    LengthForever,
+    ThinReadsThenAnswer,
+}
+
+#[async_trait]
+impl AIProvider for ThinkLoopProvider {
+    fn id(&self) -> &'static str {
+        "think-loop"
+    }
+
+    async fn stream(
+        &self,
+        request: ChatRequest,
+        tx: mpsc::Sender<StreamEvent>,
+    ) -> Result<(), ProviderError> {
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        let _ = tx.send(StreamEvent::Start).await;
+        let turn = match self.mode {
+            ThinkLoopMode::LengthThenAnswer if call == 0 => {
+                assert!(!request.suppress_thinking);
+                (String::new(), Some("x".repeat(64)), Vec::new(), "length")
+            }
+            ThinkLoopMode::LengthThenAnswer => {
+                assert!(request.suppress_thinking);
+                assert!(request
+                    .messages
+                    .iter()
+                    .any(|message| message.content.contains("Thinking was cut off")));
+                ("表在这里".into(), None, Vec::new(), "stop")
+            }
+            ThinkLoopMode::LengthForever => {
+                (String::new(), Some("x".repeat(64)), Vec::new(), "length")
+            }
+            ThinkLoopMode::ThinReadsThenAnswer if call < 8 => (
+                String::new(),
+                Some("x".repeat(super::agent_loop::think_loop::THIN_REASONING_CHARS)),
+                vec![tool_call_args(
+                    &format!("read-{call}"),
+                    "read",
+                    &format!(r#"{{"file_path":"f{call}.xlsx"}}"#),
+                )],
+                "tool_calls",
+            ),
+            ThinkLoopMode::ThinReadsThenAnswer => {
+                assert!(request.suppress_thinking);
+                assert!(request
+                    .messages
+                    .iter()
+                    .any(|message| message.content.contains("Thinking loop")));
+                ("表已经写好".into(), None, Vec::new(), "stop")
+            }
+        };
+        let (content, reasoning, tool_calls, finish_reason) = turn;
+        let _ = tx
+            .send(StreamEvent::TurnComplete {
+                content,
+                reasoning,
+                tool_calls,
+                finish_reason: Some(finish_reason.into()),
+            })
+            .await;
+        let _ = tx.send(StreamEvent::Finish).await;
+        Ok(())
+    }
+}
+
+async fn run_think_loop(mode: ThinkLoopMode) -> (StreamEvent, usize, std::path::PathBuf) {
+    let counter = Arc::new(AtomicUsize::new(0));
+    let tools = dsh_read_tools(counter);
+    let provider = Arc::new(ThinkLoopProvider {
+        calls: AtomicUsize::new(0),
+        mode,
+    });
+    let (ctx, db) = make_ctx(tools.registry());
+    let (tx, mut rx) = mpsc::channel(64);
+    AgentRunner::new(provider.clone(), tools)
+        .run(
+            base_request(),
+            ctx,
+            tx,
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(Mutex::new(std::collections::VecDeque::new())),
+        )
+        .await
+        .unwrap();
+    let finish = collect_finish(&mut rx).await.expect("finish");
+    (finish, provider.calls.load(Ordering::SeqCst), db)
+}
+
+#[tokio::test]
+async fn dsh_empty_length_retries_once_without_thinking() {
+    let (finish, calls, db) = run_think_loop(ThinkLoopMode::LengthThenAnswer).await;
+    match finish {
+        StreamEvent::TurnComplete {
+            content,
+            finish_reason,
+            ..
+        } => {
+            assert_eq!(content, "表在这里");
+            assert_eq!(finish_reason.as_deref(), Some("stop"));
+        }
+        _ => panic!("unexpected"),
+    }
+    assert_eq!(calls, 2);
+    let _ = std::fs::remove_file(db);
+}
+
+#[tokio::test]
+async fn dsh_repeated_empty_length_stops_after_one_retry() {
+    let (finish, calls, db) = run_think_loop(ThinkLoopMode::LengthForever).await;
+    match finish {
+        StreamEvent::TurnComplete {
+            content,
+            finish_reason,
+            ..
+        } => {
+            assert!(content.contains("深度思考"), "{content}");
+            assert_eq!(finish_reason.as_deref(), Some("length"));
+        }
+        _ => panic!("unexpected"),
+    }
+    assert_eq!(calls, 2);
+    let _ = std::fs::remove_file(db);
+}
+
+#[tokio::test]
+async fn dsh_thin_explore_streak_turns_thinking_off() {
+    let (finish, calls, db) = run_think_loop(ThinkLoopMode::ThinReadsThenAnswer).await;
+    match finish {
+        StreamEvent::TurnComplete { content, .. } => assert_eq!(content, "表已经写好"),
+        _ => panic!("unexpected"),
+    }
+    assert_eq!(calls, 9);
     let _ = std::fs::remove_file(db);
 }

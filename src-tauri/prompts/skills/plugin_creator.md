@@ -341,7 +341,7 @@ Open **once** in `mount`, kill in the returned cleanup / `onDeactivate`.
 
 ### Computer use
 
-Desktop control is built into Anya on Windows. The chat agent calls `computer_window`, `computer_see`, `computer_find`, `computer_act`, `computer_wait`, `computer_assert`, `computer_browser`, and `computer_tab`. Do not create a `computer-use` plugin, and do not call `ctx.host.rpc("computer.*")`. The `computer` permission remains declared, but it does not expose those host methods.
+Desktop control is built into Anya on Windows. The chat agent calls `cua`. Do not create a `computer-use` plugin, and do not call `ctx.host.rpc("computer.*")`. The `computer` permission remains declared, but it does not expose those host methods.
 
 ### DeepSeek balance (needs `deepseek.balance` permission)
 

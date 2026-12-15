@@ -2481,7 +2481,7 @@ button {
   position: relative;
   min-width: 0;
   min-height: 0;
-  width: var(--nav-shell-width, 265px);
+  width: var(--nav-shell-width, 327px);
   max-width: 100%;
   display: flex;
   justify-content: flex-end;
@@ -4035,7 +4035,7 @@ button {
 }
 
 .navigation-shell {
-  width: var(--nav-shell-width, 272px);
+  width: var(--nav-shell-width, 327px);
 }
 
 .nav-shortcut-button {

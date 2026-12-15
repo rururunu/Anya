@@ -62,7 +62,7 @@ flowchart LR
 | Anya Companion    | 安卓远程；局域网 `ws` 或 Cloudflare `wss`；文件走 HTTP Range `/f/`     |
 | IDE 插件          | 尽力而为的本地上下文推送（文件、工作区、选区）                         |
 | 浏览器选区桥接    | 可选扩展将网页选中文字传给本机程序；不采集浏览历史                     |
-| Ghost             | 内置电脑操控使用的托管 MCP 子进程；私有 stdio                          |
+| 电脑操控助手      | 内置 `cua` 使用的 DeepSeek Windows 助手；私有命名管道                  |
 | Microsoft Office  | 保存文件技能 + 内置 Deno/JavaScript 文档运行时；可在设置 → 组件中关闭  |
 | 模型服务商        | 鉴权 HTTPS SSE；支持 Chat Completions、Responses 或 Anthropic Messages |
 | MCP / 搜索 / mem0 | 可选；在设置中显式启用                                                 |
@@ -334,7 +334,7 @@ sequenceDiagram
 | 协议类型           | `core/runtime/`                             | `ChatMessage`、`StreamEvent`、`WorkTimelineItem`                                                                                                                      |
 | Event bus          | `core/event/`                               | 领域事件                                                                                                                                                              |
 | 插件               | `core/plugins/`                             | 清单、授权、Deno host。启动时只复制 **opencli**。`terminal` 与 `computer-use` 是保留的内置 id。PTY 在 `pty.rs`                                                        |
-| 电脑操控           | `core/computer/`                            | Windows 上的 Ghost MCP 工具（`computer_*`）、发布包校验、HUD 轮次占用、已学习的 playbook                                                                              |
+| 电脑操控           | `core/computer/`                            | Windows 上的 `cua` 工具、内置 DeepSeek 助手、前台动作才显示的 HUD、已学习的 playbook                                                                                  |
 | Remote gateway     | `core/remote/`                              | WS `/remote/v1`；`gateway/`、`state/`、`bridge/`、配对、隧道、上传、**下载 `/f/`**、预览 `/p/`                                                                        |
 
 ### 5.2 命名：三处 “runtime”
@@ -746,7 +746,7 @@ flowchart LR
 
 ### 11.3 电脑操控与工作台终端
 
-[电脑操控](./computer-use.zh-CN.md) 内置于 Anya（Windows，`core/computer/`）。工具名为 `computer_*`。一轮对话首次调用时，通过私有 stdio 启动 Ghost MCP 子进程。Anya 校验官方 Windows x64 发布包，并保留工具审批与 HUD。同一时间只有一轮对话可以操控桌面。已学习的步骤保存在 `core/computer/playbook/`。`computer-use` 和 `terminal` 不能再作为插件加载。
+[电脑操控](./computer-use.zh-CN.md) 内置于 Anya（Windows，`core/computer/`）。工具名为 `cua`。一轮对话首次调用时，通过私有命名管道启动内置的 DeepSeek Windows 助手。Anya 在操作每个应用前询问。HUD 只在拉到前台、启动应用或使用系统鼠标键盘时出现。同一时间只有一轮对话可以操控桌面。已学习的步骤保存在 `core/computer/playbook/`。`computer-use` 和 `terminal` 不能再作为插件加载。
 
 工作台终端由 `commands/terminal.rs` 和 `PtyHub::open_native` 打开。有会话工作区时从该目录启动 PowerShell，并继承当前 Windows 用户环境。它不会把插件 `bin/` 加进 `PATH`。插件自己打开的 PTY 会话仍会这样做。Agent 的 shell 命令仍走 `run_shell` 和当前聊天的审批策略。
 
@@ -845,7 +845,7 @@ Companion 不得再长出第二套 Agent 运行时。
 
 ### 15.3 v0.3.0 内置桌面操控、终端与工作台
 
-电脑操控在 Windows 上注册于 `core/computer/`。`ghost_bridge.rs`、`ghost_process.rs` 和 `ghost_release.rs` 管理 Ghost MCP 进程。HUD 上的结束会取消该轮。`commands/optional_components.rs` 允许在设置 → 组件中关闭 Office 运行时；内置引擎为 LibreOffice Kit 0.2.3。
+电脑操控在 Windows 上注册于 `core/computer/`。`session.rs` 管理 DeepSeek 助手进程。HUD 上的结束会取消该轮。`commands/optional_components.rs` 允许在设置 → 组件中关闭 Office 运行时；内置引擎为 LibreOffice Kit 0.2.3。
 
 `chatPageStyle` 为 `work`、`chat` 或 `stream`（`ChatPageStyleSwitch.vue`、`layouts/Main.vue`）。默认是 `chat`。首次引导使用 `services/onboarding/productTour.ts` 里的 driver.js。设置 → 关于可以再次打开。`ensure_bundled_plugins` 只复制 `opencli`。
 

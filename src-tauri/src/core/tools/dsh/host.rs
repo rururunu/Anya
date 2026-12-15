@@ -65,7 +65,8 @@ pub(super) fn execute(ctx: &ToolContext, name: &str, args: &Value) -> Result<Str
                 string(args, "message")?
             );
             let workspace = ctx.conversation.workspace_for_session(id);
-            let origin = crate::core::chat::session_origin::shared_session_origin_store().recipient(&ctx.assistant_message_id)
+            let origin = crate::core::chat::session_origin::shared_session_origin_store()
+                .recipient(&ctx.assistant_message_id)
                 .map(crate::core::chat::session_origin::RequestOrigin::Companion)
                 .unwrap_or(crate::core::chat::session_origin::RequestOrigin::Desktop);
             let sent = crate::core::tools::agent::block_on_tool_future(state.core.chat().send(

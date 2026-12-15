@@ -97,6 +97,13 @@ pub struct ChatRequest {
     pub tools: std::sync::Arc<[serde_json::Value]>,
     pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
+    /// This round must not spend the output budget on thinking.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub suppress_thinking: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn empty_tools() -> std::sync::Arc<[serde_json::Value]> {

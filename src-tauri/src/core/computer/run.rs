@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::ghost_bridge;
+use super::session;
 use crate::core::tools::{context::ToolContext, error::ToolError};
 use crate::services::computer_use_hud;
 
@@ -18,19 +18,13 @@ struct ComputerRun {
 // with the owning turn until the stop/reset command has been queued.
 static ACTIVE: Mutex<Option<ComputerRun>> = Mutex::new(None);
 
-pub(super) fn execute(
-    action: &str,
-    args: &Value,
-    ctx: Option<&ToolContext>,
-) -> Result<String, ToolError> {
-    let message_id = ctx.map(|ctx| ctx.assistant_message_id.as_str());
+pub(super) fn execute(args: Value, ctx: &ToolContext) -> Result<String, ToolError> {
+    let message_id = ctx.assistant_message_id.as_str();
     let stopped = {
         let mut active = ACTIVE.lock().unwrap_or_else(|err| err.into_inner());
-        if let Some(ctx) = ctx {
-            ctx.ensure_not_cancelled()?;
-        }
+        ctx.ensure_not_cancelled()?;
         match active.as_ref() {
-            Some(run) if message_id.is_some() && run.message_id.as_deref() == message_id => {
+            Some(run) if run.message_id.as_deref() == Some(message_id) => {
                 if run.stopped.load(Ordering::Acquire) {
                     return Err(ToolError::new("Computer Use already stopped for this turn"));
                 }
@@ -40,21 +34,17 @@ pub(super) fn execute(
             None => {
                 let stopped = Arc::new(AtomicBool::new(false));
                 *active = Some(ComputerRun {
-                    message_id: message_id.map(str::to_owned),
-                    turn_cancelled: ctx.map(|ctx| Arc::clone(&ctx.cancelled)),
+                    message_id: Some(message_id.to_owned()),
+                    turn_cancelled: Some(Arc::clone(&ctx.cancelled)),
                     stopped: Arc::clone(&stopped),
                 });
-                computer_use_hud::open();
-                watch_escape(
-                    Arc::clone(&stopped),
-                    ctx.and_then(|ctx| ctx.app_handle.clone()),
-                );
+                watch_escape(Arc::clone(&stopped), ctx.app_handle.clone());
                 stopped
             }
         }
     };
-    let result = ghost_bridge::call_with_cancel(action, args, Arc::clone(&stopped), ctx);
-    if ctx.is_none() || ctx.is_some_and(ToolContext::is_cancelled) {
+    let result = session::call(args, Arc::clone(&stopped), Some(ctx.clone()));
+    if ctx.is_cancelled() {
         stop_matching(|run| Arc::ptr_eq(&run.stopped, &stopped), false);
     }
     result
@@ -92,7 +82,7 @@ fn watch_escape(stopped: Arc<AtomicBool>, app: Option<tauri::AppHandle>) {
         let mut hold = EscapeHold::AwaitRelease;
         let owns_run = |run: &ComputerRun| Arc::ptr_eq(&run.stopped, &stopped);
         loop {
-            // A transport failure can stop Ghost while the turn still owns the HUD.
+            // A transport failure can end the helper call while the turn still owns the HUD.
             if stopped.load(Ordering::Acquire)
                 && !ACTIVE
                     .lock()
@@ -101,6 +91,11 @@ fn watch_escape(stopped: Arc<AtomicBool>, app: Option<tauri::AppHandle>) {
                     .is_some_and(owns_run)
             {
                 break;
+            }
+            if !computer_use_hud::is_open() {
+                hold = EscapeHold::AwaitRelease;
+                std::thread::sleep(Duration::from_millis(25));
+                continue;
             }
             if hold.update(escape_down(), Instant::now()) {
                 let id = stop_matching(owns_run, true);
@@ -136,7 +131,6 @@ fn stop_matching(matches: impl FnOnce(&ComputerRun) -> bool, cancel_turn: bool) 
             cancelled.store(true, Ordering::Release);
         }
     }
-    ghost_bridge::stop_session(false);
     computer_use_hud::close();
     run.message_id
 }

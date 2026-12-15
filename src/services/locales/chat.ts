@@ -23,6 +23,18 @@ export const chatEn = {
   currentModel: "Current model: {model}. Click to switch models",
   chatHistory: "Chat history",
   noChats: "No previous chats",
+  cuaWaiting: "Waiting for approval",
+  cuaRisk: "Risk notice",
+  cuaAppQuestion: "Allow the agent to operate this app?",
+  cuaAppDetail:
+    "Once allowed, the agent can view and operate this app. You can change this later in plugin settings.",
+  cuaRemember: "Remember this choice for this app",
+  cuaAllow: "Allow",
+  cuaDeny: "Deny",
+  cuaInputName: "Mouse and keyboard",
+  cuaInputQuestion: "Allow the agent to use the real mouse and keyboard?",
+  cuaInputDetail:
+    "This applies to the current conversation. Background clicks stay available if you deny.",
   permissionRequest: "Permission request",
   permissionQuestion: "Agent requests {operation} access to this path ({tool})",
   read: "read",
@@ -973,6 +985,16 @@ Object.assign(chatLocales["zh-CN"], {
 
 export const chatSupplements: Partial<Record<AppLanguage, LocalePartial>> = {
   "zh-CN": {
+    cuaWaiting: "等待审批",
+    cuaRisk: "风险提示",
+    cuaAppQuestion: "允许智能体自动操作此应用吗？",
+    cuaAppDetail: "允许后，智能体将能够查看并操作此应用。你可随时在插件设置中管理应用权限。",
+    cuaRemember: "记住对此应用的选择",
+    cuaAllow: "允许",
+    cuaDeny: "拒绝",
+    cuaInputName: "鼠标和键盘",
+    cuaInputQuestion: "允许智能体使用真实的鼠标和键盘吗？",
+    cuaInputDetail: "仅对这次对话生效。拒绝后仍可在后台点击。",
     refreshModels: "刷新模型列表",
     chooseProvider: "选择提供商",
     backToProviders: "返回提供商",
@@ -987,6 +1009,17 @@ export const chatSupplements: Partial<Record<AppLanguage, LocalePartial>> = {
     thinkingTierAgent: "Agent",
   },
   "ja-JP": {
+    cuaWaiting: "承認待ち",
+    cuaRisk: "リスク",
+    cuaAppQuestion: "エージェントにこのアプリの操作を許可しますか？",
+    cuaAppDetail:
+      "許可すると、エージェントはこのアプリを表示して操作できます。あとからプラグイン設定で変更できます。",
+    cuaRemember: "このアプリの選択を記憶する",
+    cuaAllow: "許可",
+    cuaDeny: "拒否",
+    cuaInputName: "マウスとキーボード",
+    cuaInputQuestion: "実際のマウスとキーボードの使用を許可しますか？",
+    cuaInputDetail: "この会話の間だけ有効です。拒否しても背面からのクリックは使えます。",
     allowOnceDesc: "このツール操作のみ許可します",
     allowAlwaysDesc: "このセッションではこのディレクトリを再確認しません",
     denyDesc: "このツール操作をキャンセルします",
@@ -1016,6 +1049,18 @@ export const chatSupplements: Partial<Record<AppLanguage, LocalePartial>> = {
     resetThemeColor: "テーマの既定色に戻す",
   },
   "ru-RU": {
+    cuaWaiting: "Ожидает подтверждения",
+    cuaRisk: "Риск",
+    cuaAppQuestion: "Разрешить агенту управлять этим приложением?",
+    cuaAppDetail:
+      "После разрешения агент сможет просматривать и управлять этим приложением. Позже это можно изменить в настройках плагина.",
+    cuaRemember: "Запомнить выбор для этого приложения",
+    cuaAllow: "Разрешить",
+    cuaDeny: "Отклонить",
+    cuaInputName: "Мышь и клавиатура",
+    cuaInputQuestion: "Разрешить настоящие мышь и клавиатуру?",
+    cuaInputDetail:
+      "Действует только в этом диалоге. При отказе фоновые нажатия останутся доступны.",
     allowOnceDesc: "Разрешить только эту операцию",
     allowAlwaysDesc: "Больше не спрашивать для этой папки в текущем сеансе",
     denyDesc: "Отменить эту операцию",
@@ -1045,6 +1090,18 @@ export const chatSupplements: Partial<Record<AppLanguage, LocalePartial>> = {
     resetThemeColor: "Восстановить цвет темы",
   },
   "de-DE": {
+    cuaWaiting: "Wartet auf Freigabe",
+    cuaRisk: "Hinweis",
+    cuaAppQuestion: "Darf der Agent diese App bedienen?",
+    cuaAppDetail:
+      "Nach der Freigabe kann der Agent diese App ansehen und bedienen. Das lässt sich später in den Plugin-Einstellungen ändern.",
+    cuaRemember: "Auswahl für diese App merken",
+    cuaAllow: "Erlauben",
+    cuaDeny: "Ablehnen",
+    cuaInputName: "Maus und Tastatur",
+    cuaInputQuestion: "Echte Maus und Tastatur erlauben?",
+    cuaInputDetail:
+      "Gilt nur für diesen Chat. Bei Ablehnung bleiben Klicks im Hintergrund möglich.",
     allowOnceDesc: "Nur diesen Werkzeugvorgang erlauben",
     allowAlwaysDesc: "In dieser Sitzung für diesen Ordner nicht erneut fragen",
     denyDesc: "Diesen Werkzeugvorgang abbrechen",
@@ -1074,6 +1131,18 @@ export const chatSupplements: Partial<Record<AppLanguage, LocalePartial>> = {
     resetThemeColor: "Standardfarbe des Designs wiederherstellen",
   },
   "fr-FR": {
+    cuaWaiting: "En attente d’approbation",
+    cuaRisk: "Risque",
+    cuaAppQuestion: "Autoriser l’agent à contrôler cette application ?",
+    cuaAppDetail:
+      "Une fois autorisé, l’agent peut voir et contrôler cette application. Vous pourrez modifier ce choix dans les réglages du plugin.",
+    cuaRemember: "Mémoriser ce choix pour cette application",
+    cuaAllow: "Autoriser",
+    cuaDeny: "Refuser",
+    cuaInputName: "Souris et clavier",
+    cuaInputQuestion: "Autoriser la vraie souris et le vrai clavier ?",
+    cuaInputDetail:
+      "Valable pour cette conversation. En cas de refus, les clics en arrière-plan restent possibles.",
     allowOnceDesc: "Autoriser uniquement cette opération",
     allowAlwaysDesc: "Ne plus demander pour ce dossier pendant cette session",
     denyDesc: "Annuler cette opération",
@@ -1104,6 +1173,17 @@ export const chatSupplements: Partial<Record<AppLanguage, LocalePartial>> = {
     resetThemeColor: "Rétablir la couleur du thème",
   },
   "ko-KR": {
+    cuaWaiting: "승인 대기",
+    cuaRisk: "위험 안내",
+    cuaAppQuestion: "에이전트가 이 앱을 조작하도록 허용할까요?",
+    cuaAppDetail:
+      "허용하면 에이전트가 이 앱을 보고 조작할 수 있습니다. 나중에 플러그인 설정에서 바꿀 수 있습니다.",
+    cuaRemember: "이 앱에 대한 선택 기억",
+    cuaAllow: "허용",
+    cuaDeny: "거부",
+    cuaInputName: "마우스와 키보드",
+    cuaInputQuestion: "실제 마우스와 키보드 사용을 허용할까요?",
+    cuaInputDetail: "이번 대화에만 적용됩니다. 거부해도 백그라운드 클릭은 계속 사용할 수 있습니다.",
     allowOnceDesc: "이번 도구 작업만 허용합니다",
     allowAlwaysDesc: "이 세션에서 이 디렉터리를 다시 묻지 않습니다",
     denyDesc: "이번 도구 작업을 취소합니다",

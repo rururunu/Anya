@@ -438,7 +438,7 @@ defineProps<{
 .navigation-shell {
   min-width: 0;
   min-height: 0;
-  width: var(--nav-shell-width, 265px);
+  width: var(--nav-shell-width, 327px);
   max-width: 100%;
   display: flex;
   overflow: hidden;

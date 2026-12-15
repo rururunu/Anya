@@ -7,7 +7,6 @@
 pub mod agent;
 pub mod ai;
 pub mod bots;
-pub mod schedule;
 pub mod chat;
 pub mod checkpoint;
 pub mod computer;
@@ -20,6 +19,7 @@ pub mod remote;
 pub mod rules;
 pub mod runtime;
 pub(crate) mod runtime_components;
+pub mod schedule;
 pub mod token;
 pub mod tools;
 pub mod workspace;

@@ -8,6 +8,7 @@ import { tr } from "@/services/i18n";
 import type { AskDisplayOption, AskUserQuestion } from "@/types/chat";
 import type { AppLanguage } from "@/types/setting";
 import { isPlanSwitchQuestion } from "@/services/chat/askUserAnswer";
+import { computerUseAsk } from "@/services/chat/computerUseAsk";
 
 export const ASK_SKIP_MARKER = "__user_supplement__";
 
@@ -41,7 +42,12 @@ export function useAskUserFlow(options: {
 
   const showAskUserPicker = computed(() => {
     const session = options.askUser();
-    return Boolean(session && session.questions.length > 0 && !askUserFinishing.value);
+    return Boolean(
+      session &&
+      session.questions.length > 0 &&
+      !askUserFinishing.value &&
+      !computerUseAsk(session),
+    );
   });
 
   const askQuestionCount = computed(() => options.askUser()?.questions.length ?? 0);
