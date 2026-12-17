@@ -34,11 +34,9 @@ import type {
   ChatMessage,
   ContextUsageSnapshot,
   FileOfferEvent,
-  PlanProposal,
   SessionCacheUsage,
   SharedFileOffer,
   SharedUrlOffer,
-  TaskItem,
   ToolActivity,
   ToolPreviewPayload,
   UrlOfferEvent,
@@ -49,9 +47,7 @@ import {
   defaultCompose,
   flushPersistComposeCache,
   loadComposeCache,
-  loadRejectedPlanFingerprints,
   persistComposeCache,
-  persistRejectedPlanFingerprints,
   sanitizeCompose,
   scheduleDraftListBump,
   schedulePersistComposeCache,
@@ -72,7 +68,6 @@ import {
   rollbackStreamAttempt,
 } from "./chatStream";
 import { useChatSessionsStore } from "./chatSessions";
-import { planFromHistory, tasksFromHistory } from "@/services/chat/planProposal";
 import { optimisticUserMatchesServer } from "@/services/chat/optimisticMatch";
 import { serializeStaged } from "@/services/chat/stagedOperations";
 
@@ -119,19 +114,6 @@ export const useChatStore = defineStore("chat", {
     messageCacheUsage: {} as Record<string, Record<string, SessionCacheUsage>>,
     /** Tokens from rewound turns; still count toward this session's consumption. */
     sessionConsumedTokens: {} as Record<string, number>,
-    /** Live in-session task list from update_tasks. */
-    sessionTasks: {} as Record<string, TaskItem[]>,
-    /** Live plan proposal Markdown from save_plan. */
-    sessionPlans: {} as Record<string, PlanProposal>,
-    /** Session plan-mode gate (writer tools blocked until approve). */
-    sessionPlanMode: {} as Record<string, boolean>,
-    /** How the active plan was entered. Auto plans (agent complexity
-     * detection) get the 30s auto-execute window; manual plans always wait. */
-    sessionPlanTrigger: {} as Record<string, "auto" | "manual">,
-    /** Structure fingerprint of a plan whose auto-execute was rejected. Same
-     * checklist stays manual; a new/updated plan clears this and may countdown.
-     * Persisted so a restart does not revive the auto-execute countdown. */
-    sessionRejectedPlanFingerprint: loadRejectedPlanFingerprints() as Record<string, string>,
   }),
   getters: {
     sessions(): Record<string, ChatMessage[]> {
@@ -213,8 +195,7 @@ export const useChatStore = defineStore("chat", {
         resolved = sanitizeCompose({
           chatModel: source?.chatModel ?? settingStore.chatModel ?? "",
           chatModelProvider: source?.chatModelProvider ?? settingStore.chatModelProvider ?? "",
-          // Plan is session-gated live state — never inherit a stale plan chip.
-          chatMode: source?.chatMode === "plan" ? "agent" : normalizeChatMode(source?.chatMode),
+          chatMode: normalizeChatMode(source?.chatMode),
           toolApprovalMode: source?.toolApprovalMode ?? settingStore.toolApprovalMode ?? "ask",
           imageGen: normalizeImageGenCompose(source?.imageGen),
           draft: "",
@@ -390,120 +371,6 @@ export const useChatStore = defineStore("chat", {
         ...this.contextNotices,
         [sessionId]: message,
       };
-    },
-    setSessionTasks(sessionId: string, tasks: TaskItem[]) {
-      if (!sessionId) {
-        return;
-      }
-      this.sessionTasks = {
-        ...this.sessionTasks,
-        [sessionId]: tasks,
-      };
-    },
-    clearSessionTasks(sessionId: string) {
-      if (!sessionId || !(sessionId in this.sessionTasks)) {
-        return;
-      }
-      const next = { ...this.sessionTasks };
-      delete next[sessionId];
-      this.sessionTasks = next;
-    },
-    setSessionPlan(sessionId: string, plan: { path: string; content: string }) {
-      if (!sessionId) {
-        return;
-      }
-      this.sessionPlans = {
-        ...this.sessionPlans,
-        [sessionId]: {
-          ...plan,
-          updatedAt: Date.now(),
-        },
-      };
-    },
-    clearSessionPlan(sessionId: string) {
-      if (!sessionId || !(sessionId in this.sessionPlans)) {
-        return;
-      }
-      const next = { ...this.sessionPlans };
-      delete next[sessionId];
-      this.sessionPlans = next;
-    },
-    restorePlanStateFromMessages(sessionId: string, messages: ChatMessage[]) {
-      if (!sessionId) {
-        return;
-      }
-      const tasks = tasksFromHistory(messages);
-      if (tasks.length) {
-        this.setSessionTasks(sessionId, tasks);
-      } else {
-        this.clearSessionTasks(sessionId);
-      }
-      const plan = planFromHistory(messages);
-      if (plan) {
-        this.setSessionPlan(sessionId, {
-          path: plan.path ?? "",
-          content: plan.content,
-        });
-      } else {
-        this.clearSessionPlan(sessionId);
-      }
-    },
-    setSessionPlanMode(sessionId: string, active: boolean) {
-      if (!sessionId) {
-        return;
-      }
-      if (Boolean(this.sessionPlanMode[sessionId]) === active) {
-        return;
-      }
-      this.sessionPlanMode = {
-        ...this.sessionPlanMode,
-        [sessionId]: active,
-      };
-    },
-    setSessionPlanTrigger(sessionId: string, trigger: "auto" | "manual") {
-      if (!sessionId) {
-        return;
-      }
-      if (this.sessionPlanTrigger[sessionId] === trigger) {
-        return;
-      }
-      this.sessionPlanTrigger = {
-        ...this.sessionPlanTrigger,
-        [sessionId]: trigger,
-      };
-    },
-    setSessionRejectedPlanFingerprint(sessionId: string, fingerprint: string | null) {
-      if (!sessionId) {
-        return;
-      }
-      if (!fingerprint) {
-        if (!(sessionId in this.sessionRejectedPlanFingerprint)) {
-          return;
-        }
-        const next = { ...this.sessionRejectedPlanFingerprint };
-        delete next[sessionId];
-        this.sessionRejectedPlanFingerprint = next;
-        persistRejectedPlanFingerprints(next);
-        return;
-      }
-      if (this.sessionRejectedPlanFingerprint[sessionId] === fingerprint) {
-        return;
-      }
-      const next = {
-        ...this.sessionRejectedPlanFingerprint,
-        [sessionId]: fingerprint,
-      };
-      this.sessionRejectedPlanFingerprint = next;
-      persistRejectedPlanFingerprints(next);
-    },
-    rejectedPlanFingerprint(sessionId: string): string | null {
-      if (!sessionId) {
-        return null;
-      }
-      return this.sessionRejectedPlanFingerprint[sessionId] ?? null;
-    },
-    isPlanModeActive(sessionId: string): boolean {
-      return Boolean(sessionId && this.sessionPlanMode[sessionId]);
     },
     setContextUsage(sessionId: string, usage: ContextUsageSnapshot | undefined) {
       if (!sessionId) {
@@ -956,11 +823,7 @@ export const useChatStore = defineStore("chat", {
           messages,
           (item) =>
             item.id.startsWith("local-user-") &&
-            optimisticUserMatchesServer(
-              item.content,
-              userMessage.content,
-              normalized.resumePlan === true,
-            ),
+            optimisticUserMatchesServer(item.content, userMessage.content),
         );
         if (localUserIndex !== -1) {
           messages[localUserIndex] = {
@@ -1701,7 +1564,6 @@ export const useChatStore = defineStore("chat", {
         }
         if (!this.sending[sessionId]) {
           this.clearSending(sessionId);
-          this.restorePlanStateFromMessages(sessionId, nextMessages);
         }
       } catch (error) {
         log.error("chat_history failed", error);
@@ -1761,10 +1623,6 @@ export const useChatStore = defineStore("chat", {
         /** Internal: this send comes from the staged queue and must never be re-staged. */
         fromQueue?: boolean;
         stagedPhoneId?: string;
-        /** Skip complexity auto-plan (approve & execute follow-up). */
-        skipAutoPlan?: boolean;
-        /** Approve & execute continuation: unlocks writers; message is persisted. */
-        resumePlan?: boolean;
         /** Plugin-owned session: same Rust agent loop, do not remap the overlay draft. */
         isolate?: boolean;
         /** Send the user message already on screen after a provider key is saved. */
@@ -1777,12 +1635,6 @@ export const useChatStore = defineStore("chat", {
       }
 
       const busy = Boolean(this.sending[sessionId] || this.hasActiveAssistantResponse(sessionId));
-
-      if (options?.resumePlan && busy) {
-        // Never stage an approval continuation for later; the plan card only
-        // shows after the turn finished, so this is a race guard only.
-        return false;
-      }
 
       // Composer send while a turn is running always queues.
       if (!options?.staged && !options?.fromQueue && busy) {
@@ -1864,8 +1716,6 @@ export const useChatStore = defineStore("chat", {
           chatMode: compose.chatMode,
           toolApprovalMode: compose.toolApprovalMode,
           imageGen: compose.chatMode === "image" ? imageGenPayload(compose.imageGen) : undefined,
-          skipAutoPlan: options?.skipAutoPlan,
-          resumePlan: options?.resumePlan,
         });
         this.reconcileOptimisticIds(sessionId, response.userMessageId, response.assistantMessageId);
         if (response.sessionId && response.sessionId !== sessionId) {

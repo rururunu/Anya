@@ -128,7 +128,7 @@ fn canonical_effect_path(path: &Path) -> PathBuf {
     }
 }
 
-const PLUGIN_HUNT_HINT: &str = "User plugins live outside the workspace. Do not read_file/list_folder/find_files/Grep AppData, LocalAppData, $HOME, or guessed plugin.json paths — that waits up to 10 minutes on a path-permission prompt (looks stuck, not slow I/O). Call manage_plugin action=list, then list_files/get_file. Those read actions are available in plan mode. Never guess %APPDATA% plugin paths.";
+const PLUGIN_HUNT_HINT: &str = "User plugins live outside the workspace. Do not read_file/list_folder/find_files/Grep AppData, LocalAppData, $HOME, or guessed plugin.json paths — that waits up to 10 minutes on a path-permission prompt (looks stuck, not slow I/O). Call manage_plugin action=list, then list_files/get_file. Never guess %APPDATA% plugin paths.";
 
 fn path_key(path: &Path) -> String {
     path.to_string_lossy()

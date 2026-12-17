@@ -979,17 +979,6 @@ pub(super) async fn handle_text(
             let payload = list_remote_models_payload(app).await;
             send_msg(ws, &ServerMessage::rpc_ok(request_id, payload)).await
         }
-        ClientMessage::PlanApprove {
-            request_id,
-            session_id,
-        } => {
-            let _ = app.emit("remote-plan-approve", json!({ "sessionId": session_id }));
-            send_msg(
-                ws,
-                &ServerMessage::rpc_ok(request_id, json!({ "ok": true, "sessionId": session_id })),
-            )
-            .await
-        }
         ClientMessage::ChatCancel {
             request_id,
             message_id,

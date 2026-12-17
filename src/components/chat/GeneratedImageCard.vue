@@ -14,12 +14,16 @@
         </span>
         {{ generatingLabel }}
       </p>
-      <div
-        v-for="slot in pendingSlots"
-        :key="slot"
-        class="generated-image-pending-frame"
-        :style="{ aspectRatio: pendingAspect }"
-      />
+      <div class="generated-image-pending-frames">
+        <div
+          v-for="slot in pendingSlots"
+          :key="slot"
+          class="generated-image-pending-frame"
+          :style="{ aspectRatio: pendingAspect }"
+        >
+          <ImageIcon :size="18" :stroke-width="1.75" aria-hidden="true" />
+        </div>
+      </div>
     </div>
     <div v-else-if="activity.status === 'error' && errorText" class="generated-image-error">
       <Markdown :content="errorMarkdown" />
@@ -182,7 +186,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Brush, Maximize2, Paintbrush, TextQuote } from "@lucide/vue";
+import { Brush, Image as ImageIcon, Maximize2, Paintbrush, TextQuote } from "@lucide/vue";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
 import Markdown from "@/components/chat/Markdown.vue";
 import { useGeneratedImagePaint } from "@/composables/chat/useGeneratedImagePaint";
@@ -354,19 +358,30 @@ async function saveAs(source: string) {
   width: fit-content;
   max-width: 100%;
 }
+.generated-image-card.running {
+  width: fit-content;
+  max-width: 100%;
+}
 .generated-image-pending {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  width: min(100%, 440px);
+  align-items: flex-start;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+}
+.generated-image-pending-frames {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 8px;
 }
 .generated-image-pending-label {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  color: var(--peek-text);
-  font-size: 15px;
+  color: var(--peek-muted);
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
 }
@@ -400,11 +415,20 @@ async function saveAs(source: string) {
 }
 .generated-image-pending-frame {
   position: relative;
+  display: grid;
+  place-items: center;
   overflow: hidden;
-  width: 100%;
-  max-height: 440px;
-  border-radius: 28px;
-  background: color-mix(in srgb, var(--peek-text) 5%, var(--peek-surface, #fff));
+  width: 168px;
+  max-width: 100%;
+  max-height: 220px;
+  border: 1px solid color-mix(in srgb, #3b82f6 18%, var(--peek-border));
+  border-radius: 16px;
+  background: color-mix(in srgb, #3b82f6 7%, var(--peek-surface, #f6f7f9));
+  color: color-mix(in srgb, #3b82f6 55%, var(--peek-muted));
+}
+.generated-image-pending-frame :deep(svg) {
+  position: relative;
+  z-index: 1;
 }
 .generated-image-pending-frame::after {
   content: "";
@@ -413,11 +437,9 @@ async function saveAs(source: string) {
   background: linear-gradient(
     100deg,
     transparent 0%,
-    transparent 32%,
-    color-mix(in srgb, #fff 55%, transparent) 42%,
-    #fff 50%,
-    color-mix(in srgb, #fff 55%, transparent) 58%,
-    transparent 68%,
+    transparent 36%,
+    color-mix(in srgb, #fff 42%, transparent) 50%,
+    transparent 64%,
     transparent 100%
   );
   transform: translateX(-120%);

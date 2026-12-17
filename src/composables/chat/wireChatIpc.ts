@@ -13,9 +13,6 @@ import {
   listenSettingsChanged,
   listenToolFinished,
   listenToolStarted,
-  listenTaskListUpdated,
-  listenPlanUpdated,
-  listenPlanModeChanged,
   listenFileOffer,
   listenUrlOffer,
 } from "@/services/ipc";
@@ -25,7 +22,6 @@ import { isPluginAgentSessionId } from "@/services/chat/pluginSession";
 import { createRafBatch } from "@/services/chat/rafBatch";
 import { recordToolActivityUsage } from "@/services/usage/resourceUsage";
 import { createLogger } from "@/services/logger";
-import { planApprovePrompt } from "@/services/chat/planProposal";
 import { useChatStore } from "@/stores/chat";
 import { useChatSessionsStore } from "@/stores/chatSessions";
 import { useSettingStore } from "@/stores/setting";
@@ -313,39 +309,12 @@ export async function wireChatIpc({
     chatStore.applyUrlOffer(payload, overlayDraftSessionId());
   });
 
-  await listenTaskListUpdated((payload) => {
-    const sessionId = resolveSessionId(payload.sessionId, overlayDraftSessionId());
-    if (!sessionId) return;
-    chatStore.setSessionTasks(sessionId, payload.tasks ?? []);
-  });
-
-  await listenPlanUpdated((payload) => {
-    const sessionId = resolveSessionId(payload.sessionId, overlayDraftSessionId());
-    if (!sessionId) return;
-    chatStore.setSessionPlan(sessionId, {
-      path: payload.path,
-      content: payload.content,
-    });
-  });
-
-  await listenPlanModeChanged((payload) => {
-    const sessionId = resolveSessionId(payload.sessionId, overlayDraftSessionId());
-    if (!sessionId) return;
-    const active = Boolean(payload.active);
-    const source = payload.source === "auto" ? "auto" : "manual";
-    chatStore.setSessionPlanMode(sessionId, active);
-    chatStore.setSessionPlanTrigger(sessionId, active ? source : "manual");
-    if (active && payload.source === "request") {
-      chatStore.setCompose(sessionId, { chatMode: "plan" });
-    }
-  });
-
-  // Companion ↔ desktop compose / plan sync (Remote Gateway).
+  // Companion ↔ desktop compose sync (Remote Gateway).
   try {
     await listen<{
       sessionId?: string;
       compose?: {
-        chatMode?: "ask" | "agent" | "plan" | "image";
+        chatMode?: "agent" | "image";
         toolApprovalMode?: "ask" | "auto" | "alwaysAllow";
         chatModel?: string;
         chatModelProvider?: string;
@@ -386,23 +355,6 @@ export async function wireChatIpc({
       // Companion rolled the turn back; mirror the desktop rewind's history reload.
       chatStore.clearSending(sessionId);
       void chatStore.loadHistory(sessionId);
-    });
-    await listen<{ sessionId?: string }>("remote-plan-approve", (event) => {
-      const sessionId = event.payload.sessionId;
-      if (!sessionId) {
-        return;
-      }
-      // Mirror desktop "批准并执行": leave plan gate and resume execution.
-      // Approval text is persisted into history / Companion inbox.
-      const planPath = chatStore.sessionPlans[sessionId]?.path;
-      void chatStore
-        .send(planApprovePrompt(settingStore.language, planPath), sessionId, {
-          resumePlan: true,
-          skipAutoPlan: true,
-        })
-        .then(() => {
-          chatStore.setCompose(sessionId, { chatMode: "agent" });
-        });
     });
   } catch (error) {
     log.warn("remote compose listeners unavailable", error);

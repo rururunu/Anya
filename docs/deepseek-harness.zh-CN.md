@@ -10,7 +10,7 @@ DeepSeek 模型在 Rust agent 入口使用独立的 dsh 工具注册表。普通
 
 另外 13 个映射使用 Anya 的宿主能力。`apply_patch` 复用补丁预览和检查点。`enter_worktree` 和 `exit_worktree` 切换当前会话的工作目录，退出后保留检出目录和分支。`office_convert`、`office_recalculate` 和 `office_render` 使用已安装的 Office 组件。`list_session`、`list_workspace` 和 `session_send_message` 接入桌面会话和工作区。`user_terminal_list` 和 `user_terminal_read` 读取当前聊天打开的用户终端。在普通会话中可以通过 `schedule_view` 和 `schedule_edit` 查看任务、修改时间、标题或指令、暂停、恢复或删除任务，创建和列举任务沿用 `manage_schedule`。每个任务都有独立对话，可以在侧栏「定时任务」中管理。归档或删除任务对话会移除该任务，归档或删除来源对话不影响执行。
 
-核心配置包含 `read`、`read_image`、`write`、`edit`、`glob`、`grep`、`pwsh`（Windows）或 `bash`、`job_output`、`job_list`、`job_kill`、`todo_write`、`ask_user_question`、`skill`、`web_search`、`web_fetch`、`subagent`、`present`、`exit_plan_mode`。缺少对应宿主能力时不公布该工具。已启用的 Anya 插件工具（`plugin_*`）、MCP 工具（`mcp__*`）和 `manage_plugin` 保留各自的 schema 与执行器，加入本轮 DeepSeek 工具列表；停用或不可用的工具仍不公布。
+核心配置包含 `read`、`read_image`、`write`、`edit`、`glob`、`grep`、`pwsh`（Windows）或 `bash`、`job_output`、`job_list`、`job_kill`、`todo_write`、`ask_user_question`、`skill`、`web_search`、`web_fetch`、`subagent`、`present`。缺少对应宿主能力时不公布该工具。已启用的 Anya 插件工具（`plugin_*`）、MCP 工具（`mcp__*`）和 `manage_plugin` 保留各自的 schema 与执行器，加入本轮 DeepSeek 工具列表；停用或不可用的工具仍不公布。
 
 生图聊天模式只向 DeepSeek 提供 Anya 的 `generate_image` 工具。dsh 适配保留它的 schema 和执行器，DeepSeek 提示词包含已选尺寸、质量、数量及风格要求。实际生图仍需在「设置 → 生图」配置提供商。
 

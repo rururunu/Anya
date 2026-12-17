@@ -373,6 +373,19 @@ fn finalize_generated_title(
     Ok(smart_truncate_title(&normalized, AI_TITLE_MAX_CHARS))
 }
 
+/// Accept a title returned beside a DeepSeek reply. Vague or empty text is ignored.
+pub(crate) fn accept_provider_session_title(raw: &str) -> Option<String> {
+    let cleaned = clean_ai_title(raw);
+    if cleaned.is_empty() || is_vague_title(&cleaned) {
+        return None;
+    }
+    let title = smart_truncate_title(
+        &normalize_session_title(&cleaned, MAX_TITLE_BYTES),
+        AI_TITLE_MAX_CHARS,
+    );
+    (!title.is_empty()).then_some(title)
+}
+
 fn now_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -407,6 +420,12 @@ pub fn spawn_auto_session_title(
     async_runtime::spawn(async move {
         match generate_session_title(provider, &trimmed, &trimmed).await {
             Ok(title) => {
+                if matches!(
+                    conversation.session_title_source(&session_id),
+                    Some(SessionTitleSource::User | SessionTitleSource::Auto)
+                ) {
+                    return;
+                }
                 conversation.set_session_title(
                     &session_id,
                     title.clone(),
@@ -464,6 +483,7 @@ pub async fn generate_session_title(
         temperature: Some(0.2),
         max_tokens: Some(256),
         suppress_thinking: false,
+        session_title: false,
     };
 
     let provider_task = async_runtime::spawn(async move { provider.stream(request, tx).await });
@@ -549,6 +569,16 @@ mod tests {
             clean_ai_title("# `useWorkbenchSessions` 重构"),
             "useWorkbenchSessions 重构"
         );
+    }
+
+    #[test]
+    fn provider_title_keeps_a_short_label_and_drops_vague_text() {
+        assert_eq!(
+            accept_provider_session_title("  北京明天天气。 ").as_deref(),
+            Some("北京明天天气")
+        );
+        assert_eq!(accept_provider_session_title("问题咨询"), None);
+        assert_eq!(accept_provider_session_title("   "), None);
     }
 
     #[test]

@@ -174,12 +174,10 @@ impl CompletionGate {
         self.require_share_deliverable = true;
     }
 
-    /// Capture path-like targets from the latest real user goal (skip plan-approve boilerplate).
+    /// Capture path-like targets from the latest real user goal.
     pub fn capture_goal_from_request(&mut self, request: &ChatRequest) {
         let Some(user) = request.messages.iter().rev().find(|message| {
-            message.role == Role::User
-                && !crate::runtime::tool::is_internal_feedback(&message.id)
-                && !is_plan_approve_boilerplate(&message.content)
+            message.role == Role::User && !crate::runtime::tool::is_internal_feedback(&message.id)
         }) else {
             return;
         };
@@ -371,7 +369,7 @@ impl CompletionGate {
         }
         if !matches!(
             outcome.tool_name.as_str(),
-            "update_tasks" | "save_plan" | "wait_for_shell" | "read_shell_output"
+            "update_tasks" | "wait_for_shell" | "read_shell_output"
         ) {
             use std::hash::{Hash, Hasher};
             let mut fingerprint = std::collections::hash_map::DefaultHasher::new();
@@ -943,14 +941,6 @@ fn extract_shell_command(arguments: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn is_plan_approve_boilerplate(content: &str) -> bool {
-    let trimmed = content.trim();
-    trimmed.starts_with("计划已批准")
-        || trimmed.to_ascii_lowercase().starts_with("plan approved")
-        || trimmed.contains("本回合写操作已解除限制")
-        || trimmed.contains("write tools are unlocked for this turn")
-}
-
 fn count_open_tasks_from_args(arguments: &str) -> Option<u32> {
     let value: serde_json::Value = serde_json::from_str(arguments).ok()?;
     let tasks = value.get("tasks")?.as_array()?;
@@ -1284,6 +1274,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             suppress_thinking: false,
+            session_title: false,
         }
     }
 
@@ -1495,44 +1486,6 @@ mod tests {
             }
             other => panic!("expected goal_coverage, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn skips_plan_approve_when_capturing_goals() {
-        let mut gate = CompletionGate::new();
-        let mut request = empty_request();
-        request.messages.push(ChatMessage {
-            id: "u1".into(),
-            session_id: "s".into(),
-            role: Role::User,
-            content: "Please edit `src/main.rs`".into(),
-            reasoning: None,
-            work_timeline: None,
-            tool_activities: None,
-            tool_calls: None,
-            tool_call_id: None,
-            name: None,
-            status: MessageStatus::Done,
-            timestamp: 0,
-            estimated_tokens: None,
-        });
-        request.messages.push(ChatMessage {
-            id: "u2".into(),
-            session_id: "s".into(),
-            role: Role::User,
-            content: "计划已批准。现在按批准的计划执行，本回合写操作已解除限制。".into(),
-            reasoning: None,
-            work_timeline: None,
-            tool_activities: None,
-            tool_calls: None,
-            tool_call_id: None,
-            name: None,
-            status: MessageStatus::Done,
-            timestamp: 1,
-            estimated_tokens: None,
-        });
-        gate.capture_goal_from_request(&request);
-        assert!(gate.goal_paths.iter().any(|p| p.contains("main.rs")));
     }
 
     #[test]

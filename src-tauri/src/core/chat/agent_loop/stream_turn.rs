@@ -188,6 +188,9 @@ pub async fn collect_stream_turn(
             StreamEvent::Usage(usage) => {
                 let _ = tx.send(StreamEvent::Usage(usage)).await;
             }
+            StreamEvent::SessionTitle(title) => {
+                let _ = tx.send(StreamEvent::SessionTitle(title)).await;
+            }
             StreamEvent::TurnComplete {
                 content: turn_content,
                 reasoning: turn_reasoning,

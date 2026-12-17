@@ -47,7 +47,7 @@ pub fn deepseek_model_is_disabled(settings: &AppSettings, model: &str) -> bool {
 
 pub fn deepseek_has_model(settings: &AppSettings, model: &str) -> bool {
     if settings.deepseek_models.is_empty() {
-        return matches!(model, "deepseek-chat" | "deepseek-reasoner");
+        return model == crate::models::settings::DEFAULT_CHAT_MODEL;
     }
     settings
         .deepseek_models
@@ -429,8 +429,9 @@ mod tests {
     #[test]
     fn deepseek_disabled_model_is_flagged_and_has_model_works() {
         let mut settings = AppSettings::default();
-        assert!(super::deepseek_has_model(&settings, "deepseek-chat"));
-        assert!(super::deepseek_has_model(&settings, "deepseek-reasoner"));
+        assert!(super::deepseek_has_model(&settings, "deepseek-flash"));
+        assert!(!super::deepseek_has_model(&settings, "deepseek-chat"));
+        assert!(!super::deepseek_has_model(&settings, "deepseek-reasoner"));
         assert!(!super::deepseek_has_model(&settings, "my-custom-model"));
         assert!(!super::deepseek_model_is_disabled(
             &settings,

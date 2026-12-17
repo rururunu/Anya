@@ -212,6 +212,13 @@ impl StreamManager {
                                 reasoning,
                                 error,
                             );
+                            fallback_official_session_title(
+                                &request,
+                                &conversation,
+                                &event_bus,
+                                &provider,
+                                &session_id,
+                            );
                         }
                         active_tasks
                             .lock()
@@ -294,6 +301,13 @@ impl StreamManager {
                     );
                 }
             }
+            fallback_official_session_title(
+                &request,
+                &conversation,
+                &event_bus,
+                &provider,
+                &session_id,
+            );
         });
     }
 
@@ -367,6 +381,36 @@ impl StreamManager {
         }
         Ok(())
     }
+}
+
+fn fallback_official_session_title(
+    request: &ChatRequest,
+    conversation: &Arc<ConversationManager>,
+    event_bus: &Arc<dyn EventBus>,
+    provider: &Arc<dyn AIProvider>,
+    session_id: &str,
+) {
+    if !request.session_title {
+        return;
+    }
+    if matches!(
+        conversation.session_title_source(session_id),
+        Some(crate::core::chat::session_title::SessionTitleSource::User)
+            | Some(crate::core::chat::session_title::SessionTitleSource::Auto)
+    ) {
+        return;
+    }
+    let Some(text) = conversation.primary_user_text_for_title(session_id) else {
+        return;
+    };
+    crate::core::chat::session_title::spawn_auto_session_title(
+        Arc::clone(conversation),
+        Arc::clone(event_bus),
+        Arc::clone(provider),
+        session_id.to_string(),
+        text,
+        true,
+    );
 }
 
 pub(super) fn epoch_still_active(

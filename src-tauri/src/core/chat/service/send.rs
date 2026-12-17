@@ -10,7 +10,7 @@ use crate::core::chat::prompt::{
     ImageModePolicy, PromptBuildInput, PromptBuilder, PromptPreferences,
 };
 use crate::core::chat::session_origin::{shared_session_origin_store, RequestOrigin};
-use crate::core::event::{BusEvent, PlanModeSource};
+use crate::core::event::BusEvent;
 use crate::core::runtime::{MessageStatus, Role, DEFAULT_SESSION_ID};
 use crate::core::workspace::Workspace;
 use crate::models::chat::ChatSendOverrides;
@@ -199,8 +199,8 @@ impl ChatService {
             MessageStatus::Pending,
         );
 
-        // Always persist the user turn (including plan approve) so Desktop /
-        // Companion history and the session inbox show the approval message.
+        // Always persist the user turn so Desktop / Companion history and the
+        // session inbox show it.
         self.conversation.append(&session_id, user_message.clone());
         self.conversation
             .append(&session_id, assistant_message.clone());
@@ -209,7 +209,6 @@ impl ChatService {
             session_id: session_id.clone(),
             user_message: user_message.clone(),
             assistant_message: assistant_message.clone(),
-            resume_plan: overrides.resume_plan,
         });
 
         // Memory recall may use `reqwest::blocking` — must not run on a tokio worker.
@@ -266,14 +265,7 @@ impl ChatService {
         };
         let _memory_decision = task_rules.memory_decision;
 
-        let mut history = self.conversation.messages(&session_id);
-        if overrides.resume_plan {
-            // Empty assistant is the stream target, not prompt history: trim it
-            // so the (already persisted) approval is the final user turn.
-            // Otherwise the empty assistant lands between turns and providers
-            // reject the request (approve & execute fails).
-            history = compact::trim_empty_assistant_tail(history);
-        }
+        let history = self.conversation.messages(&session_id);
         let settings = self
             .app_handle
             .as_ref()
@@ -298,7 +290,8 @@ impl ChatService {
         // Mid-turn auto-compact uses the same window; overshoot → compact & continue.
         let max_turn_tokens = context_window;
         let provider = self.resolve_provider(&overrides);
-        if user_turn_count == 1 {
+        let official_title = user_turn_count == 1 && provider.supports_official_session_title();
+        if user_turn_count == 1 && !official_title {
             super::super::session_title::spawn_auto_session_title(
                 Arc::clone(&self.conversation),
                 Arc::clone(&self.event_bus),
@@ -405,47 +398,6 @@ impl ChatService {
             .or_else(|| settings.as_ref().map(|settings| settings.chat_mode))
             .unwrap_or_default();
 
-        // Plan is only on when the user picked it, or when they accepted an
-        // in-turn `request_plan_mode` ask. Agent never silent-enters the gate.
-        let plan_store = crate::core::tools::plan_mode::shared_plan_mode_store();
-        let plan_was_active = plan_store.is_active(&session_id);
-        if overrides.resume_plan {
-            // Approve & execute: the backend owns the plan gate. Unlock writers
-            // here instead of relying on the frontend's set_plan_mode IPC
-            // landing first — a resume turn must always run unlocked.
-            if plan_was_active {
-                plan_store.set_active(&session_id, false);
-                self.emit_plan_mode_changed(&session_id, false, PlanModeSource::Manual);
-            }
-        } else {
-            match chat_mode {
-                ChatMode::Ask | ChatMode::Image => {
-                    if plan_was_active {
-                        plan_store.set_active(&session_id, false);
-                        self.emit_plan_mode_changed(&session_id, false, PlanModeSource::Manual);
-                    }
-                }
-                ChatMode::Plan => {
-                    if !plan_was_active {
-                        plan_store.set_active(&session_id, true);
-                        self.emit_plan_mode_changed(&session_id, true, PlanModeSource::Manual);
-                    }
-                }
-                ChatMode::Agent => {
-                    if plan_was_active {
-                        plan_store.set_active(&session_id, false);
-                        self.emit_plan_mode_changed(&session_id, false, PlanModeSource::Manual);
-                    }
-                }
-            }
-        }
-        let plan_mode = plan_store.is_active(&session_id);
-        // Always inject the Agent plan-request hint (when not already in Plan) so
-        // the policy suffix stays a stable prefix across turns. Heuristic gating
-        // used to add/remove this block per message and bust DeepSeek cache.
-        let suggest_plan_request =
-            chat_mode == ChatMode::Agent && !plan_mode && !overrides.skip_auto_plan;
-
         let image_mode_options = if chat_mode == ChatMode::Image {
             let incoming = overrides.image_gen.clone().unwrap_or_default();
             Some(crate::core::tools::image_mode::ImageModeOptions {
@@ -472,8 +424,6 @@ impl ChatService {
             reasoning_language: preferences.reasoning_language,
             collaboration_models,
             minimal_coding,
-            plan_mode,
-            suggest_plan_request,
             companion_origin: matches!(origin, RequestOrigin::Companion(_)),
             image_mode: image_mode_options.as_ref().map(ImageModePolicy::from),
         };
@@ -493,19 +443,7 @@ impl ChatService {
             provider: Some(provider.id().to_string()),
             preferences: &prompt_preferences,
         });
-        if overrides.resume_plan {
-            let plan_path =
-                crate::core::tools::plan_mode::shared_plan_mode_store().plan_path(&session_id);
-            if let Some(current) = request
-                .messages
-                .iter_mut()
-                .rev()
-                .find(|message| matches!(message.role, Role::User))
-            {
-                current.content =
-                    append_plan_checklist(&current.content, &self.tasks, plan_path.as_deref());
-            }
-        }
+        request.session_title = official_title;
 
         let turn = history
             .iter()
@@ -523,9 +461,8 @@ impl ChatService {
         );
 
         let tools = match chat_mode {
-            ChatMode::Ask => Arc::new(self.tools.ask_mode()),
             ChatMode::Image => Arc::new(self.tools.image_mode()),
-            ChatMode::Agent | ChatMode::Plan => Arc::clone(&self.tools),
+            ChatMode::Agent => Arc::clone(&self.tools),
         };
 
         // Per-conversation approval mode: register (or clear) the override for
@@ -657,74 +594,5 @@ impl ChatService {
                 );
             }
         }
-    }
-}
-
-fn append_plan_checklist(
-    content: &str,
-    tasks: &std::sync::Mutex<Vec<crate::core::tools::context::TaskItem>>,
-    plan_path: Option<&str>,
-) -> String {
-    let Ok(guard) = tasks.lock() else {
-        return content.to_string();
-    };
-    if guard.is_empty() {
-        return content.to_string();
-    }
-    // Name the file `save_plan` actually wrote: the default is derived from a
-    // timestamp + slug host-side, so `.anya/plan.md` would be a guess.
-    let plan_ref = match plan_path {
-        Some(path) => format!("previewed in sidebar / `{path}`"),
-        None => "previewed in the sidebar".to_string(),
-    };
-    let mut lines = vec![
-        content.trim_end().to_string(),
-        String::new(),
-        format!(
-            "[System] Plan approved. Execute strictly according to the approved plan proposal ({plan_ref}) and complete the following steps one by one. Mark each finished step with `complete_plan_step` and evidence (path or check command):"
-        ),
-    ];
-    for (index, task) in guard.iter().enumerate() {
-        lines.push(format!(
-            "{}. [{}] {}",
-            index + 1,
-            task.status,
-            task.content.trim()
-        ));
-    }
-    lines.join("\n")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::tools::context::TaskItem;
-
-    fn sample_tasks() -> std::sync::Mutex<Vec<TaskItem>> {
-        std::sync::Mutex::new(vec![TaskItem {
-            content: "wire the plan path".into(),
-            status: "pending".into(),
-            active_form: None,
-            level: 0,
-        }])
-    }
-
-    #[test]
-    fn plan_checklist_names_the_actual_plan_file() {
-        let out = append_plan_checklist(
-            "approved",
-            &sample_tasks(),
-            Some(".anya/plans/20260921-101500-fix-scroll.md"),
-        );
-        assert!(out.contains("previewed in sidebar / `.anya/plans/20260921-101500-fix-scroll.md`"));
-        assert!(!out.contains(".anya/plan.md"));
-        assert!(out.contains("1. [pending] wire the plan path"));
-    }
-
-    #[test]
-    fn plan_checklist_omits_the_path_when_unknown() {
-        let out = append_plan_checklist("approved", &sample_tasks(), None);
-        assert!(out.contains("(previewed in the sidebar)"));
-        assert!(!out.contains(".anya/plan.md"));
     }
 }

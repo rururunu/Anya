@@ -80,15 +80,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             reasoning,
             finish_reason,
         } => {
-            let waiting_plan = finish_reason.as_deref() != Some("cancelled")
-                && (crate::core::tools::plan_mode::shared_plan_mode_store()
-                    .is_awaiting_approval(session_id)
-                    || crate::core::tools::plan_mode::content_requests_plan_approval(content));
-            let state = if waiting_plan {
-                RemoteRunState::WaitingApproval
-            } else {
-                RemoteRunState::Idle
-            };
+            let state = RemoteRunState::Idle;
             update_task(
                 session_id,
                 Change::Finish {
@@ -103,7 +95,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
                 session_id,
                 message_id,
                 content,
-                waiting_plan,
+                false,
                 finish_reason.as_deref(),
             ) {
                 let device = origin.device_id().map(str::to_owned);
@@ -244,26 +236,6 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
                 data: json!({
                     "sessionId": session_id,
                     "tasks": tasks,
-                })
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
-            });
-        }
-        BusEvent::PlanModeChanged {
-            session_id,
-            active,
-            source,
-        } => {
-            if !*active {
-                super::resume_run_state_after_interaction(app, session_id);
-            }
-            broadcast_server_message(&ServerMessage::Event {
-                name: "session.planMode".into(),
-                data: json!({
-                    "sessionId": session_id,
-                    "active": active,
-                    "source": source,
                 })
                 .as_object()
                 .cloned()
@@ -503,10 +475,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
             result,
             success,
         } => {
-            // A plan-gate rejection ends the turn; do not leave Companion on
-            // Streaming ("回答中") until ChatFinished arrives.
-            let waiting =
-                !*success && result.contains(crate::core::tools::plan_mode::PLAN_GATE_BLOCKED);
+            let waiting = false;
             update_task(
                 session_id,
                 Change::ToolFinished {

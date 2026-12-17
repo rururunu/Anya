@@ -1,7 +1,6 @@
 <template>
   <ul
     class="command-list ask-user-list peek-scrollbar"
-    :class="{ 'plan-switch-list': planSwitch }"
     data-tauri-drag-region="false"
     role="listbox"
     :aria-label="ariaLabel"
@@ -9,21 +8,8 @@
   >
     <li class="picker-sticky-head">
       <div class="picker-meta">
-        <span class="picker-meta-label" :class="{ 'plan-switch': planSwitch }">
-          <ListChecks
-            v-if="planSwitch"
-            class="picker-meta-icon"
-            :size="13"
-            :stroke-width="2.25"
-            aria-hidden="true"
-          />
-          <CircleHelp
-            v-else
-            class="picker-meta-icon"
-            :size="13"
-            :stroke-width="2.25"
-            aria-hidden="true"
-          />
+        <span class="picker-meta-label">
+          <CircleHelp class="picker-meta-icon" :size="13" :stroke-width="2.25" aria-hidden="true" />
           {{ header }}
         </span>
         <span v-if="questionCount > 1" class="picker-meta-progress">
@@ -65,7 +51,6 @@
         v-else-if="optionLeadingIcon(option)"
         class="ask-leading"
         :class="{
-          'plan-accept': option.label === PLAN_SWITCH_ACCEPT_LABEL,
           'custom-active': Boolean(option.isSkip && customInputOpen),
         }"
         aria-hidden="true"
@@ -126,9 +111,8 @@
 
 <script setup lang="ts">
 import { nextTick, ref, watch, type Component, type ComponentPublicInstance } from "vue";
-import { Check, CircleHelp, ListChecks, PenLine, Sparkle } from "@lucide/vue";
+import { Check, CircleHelp, PenLine } from "@lucide/vue";
 import type { AskDisplayOption } from "@/types/chat";
-import { PLAN_SWITCH_ACCEPT_LABEL, PLAN_SWITCH_DECLINE_LABEL } from "@/services/chat/askUserAnswer";
 
 const props = withDefaults(
   defineProps<{
@@ -145,7 +129,6 @@ const props = withDefaults(
     selectedIndex: number;
     ariaLabel: string;
     isOptionSelected: (label: string) => boolean;
-    planSwitch?: boolean;
     customInputOpen?: boolean;
     customText?: string;
     customPlaceholder?: string;
@@ -177,9 +160,6 @@ function setCustomInputRef(el: Element | ComponentPublicInstance | null) {
 
 function optionLeadingIcon(option: AskDisplayOption): Component | undefined {
   if (option.isSkip) return PenLine;
-  if (!props.planSwitch) return undefined;
-  if (option.label === PLAN_SWITCH_ACCEPT_LABEL) return ListChecks;
-  if (option.label === PLAN_SWITCH_DECLINE_LABEL) return Sparkle;
   return undefined;
 }
 
@@ -313,15 +293,10 @@ watch(
   color: var(--peek-accent);
 }
 
-.picker-meta-label.plan-switch {
-  gap: 6px;
-}
-
 .picker-meta-icon {
   flex: none;
 }
 
-.ask-leading.plan-accept,
 .ask-leading.custom-active {
   color: var(--peek-accent);
 }

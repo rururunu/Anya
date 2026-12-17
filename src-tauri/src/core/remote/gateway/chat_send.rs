@@ -106,8 +106,6 @@ pub(super) async fn handle_chat_send(
         chat_mode: Some(compose.chat_mode),
         tool_approval_mode: Some(compose.tool_approval_mode),
         image_gen,
-        skip_auto_plan: false,
-        resume_plan: false,
     };
     let quick_ask = false;
     match state

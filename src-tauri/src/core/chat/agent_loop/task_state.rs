@@ -192,10 +192,7 @@ impl TaskState {
                                     .and_then(|id| self.evidence.get(id))
                                     .is_some_and(|e| {
                                         e.success
-                                            && !matches!(
-                                                e.tool.as_str(),
-                                                "update_tasks" | "save_plan"
-                                            )
+                                            && !matches!(e.tool.as_str(), "update_tasks")
                                             && e.versions.iter().all(|(path, version)| {
                                                 self.path_versions.get(path).unwrap_or(&0)
                                                     == version
@@ -354,6 +351,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             suppress_thinking: false,
+            session_title: false,
         }
     }
     #[test]

@@ -1,7 +1,10 @@
 //! Chat Completions and Responses API request bodies.
 
 mod convert;
+mod extras;
 mod reasoning;
+
+pub(crate) use extras::{is_official_deepseek_base, stamp_official_request};
 
 use serde_json::{json, Map, Value};
 

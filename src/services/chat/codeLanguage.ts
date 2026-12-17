@@ -27,7 +27,7 @@ const LANGUAGE_BY_EXTENSION: Record<string, CodeLanguageInfo> = {
   go: { id: "go", label: "Go", badge: "GO", family: "systems" },
   h: { id: "c", label: "C header", badge: "H", family: "systems" },
   hpp: { id: "cpp", label: "C++ header", badge: "H++", family: "systems" },
-  html: { id: "xml", label: "HTML", badge: "<>", family: "markup" },
+  html: { id: "html", label: "HTML", badge: "<>", family: "markup" },
   java: { id: "java", label: "Java", badge: "J", family: "systems" },
   js: {
     id: "javascript",
@@ -59,7 +59,7 @@ const LANGUAGE_BY_EXTENSION: Record<string, CodeLanguageInfo> = {
     family: "script",
   },
   tsx: { id: "typescript", label: "TypeScript JSX", badge: "TSX", family: "script" },
-  vue: { id: "xml", label: "Vue", badge: "V", family: "markup" },
+  vue: { id: "html", label: "Vue", badge: "V", family: "markup" },
   xml: { id: "xml", label: "XML", badge: "<>", family: "markup" },
   yaml: { id: "yaml", label: "YAML", badge: "YML", icon: "/file-icons/yaml.svg", family: "data" },
   yml: { id: "yaml", label: "YAML", badge: "YML", icon: "/file-icons/yaml.svg", family: "data" },

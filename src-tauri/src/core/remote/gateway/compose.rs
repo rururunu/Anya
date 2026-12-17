@@ -51,9 +51,7 @@ pub(super) async fn resolve_session_compose(
 /// Parses a companion chat mode string into the desktop enum.
 pub(super) fn parse_chat_mode(raw: Option<&str>) -> Option<crate::models::settings::ChatMode> {
     match raw? {
-        "ask" => Some(crate::models::settings::ChatMode::Ask),
-        "agent" => Some(crate::models::settings::ChatMode::Agent),
-        "plan" => Some(crate::models::settings::ChatMode::Plan),
+        "ask" | "agent" | "plan" => Some(crate::models::settings::ChatMode::Agent),
         "image" => Some(crate::models::settings::ChatMode::Image),
         _ => None,
     }

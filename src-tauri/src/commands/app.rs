@@ -1,4 +1,5 @@
 use tauri::AppHandle;
+use tauri_plugin_opener::OpenerExt;
 
 use crate::models::app_info::AppInfo;
 
@@ -9,15 +10,15 @@ pub fn apply_workbench_mica(app: AppHandle) -> bool {
     })
 }
 
+/// 在系统文件管理器中打开运行日志目录。
 #[tauri::command]
-pub fn open_runtime_log() -> Result<(), String> {
-    let path = crate::core::chat::telemetry::latest_runtime_log().map_err(|err| err.to_string())?;
-    // The rolling appender uses a date as the extension, so open the file as text.
-    std::process::Command::new("notepad.exe")
-        .arg(path)
-        .spawn()
-        .map(|_| ())
-        .map_err(|err| err.to_string())
+pub fn open_runtime_log(app: AppHandle) -> Result<(), String> {
+    let dir = crate::core::chat::telemetry::logs_dir()
+        .ok_or_else(|| "log directory is not ready".to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    app.opener()
+        .open_path(dir.display().to_string(), None::<String>)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

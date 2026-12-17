@@ -56,7 +56,7 @@ const defaultSettings: AppSettings = {
   imageModelProvider: "",
   imageProviders: [],
   imageStyleTemplates: [],
-  multimodalSplitAnalysis: true,
+  multimodalSplitAnalysis: false,
   largeContextEnabled: false,
   reasoningEffort: "low",
   reasoningLanguage: "auto",

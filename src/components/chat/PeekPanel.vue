@@ -127,7 +127,6 @@
               @branch="handleBranchMessage"
               @review-changes="openDiffSidebar"
               @review-file="openDiffSidebarFile"
-              @review-plan="openPlanSidebar"
               @inspect-subagent="openSubagentSidebar"
               @preview-image="handlePreviewImage"
               @edit-from-image="handleEditFromImage"
@@ -186,22 +185,6 @@
                       </TooltipTrigger>
                       <TooltipContent side="bottom" :side-offset="6">
                         {{ diffTabLabel }}
-                      </TooltipContent>
-                    </Tooltip>
-                    <Tooltip>
-                      <TooltipTrigger as-child>
-                        <button
-                          type="button"
-                          class="workspace-view-tab peek-card-tab"
-                          :class="{ active: sidebarTab === 'plan' }"
-                          :aria-label="planTabLabel"
-                          @click="selectSidebarTab('plan')"
-                        >
-                          <FileText :size="13" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" :side-offset="6">
-                        {{ planTabLabel }}
                       </TooltipContent>
                     </Tooltip>
                     <Tooltip>
@@ -309,13 +292,6 @@
                     embedded
                   />
                   <ReadCodeSidebar v-if="codePreview.selection" v-show="sidebarTab === 'code'" />
-                  <PlanPreviewSidebar
-                    v-show="sidebarTab === 'plan'"
-                    :session-id="activeSessionId"
-                    :messages="messages"
-                    :width="diffSidebarWidth"
-                    embedded
-                  />
                   <SubagentSidebar
                     v-show="sidebarTab === 'subagents'"
                     :activities="subagentActivities"
@@ -419,7 +395,6 @@ import {
   Bug,
   CircleAlert,
   FileDiff,
-  FileText,
   Image as ImageIcon,
   Minus,
   PanelRight,
@@ -442,7 +417,6 @@ import ChatInputBar, {
   type PathPermissionSession,
 } from "@/components/chat/ChatInputBar.vue";
 import CodeDiffSidebar from "@/components/chat/CodeDiffSidebar.vue";
-import PlanPreviewSidebar from "@/components/chat/PlanPreviewSidebar.vue";
 import AgentDebugPanel from "@/components/chat/AgentDebugPanel.vue";
 import SubagentSidebar from "@/components/chat/SubagentSidebar.vue";
 import SubagentIcon from "@/components/chat/SubagentIcon.vue";
@@ -628,7 +602,6 @@ const checkpoints = ref<CheckpointInfo[]>([]);
 const historySessions = ref<ChatSessionSummary[] | null>(null);
 const PUBLIC_HISTORY_LIMIT = 10;
 const diffSidebarOpen = ref(false);
-const planSidebarOpen = ref(false);
 const subagentSidebarOpen = ref(false);
 const runtimeSidebarOpen = ref(false);
 const imageSidebarOpen = ref(false);
@@ -639,13 +612,12 @@ const openedSubagentIds = ref<string[]>([]);
 const selectedSubagentId = ref("");
 const diffFocusPath = ref("");
 const diffFocusAt = ref(0);
-type SidebarTab = "diff" | "plan" | "subagents" | "runtime" | "image" | (string & {});
+type SidebarTab = "diff" | "subagents" | "runtime" | "image" | (string & {});
 const sidebarTab = ref<SidebarTab>("diff");
 const pluginSidebarOpen = ref(false);
 const sidebarOpen = computed(
   () =>
     diffSidebarOpen.value ||
-    planSidebarOpen.value ||
     subagentSidebarOpen.value ||
     runtimeSidebarOpen.value ||
     imageSidebarOpen.value ||
@@ -694,7 +666,6 @@ const runningSubagentCount = computed(
 const subagentTabLabel = computed(() => tr(settingStore.language, "sidebar.subagents"));
 const imageTabLabel = computed(() => tr(settingStore.language, "sidebar.image"));
 const diffTabLabel = computed(() => tr(settingStore.language, "sidebar.diff"));
-const planTabLabel = computed(() => tr(settingStore.language, "planProposalTitle"));
 const runtimeTabLabel = computed(() => tr(settingStore.language, "sidebar.runtime"));
 const sidebarViewsLabel = computed(() => tr(settingStore.language, "sidebar.views"));
 const sidebarCloseLabel = computed(() => tr(settingStore.language, "sidebar.close"));
@@ -910,7 +881,6 @@ function selectSidebarTab(tab: SidebarTab) {
   }
   sidebarTab.value = tab;
   diffSidebarOpen.value = tab === "diff";
-  planSidebarOpen.value = tab === "plan";
   subagentSidebarOpen.value = tab === "subagents";
   runtimeSidebarOpen.value = tab === "runtime";
   imageSidebarOpen.value = tab === "image";
@@ -920,14 +890,9 @@ function selectSidebarTab(tab: SidebarTab) {
   emitComposerLayout();
 }
 
-function openPlanSidebar() {
-  selectSidebarTab("plan");
-}
-
 function closeSidebar() {
   if (!sidebarOpen.value) return;
   diffSidebarOpen.value = false;
-  planSidebarOpen.value = false;
   subagentSidebarOpen.value = false;
   runtimeSidebarOpen.value = false;
   imageSidebarOpen.value = false;
@@ -1448,7 +1413,7 @@ async function handleBranchMessage(messageId: string) {
       chatStore.setCompose(summary.sessionId, {
         chatModel: sourceCompose.chatModel,
         chatModelProvider: sourceCompose.chatModelProvider,
-        chatMode: sourceCompose.chatMode === "plan" ? "agent" : sourceCompose.chatMode,
+        chatMode: sourceCompose.chatMode,
         toolApprovalMode: sourceCompose.toolApprovalMode,
         imageGen: sourceCompose.imageGen,
       });

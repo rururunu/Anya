@@ -243,6 +243,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             suppress_thinking: false,
+            session_title: false,
         }
     }
 

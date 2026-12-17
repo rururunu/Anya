@@ -2,8 +2,8 @@
 
 .markdown-body .hljs-comment,
 .markdown-body .hljs-quote,
-.file-diff-body .hljs-comment,
-.file-diff-body .hljs-quote {
+.code-syntax .hljs-comment,
+.code-syntax .hljs-quote {
   color: var(--peek-syntax-comment);
   font-style: italic;
 }
@@ -12,10 +12,10 @@
 .markdown-body .hljs-selector-tag,
 .markdown-body .hljs-literal,
 .markdown-body .hljs-type,
-.file-diff-body .hljs-keyword,
-.file-diff-body .hljs-selector-tag,
-.file-diff-body .hljs-type,
-.file-diff-body .hljs-literal {
+.code-syntax .hljs-keyword,
+.code-syntax .hljs-selector-tag,
+.code-syntax .hljs-type,
+.code-syntax .hljs-literal {
   color: var(--peek-syntax-keyword);
 }
 
@@ -23,17 +23,17 @@
 .markdown-body .hljs-regexp,
 .markdown-body .hljs-addition,
 .markdown-body .hljs-attribute,
-.file-diff-body .hljs-string,
-.file-diff-body .hljs-regexp,
-.file-diff-body .hljs-attribute {
+.code-syntax .hljs-string,
+.code-syntax .hljs-regexp,
+.code-syntax .hljs-attribute {
   color: var(--peek-syntax-string);
 }
 
 .markdown-body .hljs-number,
 .markdown-body .hljs-symbol,
 .markdown-body .hljs-bullet,
-.file-diff-body .hljs-number,
-.file-diff-body .hljs-symbol {
+.code-syntax .hljs-number,
+.code-syntax .hljs-symbol {
   color: var(--peek-syntax-number);
 }
 
@@ -41,18 +41,18 @@
 .markdown-body .hljs-section,
 .markdown-body .hljs-name,
 .markdown-body .hljs-function .hljs-title,
-.file-diff-body .hljs-title,
-.file-diff-body .hljs-section,
-.file-diff-body .hljs-built_in,
-.file-diff-body .hljs-name {
+.code-syntax .hljs-title,
+.code-syntax .hljs-section,
+.code-syntax .hljs-built_in,
+.code-syntax .hljs-name {
   color: var(--peek-syntax-function);
 }
 
 .markdown-body .hljs-variable,
 .markdown-body .hljs-template-variable,
 .markdown-body .hljs-params,
-.file-diff-body .hljs-variable,
-.file-diff-body .hljs-params {
+.code-syntax .hljs-variable,
+.code-syntax .hljs-params {
   color: var(--peek-syntax-variable);
 }
 
@@ -63,21 +63,21 @@
 .markdown-body .hljs-selector-attr,
 .markdown-body .hljs-selector-class,
 .markdown-body .hljs-selector-id,
-.file-diff-body .hljs-meta,
-.file-diff-body .hljs-link,
-.file-diff-body .hljs-attr {
+.code-syntax .hljs-meta,
+.code-syntax .hljs-link,
+.code-syntax .hljs-attr {
   color: var(--peek-syntax-type);
 }
 
 .markdown-body .hljs-punctuation,
 .markdown-body .hljs-operator,
-.file-diff-body .hljs-punctuation,
-.file-diff-body .hljs-operator {
+.code-syntax .hljs-punctuation,
+.code-syntax .hljs-operator {
   color: var(--peek-syntax-operator);
 }
 
 .markdown-body .hljs-property,
-.file-diff-body .hljs-property {
+.code-syntax .hljs-property {
   color: var(--peek-syntax-property);
 }
 

@@ -11,8 +11,8 @@ use super::errors::map_read_error;
 use super::responses::{append_delta, json_index, ResponsesTick};
 use super::sse::next_sse_line;
 use super::types::{
-    StreamReadOutcome, ToolCallBuilder, STREAM_IDLE_TIMEOUT, USER_STREAM_INTERRUPTED,
-    USER_STREAM_STALLED,
+    remember_session_title, StreamReadOutcome, ToolCallBuilder, STREAM_IDLE_TIMEOUT,
+    USER_STREAM_INTERRUPTED, USER_STREAM_STALLED,
 };
 
 pub(super) async fn read_anthropic_sse_stream(
@@ -140,6 +140,9 @@ pub(super) async fn read_anthropic_sse_stream(
         outcome.finish_reason = Some("tool_calls".into());
     }
 
+    if let Some(title) = outcome.session_title.clone() {
+        let _ = tx.send(StreamEvent::SessionTitle(title)).await;
+    }
     let _ = tx
         .send(StreamEvent::TurnComplete {
             content,
@@ -278,6 +281,10 @@ fn apply_anthropic_event(
             }
         }
         "message_delta" => {
+            remember_session_title(
+                &mut outcome.session_title,
+                event.pointer("/delta/title").and_then(Value::as_str),
+            );
             if let Some(reason) = event
                 .pointer("/delta/stop_reason")
                 .and_then(Value::as_str)

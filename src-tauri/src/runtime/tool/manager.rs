@@ -49,12 +49,10 @@ impl ToolManager {
 
     /// Model-facing schemas for one request.
     ///
-    /// Image mode → only `generate_image`. Otherwise the registry behind this
-    /// manager (Ask spawn already uses `ask_mode()`, Agent/Plan use the full
-    /// set). Do **not** shrink Agent schemas via `is_question_only_request`:
-    /// that froze a read-only allowlist while the system prompt still told the
-    /// model to `write_file` / `run_shell`, producing `not allowed in the
-    /// current tool set` on every write channel.
+    /// Image mode → only `generate_image`. Otherwise the full registry behind
+    /// this manager. Do **not** shrink Agent schemas via a question-only
+    /// heuristic: that froze a read-only allowlist while the system prompt still
+    /// told the model to `write_file` / `run_shell`.
     pub fn schemas_for_request(&self, request: &ChatRequest, session_id: &str) -> Arc<[Value]> {
         let _ = request;
         if crate::core::tools::image_mode::is_image_mode(session_id) {
@@ -153,13 +151,6 @@ impl ToolManager {
     pub fn read_only(&self) -> Self {
         Self {
             registry: Arc::new(self.registry.filter_read_only()),
-            dsh: self.dsh,
-        }
-    }
-
-    pub fn ask_mode(&self) -> Self {
-        Self {
-            registry: Arc::new(self.registry.filter_for_ask_mode()),
             dsh: self.dsh,
         }
     }
@@ -526,6 +517,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             suppress_thinking: false,
+            session_title: false,
         };
         let empty = std::collections::HashSet::new();
         let full = manager.focused_schemas(&request, &sid, &empty);
@@ -536,14 +528,6 @@ mod tests {
         assert!(full
             .iter()
             .any(|schema| schema["function"]["name"] == "write_file"));
-        // Plan gate must not shrink schemas (authorize blocks writers instead).
-        let plans = crate::core::tools::plan_mode::shared_plan_mode_store();
-        plans.set_active(&sid, true);
-        assert!(manager
-            .focused_schemas(&request, &sid, &empty)
-            .iter()
-            .any(|schema| schema["function"]["name"] == "write_file"));
-        plans.set_active(&sid, false);
     }
 
     #[test]
@@ -597,6 +581,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             suppress_thinking: false,
+            session_title: false,
         };
         assert!(
             is_question_only_request(&request),

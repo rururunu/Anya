@@ -303,9 +303,6 @@ fn read_only_effect(tool: &dyn Tool, args: &Value) -> bool {
                 | "todo_write"
                 | "run_subagent"
                 | "subagent"
-                | "request_plan_mode"
-                | "enter_plan_mode"
-                | "exit_plan_mode"
         )
         || (tool.name() == "manage_plugin"
             && matches!(

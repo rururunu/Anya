@@ -26,6 +26,7 @@ fn sample_request(messages: Vec<ChatMessage>) -> ChatRequest {
         temperature: None,
         max_tokens: None,
         suppress_thinking: false,
+        session_title: false,
     }
 }
 

@@ -322,7 +322,7 @@ pub fn load_settings(app: &AppHandle) -> AppSettings {
     }
     let before_pins = settings.mcp_servers.clone();
     let timeout_migrated = migrate_shell_timeout(&mut settings);
-    let mut settings = normalize_settings(settings);
+    let (mut settings, deepseek_changed) = normalize_settings(settings);
     let mut migrated_backgrounds = false;
     let mut converted = settings.clone();
     match materialize_background_images(&mut converted, &path.with_file_name("theme-backgrounds")) {
@@ -333,7 +333,11 @@ pub fn load_settings(app: &AppHandle) -> AppSettings {
         Err(error) => tracing::warn!(%error, "embedded theme backgrounds could not be migrated"),
     }
     // Persist package-pin migrations so disk matches the runtime spawn args.
-    if settings.mcp_servers != before_pins || timeout_migrated || migrated_backgrounds {
+    if settings.mcp_servers != before_pins
+        || timeout_migrated
+        || migrated_backgrounds
+        || deepseek_changed
+    {
         if let Err(error) = persist_settings(app, &settings) {
             tracing::warn!(%error, "migrated settings could not be persisted");
         }
@@ -357,15 +361,15 @@ fn migrate_shell_timeout(settings: &mut AppSettings) -> bool {
     true
 }
 
-fn normalize_settings(mut settings: AppSettings) -> AppSettings {
-    settings.migrate_legacy_deepseek_models();
+fn normalize_settings(mut settings: AppSettings) -> (AppSettings, bool) {
+    let deepseek_changed = settings.migrate_legacy_deepseek_models();
     settings.primary_hotkey =
         crate::services::hotkey::normalize_primary_hotkey(&settings.primary_hotkey);
     settings.secondary_hotkey =
         crate::services::hotkey::normalize_hotkey(&settings.secondary_hotkey);
     // Pin mcp-remote package versions so OAuth token dirs stay stable across launches.
     let _ = crate::core::mcp::normalize_mcp_servers(&mut settings.mcp_servers);
-    settings
+    (settings, deepseek_changed)
 }
 
 pub fn persist_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), String> {
@@ -413,7 +417,7 @@ fn commit_update<R>(
         .clone();
     let mut next = previous.clone();
     let result = change(&mut next)?;
-    let next = normalize_settings(next);
+    let (next, _) = normalize_settings(next);
     if next != previous {
         persist(&next)?;
         *state.settings.lock().map_err(|error| error.to_string())? = next.clone();

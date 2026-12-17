@@ -173,17 +173,32 @@ pub enum ChatPageStyle {
     Stream,
 }
 
-/// Chat interaction mode: Agent can mutate; Ask is read-only; Plan drafts
-/// first and blocks writers until the user approves; Image generates a picture
-/// on every turn.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
+/// Chat interaction mode: Agent can mutate; Image generates a picture on every
+/// turn. Stored `ask` and `plan` values load as Agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ChatMode {
     #[default]
     Agent,
-    Ask,
-    Plan,
     Image,
+}
+
+impl Serialize for ChatMode {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(match self {
+            Self::Image => "image",
+            Self::Agent => "agent",
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for ChatMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "image" => Self::Image,
+            _ => Self::Agent,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -506,7 +521,7 @@ pub struct AppSettings {
     /// `restrictedShell`. Frontend can display and clear it.
     #[serde(default)]
     pub pending_restricted_shell_upgrade_notice: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "default_false")]
     pub multimodal_split_analysis: bool,
     /// When true, use a 1M-token context window for compaction / turn budgets.
     /// Off (the default) uses a 258k ceiling, still capped by the model.
@@ -557,8 +572,14 @@ fn default_onboarding_completed_existing() -> bool {
     true
 }
 
+pub const DEFAULT_CHAT_MODEL: &str = "deepseek-flash";
+
+pub fn is_retired_deepseek_model(model: &str) -> bool {
+    matches!(model, "deepseek-chat" | "deepseek-reasoner")
+}
+
 fn default_chat_model() -> String {
-    "deepseek-flash".to_string()
+    DEFAULT_CHAT_MODEL.to_string()
 }
 
 fn default_reasoning_effort() -> ReasoningEffort {
@@ -741,7 +762,7 @@ impl Default for AppSettings {
             shell_stall_timeout_secs: default_shell_stall_timeout_secs(),
             auto_verify_after_edits: true,
             pending_restricted_shell_upgrade_notice: false,
-            multimodal_split_analysis: true,
+            multimodal_split_analysis: false,
             large_context_enabled: false,
             zoom: 100,
             hardware_acceleration_enabled: false,
@@ -795,32 +816,54 @@ fn default_lsp_servers() -> Vec<LspServerConfig> {
 
 impl AppSettings {
     /// Fold legacy `deepseek_disabled_models` / `deepseek_custom_models` strings into the
-    /// structured entries, then clear them so the next persist drops the legacy keys.
-    pub fn migrate_legacy_deepseek_models(&mut self) {
-        if self.deepseek_disabled_models.trim().is_empty()
-            && self.deepseek_custom_models.trim().is_empty()
+    /// structured entries, then drop retired DeepSeek model ids.
+    pub fn migrate_legacy_deepseek_models(&mut self) -> bool {
+        let mut changed = false;
+        if !self.deepseek_disabled_models.trim().is_empty()
+            || !self.deepseek_custom_models.trim().is_empty()
         {
-            return;
-        }
-        let to_set = |raw: &str| -> std::collections::HashSet<String> {
-            raw.split([',', '\n'])
-                .map(str::trim)
-                .filter(|id| !id.is_empty())
-                .map(str::to_string)
-                .collect()
-        };
-        let disabled = to_set(&self.deepseek_disabled_models);
-        let custom = to_set(&self.deepseek_custom_models);
-        for entry in &mut self.deepseek_models {
-            if disabled.contains(&entry.id) {
-                entry.disabled = true;
+            let to_set = |raw: &str| -> std::collections::HashSet<String> {
+                raw.split([',', '\n'])
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            };
+            let disabled = to_set(&self.deepseek_disabled_models);
+            let custom = to_set(&self.deepseek_custom_models);
+            for entry in &mut self.deepseek_models {
+                if disabled.contains(&entry.id) {
+                    entry.disabled = true;
+                }
+                if custom.contains(&entry.id) {
+                    entry.custom = true;
+                }
             }
-            if custom.contains(&entry.id) {
-                entry.custom = true;
-            }
+            self.deepseek_disabled_models.clear();
+            self.deepseek_custom_models.clear();
+            changed = true;
         }
-        self.deepseek_disabled_models.clear();
-        self.deepseek_custom_models.clear();
+        let retired = self.retire_superseded_deepseek_models();
+        changed || retired
+    }
+
+    /// Remove `deepseek-chat` / `deepseek-reasoner` and move a built-in selection to flash.
+    fn retire_superseded_deepseek_models(&mut self) -> bool {
+        let before = self.deepseek_models.len();
+        self.deepseek_models
+            .retain(|entry| !is_retired_deepseek_model(&entry.id));
+        let mut changed = self.deepseek_models.len() != before;
+        let provider = self.chat_model_provider.trim();
+        if is_retired_deepseek_model(self.chat_model.trim())
+            && (provider.is_empty() || provider == "deepseek")
+        {
+            self.chat_model = default_chat_model();
+            changed = true;
+        }
+        let collab_before = self.collaboration_models.len();
+        self.collaboration_models
+            .retain(|id| !is_retired_deepseek_model(id));
+        changed || self.collaboration_models.len() != collab_before
     }
 
     pub fn merge(&self, patch: AppSettingsPatch) -> Self {
@@ -1346,12 +1389,9 @@ mod tests {
             .iter()
             .all(|entry| !entry.disabled && !entry.custom));
 
-        settings.migrate_legacy_deepseek_models();
-        let chat = &settings.deepseek_models[0];
-        assert_eq!(chat.id, "deepseek-chat");
-        assert!(chat.disabled);
-        assert!(!chat.custom);
-        let finetune = &settings.deepseek_models[1];
+        assert!(settings.migrate_legacy_deepseek_models());
+        assert_eq!(settings.deepseek_models.len(), 1);
+        let finetune = &settings.deepseek_models[0];
         assert_eq!(finetune.id, "my-finetune");
         assert!(finetune.disabled);
         assert!(finetune.custom);
@@ -1360,7 +1400,53 @@ mod tests {
         let persisted = serde_json::to_value(&settings).expect("serialize");
         assert!(persisted.get("deepseekDisabledModels").is_none());
         assert!(persisted.get("deepseekCustomModels").is_none());
-        assert_eq!(persisted["deepseekModels"][1]["id"], "my-finetune");
-        assert_eq!(persisted["deepseekModels"][1]["custom"], true);
+        assert_eq!(persisted["deepseekModels"][0]["id"], "my-finetune");
+        assert_eq!(persisted["deepseekModels"][0]["custom"], true);
+    }
+
+    #[test]
+    fn retired_deepseek_chat_models_are_removed() {
+        let mut settings = AppSettings {
+            chat_model: "deepseek-reasoner".into(),
+            chat_model_provider: String::new(),
+            deepseek_models: vec![
+                super::ProviderModelEntry {
+                    id: "deepseek-chat".into(),
+                    disabled: false,
+                    custom: false,
+                },
+                super::ProviderModelEntry {
+                    id: "deepseek-flash".into(),
+                    disabled: false,
+                    custom: false,
+                },
+                super::ProviderModelEntry {
+                    id: "deepseek-reasoner".into(),
+                    disabled: true,
+                    custom: true,
+                },
+            ],
+            collaboration_models: vec!["deepseek-chat".into(), "deepseek-v4-pro".into()],
+            ..AppSettings::default()
+        };
+        assert!(settings.migrate_legacy_deepseek_models());
+        assert_eq!(settings.chat_model, "deepseek-flash");
+        assert_eq!(
+            settings
+                .deepseek_models
+                .iter()
+                .map(|entry| entry.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["deepseek-flash"]
+        );
+        assert_eq!(
+            settings.collaboration_models,
+            vec!["deepseek-v4-pro".to_string()]
+        );
+
+        settings.chat_model = "deepseek-chat".into();
+        settings.chat_model_provider = "relay".into();
+        assert!(!settings.migrate_legacy_deepseek_models());
+        assert_eq!(settings.chat_model, "deepseek-chat");
     }
 }

@@ -15,7 +15,6 @@ fn main() -> ExitCode {
     let mut options = EvalOptions {
         challenges: true,
         compact: true,
-        plan_mode: false,
         tasks_dir: PathBuf::from("eval/tasks"),
         results_dir: PathBuf::from("eval/results"),
         filter: None,
@@ -37,7 +36,6 @@ fn main() -> ExitCode {
             "--include-office" => options.include_office = true,
             "--no-challenge" => options.challenges = false,
             "--no-compact" => options.compact = false,
-            "--plan-mode" => options.plan_mode = true,
             "--tasks" => {
                 i += 1;
                 options.tasks_dir = PathBuf::from(args.get(i).expect("--tasks needs a path"));
@@ -60,7 +58,7 @@ fn main() -> ExitCode {
             }
             "--help" | "-h" => {
                 eprintln!(
-                    "anya-eval [--live (ANYA_EVAL_ENDPOINT, ANYA_EVAL_MODEL, ANYA_EVAL_API_KEY)] [--tasks DIR] [--results DIR] [--filter ID] [--seeds N] [--no-challenge] [--no-compact] [--plan-mode] [--include-office]"
+                    "anya-eval [--live (ANYA_EVAL_ENDPOINT, ANYA_EVAL_MODEL, ANYA_EVAL_API_KEY)] [--tasks DIR] [--results DIR] [--filter ID] [--seeds N] [--no-challenge] [--no-compact] [--include-office]"
                 );
                 return ExitCode::SUCCESS;
             }
@@ -87,13 +85,12 @@ fn main() -> ExitCode {
     match report {
         Ok(report) => {
             println!(
-                "pass_rate={:.1}% passed={} failed={} challenges={} compact={} plan_mode={}",
+                "pass_rate={:.1}% passed={} failed={} challenges={} compact={}",
                 report.pass_rate * 100.0,
                 report.passed,
                 report.failed,
                 report.options.challenges,
                 report.options.compact,
-                report.options.plan_mode
             );
             for result in &report.results {
                 if !result.passed {

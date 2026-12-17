@@ -7,8 +7,7 @@
   >
     <header class="ask-heading">
       <span class="ask-icon">
-        <ListChecks v-if="askIsPlanSwitch" :size="16" aria-hidden="true" />
-        <CircleHelp v-else :size="16" aria-hidden="true" />
+        <CircleHelp :size="16" aria-hidden="true" />
       </span>
       <span class="ask-heading-text">{{ activeAskQuestion.header }}</span>
       <span v-if="askQuestionCount > 1" class="ask-progress">
@@ -78,7 +77,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, toRef, useId } from "vue";
-import { Check, CircleHelp, ListChecks, PenLine } from "@lucide/vue";
+import { Check, CircleHelp, PenLine } from "@lucide/vue";
 import { useAskUserFlow, type AskUserSession } from "@/composables/chat/useAskUserFlow";
 import { tr } from "@/services/i18n";
 import type { AskDisplayOption } from "@/types/chat";
@@ -99,7 +98,6 @@ const {
   activeAskOptions,
   askCustomInputOpen,
   askCustomText,
-  askIsPlanSwitch,
   askQuestionCount,
   askQuestionIndex,
   askSelectedCount,
@@ -120,7 +118,7 @@ const {
 });
 
 const presetOptions = computed(() => activeAskOptions.value.filter((option) => !option.isSkip));
-const showCustomButton = computed(() => !askIsPlanSwitch.value && presetOptions.value.length > 0);
+const showCustomButton = computed(() => presetOptions.value.length > 0);
 
 async function submit(answer: string) {
   submitError.value = "";

@@ -1,13 +1,7 @@
 <template>
   <section class="ask-answer-card" role="status" :aria-label="label">
     <div class="ask-answer-header">
-      <component
-        :is="planSwitch ? ListChecks : CircleHelp"
-        class="ask-answer-icon"
-        :size="14"
-        :stroke-width="2"
-        aria-hidden="true"
-      />
+      <CircleHelp class="ask-answer-icon" :size="14" :stroke-width="2" aria-hidden="true" />
       <span class="ask-answer-title">{{ label }}</span>
     </div>
 
@@ -54,23 +48,19 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { Check, CircleHelp, ListChecks } from "@lucide/vue";
+import { Check, CircleHelp } from "@lucide/vue";
 import { useSettingStore } from "@/stores/setting";
 import type { AskUserAnswerItem } from "@/types/chat";
 import { tr } from "@/services/i18n";
-import { isPlanSwitchAsk } from "@/services/chat/askUserAnswer";
 
-const props = defineProps<{
+defineProps<{
   items: AskUserAnswerItem[];
 }>();
 
 const settingStore = useSettingStore();
 const { language } = storeToRefs(settingStore);
 
-const planSwitch = computed(() => isPlanSwitchAsk(props.items));
-const label = computed(() =>
-  planSwitch.value ? tr(language.value, "chatModePlan") : tr(language.value, "answers"),
-);
+const label = computed(() => tr(language.value, "answers"));
 const supplementText = computed(() => tr(language.value, "customAnswer"));
 
 function promptFor(item: AskUserAnswerItem) {

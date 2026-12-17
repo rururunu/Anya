@@ -6,14 +6,10 @@
       'has-titlebar-portrait': showTitlebarPortrait,
       'is-docking-portrait': dockingPortrait,
       'chat-under-titlebar':
-        !settingsOpen &&
-        settingStore.chatPageStyle === 'chat' &&
-        !pluginMainView &&
-        !viewingSubagent,
+        settingStore.chatPageStyle === 'chat' && !pluginMainView && !viewingSubagent,
       'has-custom-bg': hasCustomBg,
       'navigation-closed': !navigationOpen,
       'navigation-resizing': navigationResizing,
-      'is-settings': settingsOpen,
       'is-maximized': isMaximized,
     }"
     :data-theme="builtInTheme"
@@ -83,116 +79,95 @@
       <WorkbenchLoading v-if="initializing" />
     </Transition>
     <header class="titlebar titlebar-compact" data-tauri-drag-region>
-      <template v-if="settingsOpen">
-        <div class="titlebar-leading titlebar-navigation" data-tauri-drag-region>
-          <button
-            type="button"
-            class="titlebar-back"
-            data-tauri-drag-region="false"
-            :title="labels.backToChat"
-            :aria-label="labels.backToChat"
-            @click="closeSettings"
-          >
-            <ArrowLeft :size="15" />
-            <span>{{ labels.backToChat }}</span>
-          </button>
+      <div class="titlebar-leading titlebar-navigation" data-tauri-drag-region>
+        <button
+          type="button"
+          class="icon-button nav-toggle"
+          data-tauri-drag-region="false"
+          :title="navigationOpen ? labels.closeNavigation : labels.openNavigation"
+          :aria-label="navigationOpen ? labels.closeNavigation : labels.openNavigation"
+          :aria-pressed="navigationOpen"
+          @click="navigationOpen = !navigationOpen"
+        >
+          <PanelLeft :size="15" />
+        </button>
+        <button
+          type="button"
+          class="icon-button navigation-search-button"
+          data-tauri-drag-region="false"
+          :title="searchLabels.open"
+          :aria-label="searchLabels.open"
+          @click.stop="openSearchPalette"
+        >
+          <Search :size="16" />
+        </button>
+      </div>
+      <div class="titlebar-conversation" data-tauri-drag-region>
+        <div class="titlebar-message-mode">
+          <ChatPageStyleSwitch />
         </div>
-
-        <div class="titlebar-context" data-tauri-drag-region>
-          <span class="titlebar-title-group">{{ activeTitle }}</span>
-        </div>
-      </template>
-      <template v-else>
-        <div class="titlebar-leading titlebar-navigation" data-tauri-drag-region>
-          <button
-            type="button"
-            class="icon-button nav-toggle"
-            data-tauri-drag-region="false"
-            :title="navigationOpen ? labels.closeNavigation : labels.openNavigation"
-            :aria-label="navigationOpen ? labels.closeNavigation : labels.openNavigation"
-            :aria-pressed="navigationOpen"
-            @click="navigationOpen = !navigationOpen"
+        <div class="titlebar-conversation-center" data-tauri-drag-region>
+          <div
+            v-if="hasConversationMessages || viewingSubagent || pluginMainView"
+            ref="titleCapsuleRef"
+            class="titlebar-title-group"
+            :title="titlebarTooltip"
+            data-tauri-drag-region="deep"
           >
-            <PanelLeft :size="15" />
-          </button>
-          <button
-            type="button"
-            class="icon-button navigation-search-button"
-            data-tauri-drag-region="false"
-            :title="searchLabels.open"
-            :aria-label="searchLabels.open"
-            @click.stop="openSearchPalette"
-          >
-            <Search :size="16" />
-          </button>
-        </div>
-        <div class="titlebar-conversation" data-tauri-drag-region>
-          <div class="titlebar-message-mode">
-            <ChatPageStyleSwitch />
-          </div>
-          <div class="titlebar-conversation-center" data-tauri-drag-region>
-            <div
-              v-if="hasConversationMessages || viewingSubagent || pluginMainView"
-              ref="titleCapsuleRef"
-              class="titlebar-title-group"
-              :title="titlebarTooltip"
-              data-tauri-drag-region="deep"
-            >
-              <WelcomePortrait
-                v-if="showTitlebarPortrait"
-                compact
-                class="titlebar-mascot"
-                :state="activeMascotState"
-                :activity="portraitActivity"
-                :look-at="focusedComposerEditor"
-                role="img"
-                :aria-label="portraitStatusLabel"
-              />
-              <MascotFace
-                v-else
-                :key="activeSessionId"
-                class="titlebar-mascot"
-                :state="activeMascotState"
-                :alt="tr(settingStore.language, MASCOT_STATE_LABEL_KEYS[activeMascotState])"
-                :follow-pointer="false"
-                :turn-on-change="false"
-                eyes-only
-                idle-glance
-              />
-              <p class="conversation-title" data-tauri-drag-region>
-                {{ activeTitle }}
-              </p>
-            </div>
-          </div>
-          <div class="titlebar-conversation-actions" data-tauri-drag-region="false">
-            <button
-              v-for="tab in pluginHeaderTabs"
-              :key="tab.id"
-              type="button"
-              class="icon-button"
-              :class="{ active: !tabIsChromeAction(tab.surfaces) && isPluginNavActive(tab) }"
-              :title="tab.title"
-              :aria-label="tab.title"
-              @click="onPluginHeaderClick(tab)"
-            >
-              <PluginSidebarIcon :name="tab.icon" :size="15" />
-            </button>
-            <button
-              type="button"
-              class="icon-button review-toggle"
-              :title="reviewOpen ? labels.closePanel : labels.views"
-              :aria-label="reviewOpen ? labels.closePanel : labels.views"
-              :aria-expanded="reviewOpen"
-              aria-controls="workbench-review-pane"
-              @click="toggleReviewSidebar"
-            >
-              <X v-if="reviewOpen" :size="15" />
-              <PanelRight v-else :size="15" />
-              <span v-if="!reviewOpen && runningSubagentCount" class="status-dot" />
-            </button>
+            <WelcomePortrait
+              v-if="showTitlebarPortrait"
+              compact
+              class="titlebar-mascot"
+              :state="activeMascotState"
+              :activity="portraitActivity"
+              :look-at="focusedComposerEditor"
+              role="img"
+              :aria-label="portraitStatusLabel"
+            />
+            <MascotFace
+              v-else
+              :key="activeSessionId"
+              class="titlebar-mascot"
+              :state="activeMascotState"
+              :alt="tr(settingStore.language, MASCOT_STATE_LABEL_KEYS[activeMascotState])"
+              :follow-pointer="false"
+              :turn-on-change="false"
+              eyes-only
+              idle-glance
+            />
+            <p class="conversation-title" data-tauri-drag-region>
+              {{ activeTitle }}
+            </p>
           </div>
         </div>
-      </template>
+        <div class="titlebar-conversation-actions" data-tauri-drag-region="false">
+          <button
+            v-for="tab in pluginHeaderTabs"
+            :key="tab.id"
+            type="button"
+            class="icon-button"
+            :class="{ active: !tabIsChromeAction(tab.surfaces) && isPluginNavActive(tab) }"
+            :title="tab.title"
+            :aria-label="tab.title"
+            @click="onPluginHeaderClick(tab)"
+          >
+            <PluginSidebarIcon :name="tab.icon" :size="15" />
+          </button>
+          <button
+            type="button"
+            class="icon-button review-toggle"
+            :title="reviewOpen ? labels.closePanel : labels.views"
+            :aria-label="reviewOpen ? labels.closePanel : labels.views"
+            :aria-expanded="reviewOpen"
+            aria-controls="workbench-review-pane"
+            @click="toggleReviewSidebar"
+          >
+            <X v-if="reviewOpen" :size="15" />
+            <PanelRight v-else :size="15" />
+            <span v-if="!reviewOpen && runningSubagentCount" class="status-dot" />
+          </button>
+        </div>
+      </div>
 
       <div class="titlebar-trailing" data-tauri-drag-region="false">
         <div class="window-actions">
@@ -234,10 +209,7 @@
         :class="{
           'navigation-closed': !navigationOpen,
           'review-open': reviewOpen,
-          'is-covered': settingsOpen,
         }"
-        :inert="settingsOpen"
-        :aria-hidden="settingsOpen"
       >
         <div class="navigation-shell" :inert="!navigationOpen" :aria-hidden="!navigationOpen">
           <aside class="navigation-pane">
@@ -648,7 +620,6 @@
                   @branch="handleBranchMessage"
                   @review-changes="openReview('diff')"
                   @review-file="openReviewFile"
-                  @review-plan="openReview('plan')"
                   @inspect-subagent="openAgentReview"
                   @preview-image="previewImage"
                   @edit-from-image="handleEditFromImage"
@@ -835,13 +806,6 @@
                 v-if="codePreview.selection"
                 v-show="!activeSchedule && reviewView === 'code'"
               />
-              <PlanPreviewSidebar
-                v-show="!activeSchedule && reviewView === 'plan'"
-                embedded
-                :session-id="activeSessionId"
-                :messages="messages"
-                :width="reviewWidth"
-              />
               <AgentDebugPanel v-show="!activeSchedule && reviewView === 'runtime'" embedded />
               <NativeTerminalPanel
                 ref="nativeTerminal"
@@ -865,11 +829,30 @@
           </div>
         </Transition>
       </div>
-
-      <div v-if="settingsOpen" class="embedded-settings">
-        <SettingsPage embedded :category="settingsCategory" />
-      </div>
     </div>
+
+    <DialogRoot :open="settingsOpen" @update:open="onSettingsDialogOpenChange">
+      <DialogPortal>
+        <DialogOverlay class="settings-dialog-overlay" />
+        <DialogContent
+          class="settings-dialog"
+          :aria-describedby="undefined"
+          @pointer-down-outside="keepSettingsLayer"
+          @interact-outside="keepSettingsLayer"
+          @focus-outside="keepSettingsLayer"
+        >
+          <DialogTitle class="settings-dialog-title">{{ labels.settings }}</DialogTitle>
+          <DialogClose
+            class="settings-dialog-close"
+            :title="labels.close"
+            :aria-label="labels.close"
+          >
+            <X :size="16" />
+          </DialogClose>
+          <SettingsPage embedded :category="settingsCategory" />
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
 
     <DialogRoot :open="Boolean(extensionView)" @update:open="onExtensionDialogOpenChange">
       <DialogPortal>
@@ -998,7 +981,6 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   AlarmClock,
   CalendarDays,
-  ArrowLeft,
   Archive,
   CircleAlert,
   ChevronRight,
@@ -1026,7 +1008,6 @@ import AppErrorBoundary from "@/components/AppErrorBoundary.vue";
 import AgentDebugPanel from "@/components/chat/AgentDebugPanel.vue";
 import ChatInputBar from "@/components/chat/ChatInputBar.vue";
 import CodeDiffSidebar from "@/components/chat/CodeDiffSidebar.vue";
-import PlanPreviewSidebar from "@/components/chat/PlanPreviewSidebar.vue";
 import ImageLightbox from "@/components/chat/ImageLightbox.vue";
 import MessageList from "@/components/chat/MessageList.vue";
 import ChatPageStyleSwitch from "@/components/chat/ChatPageStyleSwitch.vue";
@@ -1333,6 +1314,23 @@ function openSettings(category?: Parameters<typeof openSettingsPanel>[0]) {
   openSettingsPanel(category);
 }
 
+function onSettingsDialogOpenChange(open: boolean) {
+  if (!open) closeSettings();
+}
+
+function keepSettingsLayer(event: Event) {
+  const original = (event as CustomEvent<{ originalEvent?: Event }>).detail?.originalEvent;
+  const target = original?.target ?? event.target;
+  if (!(target instanceof Element)) return;
+  if (
+    target.closest(
+      "[data-slot='select-content'], [data-reka-popper-content-wrapper], .confirm-dialog, .confirm-overlay, [role='listbox']",
+    )
+  ) {
+    event.preventDefault();
+  }
+}
+
 function openAccountDialog(category: AccountCategory) {
   accountCategory.value = category;
   accountOpen.value = true;
@@ -1473,11 +1471,7 @@ const {
 
 const activeSchedule = computed(() => tasksBySession.value.get(activeSessionId.value));
 const terminalVisible = computed(
-  () =>
-    !settingsOpen.value &&
-    reviewOpen.value &&
-    reviewView.value === "terminal" &&
-    !activeSchedule.value,
+  () => reviewOpen.value && reviewView.value === "terminal" && !activeSchedule.value,
 );
 const terminalVisited = ref(terminalVisible.value);
 watch(terminalVisible, (visible) => {
@@ -1748,7 +1742,6 @@ const { searchPaletteOpen, shortcutHelpOpen, openSearchPalette, handleWorkbenchH
   });
 
 const activeTitle = computed(() => {
-  if (settingsOpen.value) return labels.value.settings;
   if (pluginMainView.value) return pluginMainView.value.title;
   if (isSubagentSessionId(activeSessionId.value)) {
     const badge = tr(settingStore.language, "subagent.badge");
@@ -1768,11 +1761,7 @@ const activeTitle = computed(() => {
 
 const finishedMascotState = ref<"done" | "error" | "cancelled" | null>(null);
 const showTitlebarPortrait = computed(
-  () =>
-    hasConversationMessages.value &&
-    !settingsOpen.value &&
-    !viewingSubagent.value &&
-    !pluginMainView.value,
+  () => hasConversationMessages.value && !viewingSubagent.value && !pluginMainView.value,
 );
 watch(
   [activeSessionId, activeAssistantMessageId],
@@ -2117,7 +2106,7 @@ watch(activeSessionId, () => {
   --workbench-chrome-bg: #f1f4f4;
   --workbench-navigation-bg: #eef1f1;
 }
-.workbench.navigation-closed:not(.is-settings) {
+.workbench.navigation-closed {
   --nav-col: 42px;
 }
 .workbench-ready-leave-active {
@@ -2207,12 +2196,6 @@ watch(activeSessionId, () => {
   border-bottom: 0 !important;
 }
 
-.workbench.has-custom-bg.is-settings .titlebar {
-  --titlebar-content-bg: color-mix(in srgb, var(--peek-list-bg) 40%, transparent);
-  background: var(--titlebar-split-fill) transparent !important;
-  border-bottom: 0 !important;
-}
-
 .workbench.has-custom-bg .conversation-pane {
   background: color-mix(in srgb, var(--peek-list-bg) 40%, transparent) !important;
   backdrop-filter: none !important;
@@ -2238,12 +2221,6 @@ watch(activeSessionId, () => {
 .workbench.has-custom-bg .review-header {
   background: transparent !important;
   border-bottom: 1px solid color-mix(in srgb, var(--peek-border) 30%, transparent);
-}
-
-.workbench.has-custom-bg .embedded-settings {
-  background: color-mix(in srgb, var(--workbench-chrome-bg) 82%, transparent) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 }
 
 .workbench.has-custom-bg .composer-wrap :deep(.input-bar) {
@@ -2426,8 +2403,7 @@ button {
   overflow: hidden;
 }
 
-.main-stage > .workspace-grid,
-.main-stage > .embedded-settings {
+.main-stage > .workspace-grid {
   position: absolute;
   inset: 0;
 }
@@ -2464,19 +2440,6 @@ button {
   grid-column: 3;
   grid-row: 1;
 }
-.workspace-grid.is-covered {
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.embedded-settings {
-  z-index: 1;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  background: transparent;
-}
-
 .navigation-shell {
   position: relative;
   min-width: 0;
@@ -3906,14 +3869,68 @@ button {
   transition: none;
 }
 
-.workbench.is-settings .titlebar-compact {
-  --titlebar-navigation-width: min(var(--settings-nav-width), 46cqw);
+.settings-dialog-overlay,
+.settings-dialog {
+  position: fixed;
 }
-
-.workbench.is-settings .titlebar-context > span {
-  padding: 5px 12px;
-  font-size: 13px;
-  font-weight: 650;
+.settings-dialog-overlay {
+  inset: 0;
+  z-index: 80;
+  background: rgb(15 16 20 / 38%);
+}
+.settings-dialog {
+  z-index: 81;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: min(1040px, calc(100vw - 48px));
+  height: min(720px, calc(100dvh - 48px));
+  overflow: hidden;
+  border: 1px solid var(--peek-border);
+  border-radius: 16px;
+  background: var(--peek-list-bg);
+  box-shadow: 0 24px 80px rgb(0 0 0 / 28%);
+  color: var(--peek-text);
+  outline: none;
+  --settings-nav-width: 220px;
+  --nav-col: 220px;
+}
+.settings-dialog-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.settings-dialog-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--peek-muted);
+  cursor: pointer;
+}
+.settings-dialog-close:hover,
+.settings-dialog-close:focus-visible {
+  background: color-mix(in srgb, var(--peek-text) 8%, transparent);
+  color: var(--peek-text);
+}
+.settings-dialog :deep(.settings-workbench) {
+  width: 100%;
+  height: 100%;
+  background: var(--peek-list-bg);
+}
+.settings-dialog :deep(.settings-workbench.embedded .settings-nav) {
+  width: 220px !important;
+  min-width: 220px !important;
+  max-width: 220px !important;
 }
 
 :global(html:has(.workbench.has-mica)),

@@ -115,12 +115,7 @@ export function useWorkbenchLifecycle(options: UseWorkbenchLifecycleOptions) {
     updateReviewWidth();
   };
 
-  watch(
-    [activeSessionId, settingsOpen],
-    ([sessionId, showingSettings]) =>
-      void setWindowSessionView(showingSettings ? undefined : sessionId),
-    { immediate: true },
-  );
+  watch(activeSessionId, (sessionId) => void setWindowSessionView(sessionId), { immediate: true });
 
   onMounted(async () => {
     await syncMaximizedState();

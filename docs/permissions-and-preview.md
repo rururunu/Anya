@@ -4,7 +4,7 @@
 
 ## Permission scopes
 
-Chat mode (Ask / Agent / Plan / Image) and permission scope are separate. Plan approval and tool-specific restrictions remain additional checks.
+The image tag and permission scope are separate. Tool-specific restrictions remain additional checks.
 
 | UI scope        | Persisted value | Behavior                                                                                       |
 | --------------- | --------------- | ---------------------------------------------------------------------------------------------- |

@@ -70,6 +70,8 @@ pub(super) struct ApiStreamDelta {
     pub(super) reasoning: Option<String>,
     #[serde(default)]
     pub(super) tool_calls: Option<Vec<ApiToolCallDelta>>,
+    #[serde(default)]
+    pub(super) title: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -130,6 +132,17 @@ mod tool_call_builder_tests {
         builder.set_name("mcp__");
         assert_eq!(builder.name, "mcp__puppeteer__navigate");
     }
+
+    #[test]
+    fn chat_delta_keeps_session_title() {
+        let delta: super::ApiStreamDelta =
+            serde_json::from_str(r#"{"content":"","title":"北京明天天气"}"#).unwrap();
+        assert_eq!(delta.title.as_deref(), Some("北京明天天气"));
+        let mut slot = None;
+        super::remember_session_title(&mut slot, delta.title.as_deref());
+        super::remember_session_title(&mut slot, Some("  "));
+        assert_eq!(slot.as_deref(), Some("北京明天天气"));
+    }
 }
 
 #[derive(Debug, Default)]
@@ -139,6 +152,14 @@ pub(crate) struct StreamReadOutcome {
     pub(crate) saw_done: bool,
     pub(crate) emitted: bool,
     pub(crate) finish_reason: Option<String>,
+    pub(crate) session_title: Option<String>,
+}
+
+pub(super) fn remember_session_title(slot: &mut Option<String>, raw: Option<&str>) {
+    let Some(title) = raw.map(str::trim).filter(|title| !title.is_empty()) else {
+        return;
+    };
+    *slot = Some(title.to_string());
 }
 
 impl StreamReadOutcome {

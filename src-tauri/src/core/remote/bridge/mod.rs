@@ -40,7 +40,6 @@ pub struct RemoteSessionDto {
     pub run_state: RemoteRunState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_task: Option<RemoteTask>,
-    pub plan_mode_active: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -129,9 +128,6 @@ pub fn resume_run_state_after_interaction(app: &AppHandle, session_id: &str) {
 }
 
 fn session_has_blocking_approval(app: &AppHandle, session_id: &str) -> bool {
-    if crate::core::tools::plan_mode::shared_plan_mode_store().is_awaiting_approval(session_id) {
-        return true;
-    }
     if crate::core::tools::tool_approval::shared_tool_approval_store()
         .pending_items()
         .iter()
@@ -188,13 +184,6 @@ pub(super) fn task_statuses(session_ids: &[String]) -> Value {
     let store = status_store().lock().unwrap_or_else(|e| e.into_inner());
     let tasks: Vec<_> = session_ids.iter().map(|id| store.status(id)).collect();
     json!({ "tasks": tasks })
-}
-
-pub(super) fn run_state_for(session_id: &str) -> RemoteRunState {
-    status_store()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .state(session_id)
 }
 
 pub fn build_session_snapshot(app: &AppHandle) -> Value {
@@ -299,8 +288,6 @@ fn map_remote_session(
             .and_then(|id| workspace_names.get(id).cloned()),
         run_state: store.state(&session.session_id),
         active_task: store.task(&session.session_id).cloned(),
-        plan_mode_active: crate::core::tools::plan_mode::shared_plan_mode_store()
-            .is_active(&session.session_id),
     }
 }
 

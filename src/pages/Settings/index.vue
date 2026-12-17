@@ -35,10 +35,11 @@
 
     <div class="settings-body">
       <SidebarProvider
-        class="settings-layout h-full min-h-0 w-full !min-h-0 [&_[data-slot=sidebar-wrapper]]:h-full [&_[data-slot=sidebar-wrapper]]:min-h-0"
+        class="settings-layout min-h-0 w-full flex-1 !min-h-0 [&_[data-slot=sidebar-wrapper]]:min-h-0"
       >
         <Sidebar collapsible="none" class="settings-nav">
-          <SidebarContent class="settings-nav-content peek-scrollbar">
+          <div class="settings-nav-search">
+            <Search :size="15" :stroke-width="1.8" aria-hidden="true" />
             <input
               v-model="settingsQuery"
               class="settings-search-input"
@@ -47,6 +48,8 @@
               :aria-label="tr(settingStore.language, 'settings.searchPlaceholder')"
               @keydown.esc="settingsQuery = ''"
             />
+          </div>
+          <SidebarContent class="settings-nav-content peek-scrollbar">
             <p v-if="!filteredSections.length" class="settings-search-empty" role="status">
               {{ tr(settingStore.language, "settings.empty") }}
             </p>
@@ -78,6 +81,9 @@
         </Sidebar>
 
         <SidebarInset class="settings-content-pane peek-pane">
+          <header class="settings-pane-header">
+            <h2>{{ fieldPageTitle }}</h2>
+          </header>
           <div class="settings-scroll peek-scrollbar">
             <!-- No JS Transition: animated out-in + GSAP can leave this pane blank forever
                  when done() never fires (seen as white-screen/freeze on some WebView2 installs). -->
@@ -90,14 +96,8 @@
                 {{ tr(settingStore.language, "shell.search.noMatchHint") }}
               </p>
               <ProfileSettings v-else-if="activeCategory === 'profile'" />
-              <WorkspaceSettings v-else-if="activeCategory === 'workspace'" />
               <ProviderSettings v-else-if="activeCategory === 'provider'" />
               <ImageSettings v-else-if="activeCategory === 'image'" />
-              <HistorySettings
-                v-else-if="activeCategory === 'history'"
-                :expanded-history-groups="expandedHistoryGroups"
-                @toggle-history-group="toggleHistoryGroup"
-              />
               <ArchiveSettings v-else-if="activeCategory === 'archive'" />
               <TokenUsageSettings v-else-if="activeCategory === 'usage'" />
               <OptionalComponentsSettings v-else-if="activeCategory === 'components'" />
@@ -160,11 +160,10 @@ import {
   Archive,
   Bot,
   BrainCircuit,
-  FolderOpen,
   Globe2,
-  History,
   Info,
   Minus,
+  Search,
   Package,
   Pin,
   Server,
@@ -175,8 +174,6 @@ import {
   BarChart3,
   UserRound,
 } from "@lucide/vue";
-import WorkspaceSettings from "@/components/workspace/WorkspaceSettings.vue";
-import HistorySettings from "@/components/settings/HistorySettings.vue";
 import ArchiveSettings from "@/components/settings/ArchiveSettings.vue";
 import TokenUsageSettings from "@/components/settings/TokenUsageSettings.vue";
 import ProfileSettings from "@/components/settings/ProfileSettings.vue";
@@ -265,7 +262,13 @@ async function resizeSettingsWindow() {
 }
 
 function resolveSettingsCategory(category?: CategoryId): CategoryId {
-  if (!category || category === "mcp" || category === "skills") {
+  if (
+    !category ||
+    category === "mcp" ||
+    category === "skills" ||
+    category === "workspace" ||
+    category === "history"
+  ) {
     return DEFAULT_SETTINGS_CATEGORY;
   }
   return category;
@@ -317,18 +320,6 @@ watch(
   { immediate: true },
 );
 let settingsNavEl: Element | null = null;
-const expandedHistoryGroups = ref<Record<string, boolean>>({});
-
-function isHistoryGroupExpanded(groupId: string) {
-  return expandedHistoryGroups.value[groupId] !== false;
-}
-
-function toggleHistoryGroup(groupId: string) {
-  expandedHistoryGroups.value = {
-    ...expandedHistoryGroups.value,
-    [groupId]: !isHistoryGroupExpanded(groupId),
-  };
-}
 
 const t = computed(() => {
   const language = settingStore.language;
@@ -363,13 +354,7 @@ const categories = computed(() => [
   { id: "ai" as const, label: t.value.categories.ai, icon: Bot },
   { id: "image" as const, label: t.value.categories.image, icon: WandSparkles },
   { id: "provider" as const, label: t.value.categories.provider, icon: Server },
-  {
-    id: "workspace" as const,
-    label: t.value.categories.workspace,
-    icon: FolderOpen,
-  },
   { id: "agent" as const, label: t.value.categories.agent, icon: Workflow },
-  { id: "history" as const, label: t.value.categories.history, icon: History },
   { id: "archive" as const, label: t.value.categories.archive, icon: Archive },
   { id: "usage" as const, label: t.value.categories.usage, icon: BarChart3 },
   { id: "pinTools" as const, label: t.value.categories.pinTools, icon: Pin },
@@ -435,11 +420,7 @@ const categorySections = computed(() => {
   });
   const language = settingStore.language;
   return [
-    section("general", tr(language, "settings.sections.general"), [
-      "profile",
-      "appearance",
-      "workspace",
-    ]),
+    section("general", tr(language, "settings.sections.general"), ["profile", "appearance"]),
     section("intelligence", tr(language, "settings.sections.intelligence"), [
       "provider",
       "ai",
@@ -449,7 +430,7 @@ const categorySections = computed(() => {
       "memory",
       "search",
     ]),
-    section("data", tr(language, "settings.sections.data"), ["history", "archive", "usage"]),
+    section("data", tr(language, "settings.sections.data"), ["archive", "usage"]),
     section("system", tr(language, "settings.sections.system"), ["components", "about"]),
   ];
 });
@@ -752,21 +733,57 @@ watch(
 </script>
 
 <style scoped>
+.settings-nav-search {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 56px;
+  padding: 0 12px;
+}
+.settings-nav-search svg {
+  position: absolute;
+  left: 24px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--peek-muted);
+  pointer-events: none;
+}
+.settings-pane-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 56px;
+  padding: 0 48px 0 28px;
+}
+.settings-pane-header h2 {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--peek-text);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .settings-search-input {
   box-sizing: border-box;
-  width: calc(100% - 16px);
-  height: 36px;
-  margin: 8px 8px 14px;
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--peek-border) 55%, transparent);
-  border-radius: 10px;
-  background: var(--peek-surface);
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  padding: 0 12px 0 32px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--peek-text) 6%, transparent);
   color: var(--peek-text);
   font-size: 13px;
 }
 .settings-search-input:focus-visible {
-  outline: 2px solid var(--peek-accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--peek-text) 18%, transparent);
 }
 .settings-search-empty {
   padding: 10px 14px;
@@ -840,6 +857,8 @@ watch(
 .settings-body {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   background: var(--settings-chrome-bg);
 }
@@ -868,8 +887,36 @@ watch(
   color: var(--peek-sidebar-text, var(--peek-text));
 }
 
+.embedded .settings-nav,
+.embedded .settings-content-pane,
+.embedded .settings-pane-header,
+.embedded .settings-body {
+  background: var(--peek-list-bg) !important;
+}
+
 .embedded .settings-nav-content {
-  padding: 10px 10px 14px;
+  padding: 2px 8px 14px;
+}
+
+.embedded .settings-panel :deep(.settings-page) {
+  padding-top: 4px;
+}
+
+.embedded .settings-panel :deep(.profile-page) {
+  padding-top: 8px;
+}
+
+.embedded .settings-panel :deep(.settings-page-header-main) {
+  display: none;
+}
+
+.embedded .settings-panel :deep(.settings-page-header:not(:has(.settings-page-header-actions))) {
+  display: none;
+}
+
+.embedded .settings-panel :deep(.settings-page-header) {
+  justify-content: flex-end;
+  margin-bottom: 8px;
 }
 
 .embedded .settings-nav-group + .settings-nav-group {
@@ -923,8 +970,9 @@ watch(
 }
 
 .settings-workbench :deep([data-slot="sidebar-wrapper"]) {
+  flex: 1;
   min-height: 0;
-  height: 100%;
+  height: auto;
   overflow: visible;
 }
 

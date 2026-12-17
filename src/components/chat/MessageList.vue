@@ -146,13 +146,9 @@
           <p v-if="chatDayLabel(turn, turnIndex)" class="chat-day-label">
             {{ chatDayLabel(turn, turnIndex) }}
           </p>
+          <div v-if="turn.user" class="chat-turn-sticky-sentinel" aria-hidden="true" />
           <div
-            v-if="turn.user || turnBuildHost(turn)"
-            class="chat-turn-sticky-sentinel"
-            aria-hidden="true"
-          />
-          <div
-            v-if="turn.user || turnBuildHost(turn)"
+            v-if="turn.user"
             class="chat-turn-head"
             :class="{ 'is-stuck': isTurnHeadStuck(turn.key) }"
           >
@@ -235,13 +231,6 @@
                 </div>
               </article>
             </template>
-            <PlanApprovalCard
-              v-if="turnBuildHost(turn)"
-              class="turn-head-build"
-              variant="build"
-              v-bind="turnBuildCardBind(turn)"
-              @preview-plan="$emit('reviewPlan')"
-            />
           </div>
           <template v-for="item in turn.body" :key="item.key">
             <article
@@ -308,17 +297,6 @@
                   :session="askUser"
                   :language="settingStore.language"
                   :submit-answer="submitAskAnswer"
-                />
-                <PlanApprovalCard
-                  v-if="showCreatedPlanCard(item.message)"
-                  variant="proposal"
-                  :title="planCardTitle(item.message)"
-                  :summary="planCardSummary(item.message)"
-                  :busy="planBusy || isSessionSending"
-                  :show-actions="canApprovePlan(item.message)"
-                  @approve="approvePlanMode"
-                  @reject="rejectPlanMode"
-                  @preview-plan="$emit('reviewPlan')"
                 />
                 <ImageAnalysisDetails
                   v-for="(analysis, idx) in imageAnalysesForAssistant(item.message)"
@@ -541,7 +519,6 @@ import AgentWorkDetails from "@/components/chat/AgentWorkDetails.vue";
 import CodeChangesSummary from "@/components/chat/CodeChangesSummary.vue";
 import PresentedFiles from "@/components/chat/PresentedFiles.vue";
 import { isScheduledSessionId } from "@/services/chat/subagentSession";
-import PlanApprovalCard from "@/components/chat/PlanApprovalCard.vue";
 import AssistantActivityIndicator from "@/components/chat/AssistantActivityIndicator.vue";
 import MascotFace from "@/components/icons/MascotFace.vue";
 import AskUserCard from "@/components/chat/AskUserCard.vue";
@@ -558,16 +535,11 @@ import { getModelIcon } from "@/lib/providerIcons";
 import { useChatModelStore } from "@/stores/chatModel";
 import SoftInjectCard from "@/components/chat/SoftInjectCard.vue";
 import { AppConfirmDialog } from "@/components/ui/confirm-dialog";
-import {
-  chatCancel,
-  openSettings as ipcOpenSettings,
-  rewindSession,
-  setPlanMode,
-} from "@/services/ipc";
+import { chatCancel, openSettings as ipcOpenSettings, rewindSession } from "@/services/ipc";
 import { useSettingStore } from "@/stores/setting";
 import { useChatStore } from "@/stores/chat";
 import { useChatSessionsStore } from "@/stores/chatSessions";
-import type { ChatMessage, CheckpointInfo, TaskItem } from "@/types/chat";
+import type { ChatMessage, CheckpointInfo } from "@/types/chat";
 import type { ChatPageStyle } from "@/types/setting";
 import {
   parseSelectionAttachment,
@@ -582,18 +554,7 @@ import {
   turnMascotState,
 } from "@/services/chat/mascotState";
 import { isCompactionSummary } from "@/services/chat/compactMarker";
-import {
-  extractPlanTitle,
-  isCreatedPlanMessage,
-  isPlanExecutePrompt,
-  planApprovePrompt,
-  planCardCopy,
-  planPathFromMessages,
-  savePlanFromMessage,
-  tasksFromMessage,
-} from "@/services/chat/planProposal";
 import { tr } from "@/services/i18n";
-import { createLogger } from "@/services/logger";
 import { copyText } from "@/services/clipboard";
 import {
   estimateMessageTokens,
@@ -669,7 +630,6 @@ const emit = defineEmits<{
   branch: [messageId: string];
   reviewChanges: [];
   reviewFile: [path: string];
-  reviewPlan: [];
   inspectSubagent: [activityId: string];
   previewImage: [source: string];
   editFromImage: [payload: import("@/services/chat/imageEditReference").ImageEditReferencePayload];
@@ -692,22 +652,14 @@ function replyModelIcon(message: ChatMessage) {
   const model = chatModelStore.models.find((entry) => entry.id === id);
   return getModelIcon(model ?? { id }) || Bot;
 }
-const log = createLogger("message-list");
 const { sending } = storeToRefs(chatStore);
-const planBusy = ref(false);
 
 const isSessionSending = computed(() => Boolean(props.sessionId && sending.value[props.sessionId]));
-/** Plan message that was approved — keep the checklist visible while it runs. */
-const approvedPlanMessageId = ref<string | null>(null);
-/** Plan message rejected by user. */
-const rejectedPlanMessageId = ref<string | null>(null);
 
 watch(
   () => props.sessionId,
   () => {
     replyModels.clear();
-    approvedPlanMessageId.value = null;
-    rejectedPlanMessageId.value = null;
     stickToBottom.value = true;
   },
 );
@@ -739,206 +691,6 @@ function openProviderSettings() {
   void ipcOpenSettings().catch(() => {
     // Workbench may already be focused; app-store signal still opens settings.
   });
-}
-
-const planModeActive = computed(() =>
-  Boolean(props.sessionId && chatStore.sessionPlanMode[props.sessionId]),
-);
-
-const lastDoneAssistantId = computed(() => {
-  for (let i = props.messages.length - 1; i >= 0; i -= 1) {
-    const message = props.messages[i];
-    if (!message) continue;
-    if (String(message.role).toLowerCase() === "assistant" && message.status === "done") {
-      return message.id;
-    }
-  }
-  return null;
-});
-
-const lastAssistantId = computed(() => {
-  for (let i = props.messages.length - 1; i >= 0; i -= 1) {
-    const message = props.messages[i];
-    if (message && String(message.role).toLowerCase() === "assistant") return message.id;
-  }
-  return null;
-});
-
-function planTasksForMessage(message: ChatMessage, preferLive = false): TaskItem[] {
-  const fromMessage = tasksFromMessage(message);
-  if (preferLive && props.sessionId && shouldBindLiveTasks(message, fromMessage)) {
-    const live = chatStore.sessionTasks[props.sessionId];
-    if (live?.length) return live;
-  }
-  return fromMessage;
-}
-
-function shouldBindLiveTasks(message: ChatMessage, fromMessage: TaskItem[]): boolean {
-  if (fromMessage.length) return true;
-  const user = precedingUserMessage(message);
-  return Boolean(
-    user && isPlanExecutePrompt(userContent(user).message || String(user.content ?? "")),
-  );
-}
-
-function planCardTitle(message: ChatMessage) {
-  const fallback = tr(settingStore.language, "planProposalTitle");
-  if (savePlanFromMessage(message)) return planCardCopy(message, fallback).title;
-  const plan = props.sessionId ? chatStore.sessionPlans[props.sessionId] : undefined;
-  if (plan?.content) return extractPlanTitle(plan.content) || fallback;
-  return planCardCopy(message, fallback).title;
-}
-
-function planCardSummary(message: ChatMessage) {
-  const copy = planCardCopy(message, tr(settingStore.language, "planProposalTitle"));
-  if (copy.summary) return copy.summary;
-  if (isPlanGateStopMessage(message) && !savePlanFromMessage(message)) {
-    return tr(settingStore.language, "planModeNoTasksYet");
-  }
-  return copy.summary;
-}
-
-function hasUserMessageAfter(messageId: string): boolean {
-  const idx = props.messages.findIndex((message) => message.id === messageId);
-  if (idx === -1) return false;
-  for (let i = idx + 1; i < props.messages.length; i += 1) {
-    const message = props.messages[i];
-    if (message && String(message.role).toLowerCase() === "user") return true;
-  }
-  return false;
-}
-
-function isApprovedPlan(message: ChatMessage): boolean {
-  return message.id === approvedPlanMessageId.value;
-}
-
-function isPlanGateStopMessage(message: ChatMessage): boolean {
-  return message.content.includes("计划尚未批准");
-}
-
-function hasApprovablePlan(message: ChatMessage): boolean {
-  return isCreatedPlanMessage(message) || isPlanGateStopMessage(message);
-}
-
-function canApprovePlan(message: ChatMessage): boolean {
-  if (isApprovedPlan(message) || message.id === rejectedPlanMessageId.value) return false;
-  if (hasUserMessageAfter(message.id)) return false;
-  return hasApprovablePlan(message);
-}
-
-function isLivePlanHost(message: ChatMessage): boolean {
-  const status = message.status;
-  if (status === "pending" || status === "streaming") return true;
-  return isSessionSending.value && lastAssistantId.value === message.id;
-}
-
-function showCreatedPlanCard(message: ChatMessage): boolean {
-  return isCreatedPlanMessage(message) || isPlanGateStopMessage(message);
-}
-
-function showBuildTodoCard(message: ChatMessage): boolean {
-  if (isCreatedPlanMessage(message)) return false;
-  return planTasksForMessage(message, isLivePlanHost(message)).length > 0;
-}
-
-function turnBuildHost(turn: DisplayTurn) {
-  const assistants = turnAssistants(turn);
-  const live = assistants.find(
-    (item) => showBuildTodoCard(item.message) && isLivePlanHost(item.message),
-  );
-  if (live) return live;
-  for (let i = assistants.length - 1; i >= 0; i -= 1) {
-    const item = assistants[i];
-    if (item && showBuildTodoCard(item.message)) return item;
-  }
-  return null;
-}
-
-function turnBuildCardBind(turn: DisplayTurn) {
-  const host = turnBuildHost(turn);
-  if (!host) return { title: "", tasks: [] as TaskItem[] };
-  return {
-    title: planCardTitle(host.message),
-    tasks: planTasksForMessage(host.message, isLivePlanHost(host.message)),
-  };
-}
-
-/** If Agent left a pending plan checklist but the gate never flipped, recover it. */
-function ensurePlanGateForPendingChecklist() {
-  if (!props.sessionId || planBusy.value || isSessionSending.value) return;
-  const messageId = lastDoneAssistantId.value;
-  if (
-    !messageId ||
-    messageId === approvedPlanMessageId.value ||
-    messageId === rejectedPlanMessageId.value
-  )
-    return;
-  if (hasUserMessageAfter(messageId)) return;
-  const message = props.messages.find((item) => item.id === messageId);
-  if (!message) return;
-  if (!hasApprovablePlan(message)) return;
-  if (!planModeActive.value) {
-    chatStore.setSessionPlanMode(props.sessionId, true);
-    void setPlanMode(props.sessionId, true).catch((error) => {
-      log.warn("recover plan gate for pending checklist failed", error);
-    });
-  }
-}
-
-watch(
-  () =>
-    [
-      props.sessionId,
-      lastDoneAssistantId.value,
-      isSessionSending.value,
-      planModeActive.value,
-      props.messages
-        .map((message) => `${message.id}:${message.status}:${message.toolActivities?.length ?? 0}`)
-        .join("|"),
-      JSON.stringify(props.sessionId ? (chatStore.sessionTasks[props.sessionId] ?? []) : []),
-    ] as const,
-  () => {
-    ensurePlanGateForPendingChecklist();
-  },
-);
-
-async function approvePlanMode() {
-  if (!props.sessionId || planBusy.value || sending.value?.[props.sessionId]) return;
-  planBusy.value = true;
-  try {
-    // Keep the checklist on this plan message; hide only the approve actions.
-    if (lastDoneAssistantId.value) {
-      approvedPlanMessageId.value = lastDoneAssistantId.value;
-    }
-    rejectedPlanMessageId.value = null;
-    // Ensure writers unlock even if the gate was recovered only on the frontend.
-    if (!planModeActive.value) {
-      chatStore.setSessionPlanMode(props.sessionId, true);
-      await setPlanMode(props.sessionId, true).catch(() => undefined);
-    }
-    // The approve prompt must name the real plan file: save_plan defaults to
-    // .anya/plans/<stamp>-<slug>.md unless the agent passed an explicit path.
-    const planPath =
-      chatStore.sessionPlans[props.sessionId]?.path || planPathFromMessages(props.messages);
-    await chatStore.send(planApprovePrompt(settingStore.language, planPath), props.sessionId, {
-      skipAutoPlan: true,
-      resumePlan: true,
-    });
-    chatStore.setCompose(props.sessionId, { chatMode: "agent" });
-  } catch (error) {
-    log.error("approve plan mode failed", error);
-  } finally {
-    planBusy.value = false;
-  }
-}
-
-async function rejectPlanMode() {
-  if (!props.sessionId || planBusy.value) return;
-  if (lastDoneAssistantId.value) {
-    rejectedPlanMessageId.value = lastDoneAssistantId.value;
-  }
-  await setPlanMode(props.sessionId, false).catch(() => undefined);
-  chatStore.setSessionPlanMode(props.sessionId, false);
 }
 
 const visibleMessages = computed(() =>
@@ -983,13 +735,6 @@ const askHostId = computed(() => {
 });
 
 const displayTurns = computed((): DisplayTurn[] => {
-  void lastDoneAssistantId.value;
-  void approvedPlanMessageId.value;
-  if (props.sessionId) {
-    void chatStore.sessionTasks[props.sessionId];
-    void chatStore.sessionPlans[props.sessionId];
-    void chatStore.sessionPlanMode[props.sessionId];
-  }
   const turns: DisplayTurn[] = [];
   let current: DisplayTurn | null = null;
   for (const item of displayItems.value) {
@@ -1083,14 +828,6 @@ function messageMemoDeps(item: DisplayItem) {
     rewindBusy.value ? 1 : 0,
     item.kind === "user" && checkpointFor(item.message) ? 1 : 0,
     live ? durationClock.value : 0,
-    showCreatedPlanCard(message) ? 1 : 0,
-    showBuildTodoCard(message) ? 1 : 0,
-    showBuildTodoCard(message)
-      ? planTasksForMessage(message, isLivePlanHost(message))
-          .map((task) => `${task.status}:${task.content}`)
-          .join("|")
-      : "",
-    planBusy.value ? 1 : 0,
     isSessionSending.value ? 1 : 0,
     settingStore.showReasoning ? 1 : 0,
     settingStore.agentWorkDisplay,

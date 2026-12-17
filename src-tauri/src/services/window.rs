@@ -740,6 +740,20 @@ fn place_and_show_overlay_at_mouse(
 }
 
 pub fn show_settings_window(app: &AppHandle) {
+    let overlay_labels: Vec<String> = app
+        .webview_windows()
+        .keys()
+        .filter(|label| is_overlay_label(label))
+        .cloned()
+        .collect();
+    for label in overlay_labels {
+        if label == "overlay" {
+            hide_overlay(app, &label);
+        } else {
+            destroy_overlay(app, &label);
+        }
+    }
+
     let Some(window) = app.get_webview_window("workbench") else {
         tracing::error!("workbench window is missing from the application configuration");
         return;

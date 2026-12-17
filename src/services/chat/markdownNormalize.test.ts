@@ -116,6 +116,20 @@ describe("markdownNormalize", () => {
     );
   });
 
+  it("keeps a dot directory in Windows image paths", () => {
+    const source =
+      "![image](C:\\Users\\GuoLv\\Desktop\\p\\ppt\\gzhtuiliu.anya\\.anya\\dsh-images\\abc.png)";
+    const normalized = normalizeMarkdownInput(source);
+    const tokens = marked.lexer(normalized);
+    const image =
+      tokens[0]?.type === "paragraph"
+        ? tokens[0].tokens?.find((token) => token.type === "image")
+        : undefined;
+    expect(image && "href" in image ? image.href : "").toBe(
+      "C:/Users/GuoLv/Desktop/p/ppt/gzhtuiliu.anya/.anya/dsh-images/abc.png",
+    );
+  });
+
   it("leaves fenced code untouched", () => {
     const md = ["```", "h", "t", "t", "p", "s", "://x", "```"].join("\n");
     expect(normalizeMarkdownInput(md)).toBe(md);

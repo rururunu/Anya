@@ -151,6 +151,7 @@ impl ConversationSummarizer for ProviderSummarizer {
             temperature: Some(0.2),
             max_tokens: Some(1200),
             suppress_thinking: false,
+            session_title: false,
         };
 
         let provider = Arc::clone(&self.provider);

@@ -1,14 +1,6 @@
 import { computed, ref, type Component } from "vue";
 import { storeToRefs } from "pinia";
-import {
-  ListChecks,
-  MessageCircle,
-  Paintbrush,
-  Shield,
-  ShieldOff,
-  ShieldCheck,
-  Sparkle,
-} from "@lucide/vue";
+import { Paintbrush, Shield, ShieldOff, ShieldCheck, Sparkle } from "@lucide/vue";
 import {
   conversationConsumedTokens,
   formatTokenCount,
@@ -16,7 +8,6 @@ import {
   promptTokenTotal,
 } from "@/services/chat/tokenEstimate";
 import { tr } from "@/services/i18n";
-import { setPlanMode } from "@/services/ipc";
 import { getModelDisplayLabel, getModelIcon } from "@/lib/providerIcons";
 import {
   findModelEntry,
@@ -53,16 +44,7 @@ function emptyUsage(): ContextUsageSnapshot {
 }
 
 function chatModeIcon(mode: ChatMode): Component {
-  switch (mode) {
-    case "ask":
-      return MessageCircle;
-    case "plan":
-      return ListChecks;
-    case "image":
-      return Paintbrush;
-    default:
-      return Sparkle;
-  }
+  return mode === "image" ? Paintbrush : Sparkle;
 }
 
 function approvalIcon(mode: ToolApprovalMode): Component {
@@ -109,10 +91,6 @@ export function useComposerFooterDisplay(
 
   const chatModeLabel = computed(() => {
     switch (chatMode.value) {
-      case "ask":
-        return tr(language.value, "chatModeAsk");
-      case "plan":
-        return tr(language.value, "chatModePlan");
       case "image":
         return tr(language.value, "chatModeImage");
       default:
@@ -205,9 +183,7 @@ export function useComposerFooterDisplay(
   const contextUsage = computed(() => chatStore.contextUsage[sessionId()] ?? emptyUsage());
 
   const chatModeOptions = computed(() => [
-    { id: "ask", label: tr(language.value, "chatModeAsk"), icon: MessageCircle },
     { id: "agent", label: tr(language.value, "chatModeAgent"), icon: Sparkle },
-    { id: "plan", label: tr(language.value, "chatModePlan"), icon: ListChecks },
     { id: "image", label: tr(language.value, "chatModeImage"), icon: Paintbrush },
   ]);
   const approvalOptions = computed(() =>
@@ -273,23 +249,6 @@ export function useComposerFooterDisplay(
     const next = normalizeChatMode(mode);
     if (next === chatMode.value) return;
     patchCompose({ chatMode: next });
-    const id = sessionId();
-    if (!id) return;
-    if (next === "plan") {
-      chatStore.setSessionRejectedPlanFingerprint(id, null);
-      void setPlanMode(id, true, "manual")
-        .then(() => {
-          chatStore.setSessionPlanMode(id, true);
-          chatStore.setSessionPlanTrigger(id, "manual");
-        })
-        .catch(() => undefined);
-    } else {
-      void setPlanMode(id, false)
-        .then(() => {
-          chatStore.setSessionPlanMode(id, false);
-        })
-        .catch(() => undefined);
-    }
   }
 
   function selectApprovalMode(mode: string) {
@@ -347,7 +306,7 @@ export function useComposerFooterDisplay(
     approvalIcon: computed(() => approvalIcon(toolApprovalMode.value)),
     approvalOptions,
     toolApprovalMode,
-    showApproval: computed(() => chatMode.value !== "ask"),
+    showApproval: computed(() => true),
     conversationTokenCount,
     conversationTokenTitle,
     cacheHitPercent,

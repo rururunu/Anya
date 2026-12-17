@@ -28,7 +28,7 @@ to locate code paths and reason about change impact.
 - Process / window topology
 - Layered module boundaries and allowed dependencies
 - Primary chat request path (UI → domain → provider → tools → UI events)
-- Agent turn orchestration and policy hooks (Ask / Agent / Plan / Image gates)
+- Agent turn orchestration and policy hooks (Agent, plus an image tag)
 - Persistence (SQLite, journal, work timeline)
 - Frontend stream projection and session model
 - Extension points (providers, tools, skills, MCP)
@@ -98,7 +98,7 @@ flowchart TB
     Chat["core/chat<br/>ChatService · StreamManager · AgentRunner"]
     AgentShell["core/agent<br/>AgentRuntime · run lifecycle"]
     Ai["core/ai<br/>providers"]
-    Tools["core/tools<br/>registry · approval · plan gate · sandbox"]
+    Tools["core/tools<br/>registry · approval · sandbox"]
     Ctx["core/context · workspace · rules · token"]
     Persist["conversation_manager · db · journal"]
   end
@@ -342,9 +342,8 @@ sequenceDiagram
 | MCP client          | `core/mcp/`                                 | stdio JSON-RPC (`manager`, `process`, `runtime`, `command`, `remote_auth`)                                                                                                                                       |
 | Images API          | `core/ai/image_gen.rs`                      | `POST /v1/images/generations` / `edits` via Settings → Image (`image_providers`)                                                                                                                                 |
 | Image markdown      | `core/ai/image_markdown.rs`                 | Extract / strip `![edit-region]` refs shared by chat, vision, and Images                                                                                                                                         |
-| Tools               | `core/tools/`                               | Registry, approval, plan/image mode gates, files, shell, skills, agent tools                                                                                                                                     |
+| Tools               | `core/tools/`                               | Registry, approval, image mode, files, shell, skills, agent tools                                                                                                                                                |
 | Workspace index     | `core/tools/workspace_index.rs`             | Chunked keyword index under `.anya/index` (incremental JSONL); skips `.anya` via `fs_skip`                                                                                                                       |
-| Plan mode           | `core/tools/plan_mode.rs`                   | Session write gate; Agent may ask via `request_plan_mode`                                                                                                                                                        |
 | Image mode          | `core/tools/image_mode.rs`                  | Per-session toolbar options for `generate_image`; tool whitelist + challenge                                                                                                                                     |
 | Context             | `core/context/`                             | IDE, selection, clipboard, environment                                                                                                                                                                           |
 | Checkpoint          | `core/checkpoint/`                          | Undo / review of applied file changes                                                                                                                                                                            |
@@ -369,7 +368,7 @@ sequenceDiagram
 | Area                        | Path                                                                                | Role                                                                                                                                                                    |
 | --------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overlay / Workbench layouts | `layouts/Overlay.vue`, `layouts/Main.vue`                                           | Window shells; workbench embeds SettingsPage; nav in `composables/workbench/`                                                                                           |
-| Chat UI                     | `components/chat/*`                                                                 | Message list, timeline, tool cards, plan approval, composer (`ChatInputBar` + `input/*`)                                                                                |
+| Chat UI                     | `components/chat/*`                                                                 | Message list, timeline, tool cards, composer (`ChatInputBar` + `input/*`)                                                                                               |
 | Chat composables            | `composables/chat/`                                                                 | `wireChatIpc`, `useComposer{Draft,Mentions,Layout,Pickers,Resize,Submit,Keyboard}`, `useMessage{Scroll,PreviewRail}`, `useConversationFind`, attachments, ask-user flow |
 | Chat store                  | `stores/chat.ts`, `stores/chatSessions.ts`                                          | Pinia façade; session list/archive/title and history page cursors in `chatSessions`; compose/stream helpers in sibling modules                                          |
 | Workbench composables       | `composables/workbench/`                                                            | `useWorkbenchNavigation`, `useNavigationSidebar`, sessions/workspaces/review lifecycle                                                                                  |
@@ -516,66 +515,22 @@ stateDiagram-v2
 | `failure`          | Consecutive / identical tool-error circuit breaker                                                                                                               |
 
 Tool schemas for the turn are **frozen on the first provider step** (`AgentRunner`
-keeps the initial `focused_schemas` `Arc`). Mid-turn Plan accept / question-only
-flips must not rebuild `tools` — that would invalidate provider prefix caches
-(especially DeepSeek disk cache). Writers stay blocked by `PlanModeStore::authorize`
-even when still present in the frozen Agent schema set; Agent schemas keep
-`save_plan` so Plan can be accepted mid-turn without a schema rebuild.
+keeps the initial `focused_schemas` `Arc`). Rebuilding `tools` mid-turn would
+invalidate provider prefix caches (especially DeepSeek disk cache).
 
-### Ask / Agent / Plan / Image
+### Agent and the image tag
 
-Enforced at **tool schema exposure**, **approval policy**, the **plan gate**, and
-**image-mode** session options — not by a separate runner.
+Enforced at **tool schema exposure**, **approval policy**, and **image-tag**
+session options — not by a separate runner.
 
-| Mode      | Behavior                                                                                             |
-| --------- | ---------------------------------------------------------------------------------------------------- |
-| **Ask**   | Withholds write / shell / git                                                                        |
-| **Agent** | Enables writes under approval; may call `request_plan_mode` (never silent-enters the gate)           |
-| **Plan**  | User-selected or accepted after `request_plan_mode`; write tools blocked until the user approves     |
-| **Image** | Only `generate_image` is exposed; toolbar size/quality/style pinned; challenge requires a real image |
+| Turn          | Behavior                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| **Agent**     | Enables writes under approval                                                                        |
+| **Image tag** | Only `generate_image` is exposed; toolbar size/quality/style pinned; challenge requires a real image |
 
-### Plan gate
+### Image tag
 
-Plan state lives in-process in `core/tools/plan_mode.rs` (`PlanModeStore` keyed by
-`session_id`). It is orthogonal to compose `ChatMode`: while the gate is on,
-writes are denied even if the composer still shows Agent.
-
-```mermaid
-flowchart TB
-  Send[ChatService::send] --> Mode{chat_mode?}
-  Mode -->|Ask| Clear[Clear gate]
-  Mode -->|Plan| On[Open gate]
-  Mode -->|Agent| Hint[Inject plan-request-hint.md<br/>unless skip_auto_plan]
-  Hint --> AskPlan{Model calls<br/>request_plan_mode?}
-  AskPlan -->|user accepts| On
-  AskPlan -->|decline / skip| Off[Stay in Agent]
-  On --> Prompt[Inject plan-mode.md<br/>gate blocks writers]
-  Prompt --> Draft[Assistant drafts plan and stops]
-  Draft --> UI[MessageList footer<br/>PlanApprovalCard]
-  UI -->|Exit plan| Clear
-  UI -->|Approve and run| Exec[Clear gate + skip_auto_plan<br/>send execute prompt]
-  Exec --> Writers[Write tools available]
-```
-
-| Piece              | Location                                                                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Plan ask hint      | `prompts/plan-request-hint.md` (Agent turns; stable policy-suffix slot)                                                                                                   |
-| Request tool       | `request_plan_mode` → user accept/decline                                                                                                                                 |
-| Turn-start schemas | Manager registry as-is (Ask spawn already uses `ask_mode()`). No question-only shrink. Plan does **not** shrink schemas; `authorize` blocks writers. Frozen for the turn. |
-| Gate authorize     | `PlanModeStore::authorize` (deny non-read-only writes; primary enforcement)                                                                                               |
-| Prompt             | `prompts/plan-mode.md` (+ `ensure_plan_mode_prompt` if accepted mid-turn)                                                                                                 |
-| Plan steps         | tools `update_tasks` / `todo_write` → `task-list-updated` / message `toolActivities`                                                                                      |
-| Approval UI        | `PlanApprovalCard.vue` at the **end of the last completed assistant message** (same tier as `CodeChangesSummary`)                                                         |
-| Approve action     | clear gate → compose back to Agent → `send(..., skipAutoPlan/resumePlan)`; short approve text persisted; checklist injected into the API request only                     |
-
-There is **no** `should_auto_plan` heuristic: Agent never silent-opens the gate.
-
-The approval card is **not** an input-bar banner (avoids pushing the composer);
-steps sit alongside the code-changes summary.
-
-### Image mode
-
-Image mode is a dedicated `chat_mode` (composer chip), not a chat-provider model
+Image generation is a composer tag, not a separate mode in the picker. Turning the tag on still sends `chat_mode: image`. It is not a chat-provider model
 switch. Credentials and base URL come from **Settings → Image** (`image_providers`);
 chat `custom_providers` are never used for `generate_image`.
 
@@ -682,7 +637,7 @@ leading unit across steps and turns.
 [1] stable workspace / IDE identity
 [2] project rules (agent.md / AGENTS.md)
 [3] recalled memories
-[4] optional policy suffix (collab / minimal-coding / plan hint / plan-mode / …)
+[4] optional policy suffix (collab / minimal-coding / image mode / …)
 [5] plugin prompt suffix (blocks sorted for determinism)
 [6..] history + current user
        └─ preferred #skill / #mcp chips + live IDE/git/clipboard
@@ -734,25 +689,22 @@ Implementation details and scope boundaries are documented in [permissions and c
 
 Workbench and overlay use the same pending-interaction queue projection. Startup, focus and session changes reconcile backend snapshots; a global snapshot restores background-session requests too. Backend sequence numbers preserve request order, and resolved ids prevent late events or snapshots from reviving completed cards. All approval/question terminal paths broadcast `interaction-resolved`, including cancellation and timeout. Image tabs, selected image and subagent entry state are shared per root session through `anya.shared-review.v1.*`; native window dimensions remain local.
 
-Permission scope is independent of Ask/Agent/Plan chat mode. The three UI modes are **Read-only**, **Workspace-write**, and **Full-access**; legacy persisted values `ask`, `auto`, and `alwaysAllow` map to these modes respectively. Read-only rejects filesystem mutations and arbitrary shell execution, including DeepSeek tool aliases. Workspace-write permits native file edits in the workspace; external paths keep their path gate, and unsandboxed shell execution requires approval for each invocation. Full-access bypasses these interactive gates while retaining explicit safety rules. Tool approval grants only the current request; tool-wide session grants are removed. Pending tool/path decisions follow cancellation and expire after ten minutes. Policy changes and human approval requests/outcomes are committed to `chat_permission_events`; failed audit writes deny execution. These checks do not provide dsh's OS-enforced process sandbox.
+Permission scope is independent of the image tag. The three UI modes are **Read-only**, **Workspace-write**, and **Full-access**; legacy persisted values `ask`, `auto`, and `alwaysAllow` map to these modes respectively. Read-only rejects filesystem mutations and arbitrary shell execution, including DeepSeek tool aliases. Workspace-write permits native file edits in the workspace; external paths keep their path gate, and unsandboxed shell execution requires approval for each invocation. Full-access bypasses these interactive gates while retaining explicit safety rules. Tool approval grants only the current request; tool-wide session grants are removed. Pending tool/path decisions follow cancellation and expire after ten minutes. Policy changes and human approval requests/outcomes are committed to `chat_permission_events`; failed audit writes deny execution. These checks do not provide dsh's OS-enforced process sandbox.
 
 ```mermaid
 flowchart TB
   Model[Model tool_calls] --> Reg[ToolRegistry]
-  Reg --> Mode{Ask / Agent / plan gate / image mode / read_only?}
+  Reg --> Mode{Agent / image mode / read_only?}
   Mode -->|blocked| Deny[Schema omitted or denied]
   Mode -->|allowed| Appr[Approval policy]
   Appr -->|ask user| UI[ask_user / permission UI]
   Appr -->|allow| Exec[Builtin / Skill / MCP / Office / Subagent]
   Exec --> Act[ToolActivity + work_timeline]
-  Exec -->|update_tasks| Tasks[sessionTasks + PlanApprovalCard]
+  Exec -->|update_tasks| Tasks[TaskListCard]
 ```
 
-While the plan gate is on, writer tools may still appear in the schema but are
-denied by `PlanModeStore::authorize`. **Ask** withholds writers by spawning an
-`ask_mode()` tool manager (not by a per-message question heuristic). Agent/Plan
-turns share the full registry and freeze it for the turn.
-`update_tasks` (and read-only exploration) stay available.
+Agent turns use the full registry and freeze it for the turn. `update_tasks`
+stays available. Sub-agents can still be spawned read-only.
 
 Skills are markdown playbooks under `src-tauri/prompts/skills/` (plus vendor
 assets). Invoking a skill typically injects the playbook and may run a subagent
@@ -806,17 +758,16 @@ The workbench terminal is `commands/terminal.rs` and `PtyHub::open_native`. It s
 Events are defined in `core/event::BusEvent` and projected by
 `adapters/tauri_events.rs`.
 
-| BusEvent          | Tauri event                      | Consumer effect                                    |
-| ----------------- | -------------------------------- | -------------------------------------------------- |
-| `ChatStarted`     | `chat-started`                   | Insert user + pending assistant                    |
-| `ChatDelta`       | `chat-delta`                     | Append content (RAF-batched)                       |
-| `ChatReasoning`   | `chat-reasoning`                 | Append reasoning                                   |
-| `ChatStatus`      | `chat-status`                    | Activity label / `stream_retry` reset              |
-| `ChatFinished`    | `chat-finished`                  | Replace content, mark done                         |
-| `ChatError`       | `chat-error`                     | Mark error, surface message                        |
-| Tool activity     | `tool-started` / `tool-finished` | Upsert tool cards                                  |
-| `PlanModeChanged` | `plan-mode-changed`              | Sync gate; may switch compose to Plan              |
-| `TaskListUpdated` | `task-list-updated`              | Update `sessionTasks` (steps for PlanApprovalCard) |
+| BusEvent          | Tauri event                      | Consumer effect                               |
+| ----------------- | -------------------------------- | --------------------------------------------- |
+| `ChatStarted`     | `chat-started`                   | Insert user + pending assistant               |
+| `ChatDelta`       | `chat-delta`                     | Append content (RAF-batched)                  |
+| `ChatReasoning`   | `chat-reasoning`                 | Append reasoning                              |
+| `ChatStatus`      | `chat-status`                    | Activity label / `stream_retry` reset         |
+| `ChatFinished`    | `chat-finished`                  | Replace content, mark done                    |
+| `ChatError`       | `chat-error`                     | Mark error, surface message                   |
+| Tool activity     | `tool-started` / `tool-finished` | Upsert tool cards                             |
+| `TaskListUpdated` | `task-list-updated`              | Checklist update carried on the tool activity |
 
 Command results (`ChatSendResponse`) return ids only; streaming content is
 event-driven.
@@ -924,7 +875,7 @@ Computer use registers in `core/computer/` on Windows. `session.rs` owns the Dee
 | -------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | App bootstrap / tray / hotkey    | `src-tauri/src/lib.rs`                                                                                  |
 | Chat IPC                         | `commands/chat.rs`                                                                                      |
-| Send + context / plan gate       | `core/chat/service/`, `core/tools/plan_mode.rs`                                                         |
+| Send + context                   | `core/chat/service/`                                                                                    |
 | Stream lifecycle + timeline text | `core/chat/stream/`                                                                                     |
 | Work timeline persistence        | `core/chat/conversation_manager/`, `core/chat/db/`                                                      |
 | Agent loop                       | `core/chat/agent.rs`, `core/chat/agent_loop/`                                                           |

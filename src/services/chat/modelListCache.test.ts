@@ -42,6 +42,21 @@ describe("model list boot cache", () => {
     expect(readCachedModelList()).toEqual([]);
   });
 
+  it("drops retired built-in DeepSeek models", () => {
+    writeCachedModelList([
+      ...models,
+      { id: "deepseek-chat", ownedBy: "deepseek", provider: "deepseek" },
+      { id: "deepseek-reasoner", ownedBy: "deepseek", provider: "deepseek" },
+      { id: "deepseek-chat", ownedBy: "relay", provider: "relay" },
+    ]);
+
+    expect(readCachedModelList().map((model) => `${model.provider}:${model.id}`)).toEqual([
+      "command-code:deepseek/deepseek-v4.1-flash",
+      "command-code:moonshotai/Kimi-K3",
+      "relay:deepseek-chat",
+    ]);
+  });
+
   it("drops entries the picker cannot render", () => {
     localStorage.setItem(
       CACHE_KEY,

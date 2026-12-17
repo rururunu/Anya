@@ -348,6 +348,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             suppress_thinking: false,
+            session_title: false,
         };
         let (tx, mut rx) = mpsc::channel(16);
         let wrapper = tokio::spawn(async move { provider.stream(request, tx).await });
@@ -400,6 +401,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             suppress_thinking: false,
+            session_title: false,
             messages: vec![ChatMessage {
                 id: "context-s-1".into(),
                 session_id: "s".into(),
@@ -436,6 +438,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             suppress_thinking: false,
+            session_title: false,
             messages: Vec::new(),
         };
         let (tx, mut rx) = mpsc::channel(8);

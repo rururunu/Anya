@@ -7,6 +7,7 @@
  * screen; `chatModel.softRefresh()` still replaces it with live data.
  */
 
+import { isRetiredDeepseekModel } from "@/constants/chat";
 import type { ChatModelInfo } from "@/types/chat";
 
 const MODEL_LIST_CACHE_KEY = "aaa.chatModels.v1";
@@ -19,6 +20,10 @@ type CachedModelList = {
   savedAt: number;
   models: ChatModelInfo[];
 };
+
+function keepCachedModel(model: ChatModelInfo): boolean {
+  return model.provider !== "deepseek" || !isRetiredDeepseekModel(model.id);
+}
 
 /** Keep only entries the picker can render; drop anything the host changed shape. */
 function normalizeModel(value: unknown): ChatModelInfo | null {
@@ -53,7 +58,7 @@ export function readCachedModelList(): ChatModelInfo[] {
     }
     return parsed.models
       .map(normalizeModel)
-      .filter((model): model is ChatModelInfo => model != null)
+      .filter((model): model is ChatModelInfo => model != null && keepCachedModel(model))
       .slice(0, MAX_CACHED_MODELS);
   } catch {
     // Private mode / corrupted payload — fall back to an empty list.
@@ -67,7 +72,7 @@ export function writeCachedModelList(models: ChatModelInfo[]): void {
     const payload: CachedModelList = {
       version: CACHE_VERSION,
       savedAt: Date.now(),
-      models: models.slice(0, MAX_CACHED_MODELS),
+      models: models.filter(keepCachedModel).slice(0, MAX_CACHED_MODELS),
     };
     localStorage.setItem(MODEL_LIST_CACHE_KEY, JSON.stringify(payload));
   } catch {

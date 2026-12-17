@@ -407,12 +407,19 @@ fn build_subagent_prompt(
     parts.join("\n")
 }
 
+fn task_status_is_open(status: &str) -> bool {
+    matches!(
+        status.trim().to_ascii_lowercase().as_str(),
+        "pending" | "in_progress" | "active" | "running" | ""
+    )
+}
+
 fn build_parent_handoff(ctx: &ToolContext, in_scope_paths: Option<&[String]>) -> String {
     let mut lines = vec!["## Parent handoff".to_string()];
     if let Ok(guard) = ctx.tasks.lock() {
         let open: Vec<_> = guard
             .iter()
-            .filter(|task| crate::core::tools::plan_mode::task_status_is_open(&task.status))
+            .filter(|task| task_status_is_open(&task.status))
             .collect();
         if !open.is_empty() {
             lines.push("Open tasks:".to_string());

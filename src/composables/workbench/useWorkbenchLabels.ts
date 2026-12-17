@@ -54,6 +54,7 @@ export function useWorkbenchLabels(options: UseWorkbenchLabelsOptions) {
           removeStaged: "删除这条暂存消息",
           stagedAutoHint: "本轮结束后自动发送",
           diff: "差异",
+          terminal: "终端",
           agents: "子 Agent",
           runtime: "运行时",
         }
@@ -81,6 +82,7 @@ export function useWorkbenchLabels(options: UseWorkbenchLabelsOptions) {
           removeStaged: "Remove this staged message",
           stagedAutoHint: "Sent automatically when this turn finishes",
           diff: "Diff",
+          terminal: "Terminal",
           agents: "Sub-agents",
           runtime: "Runtime",
         },

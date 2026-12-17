@@ -276,7 +276,8 @@ pub async fn list_chat_models(app: AppHandle) -> Result<Vec<ChatModelInfo>, Stri
 
         if !settings.deepseek_models.is_empty() {
             for entry in &settings.deepseek_models {
-                if !entry.disabled {
+                if !entry.disabled && !crate::models::settings::is_retired_deepseek_model(&entry.id)
+                {
                     all_models.push(ChatModelInfo {
                         id: entry.id.clone(),
                         owned_by: "deepseek".to_string(),
@@ -291,7 +292,9 @@ pub async fn list_chat_models(app: AppHandle) -> Result<Vec<ChatModelInfo>, Stri
             match deepseek::list_models(&settings.deepseek_api_key).await {
                 Ok(models) => {
                     for m in models {
-                        if !is_disabled(&m.id) {
+                        if !is_disabled(&m.id)
+                            && !crate::models::settings::is_retired_deepseek_model(&m.id)
+                        {
                             all_models.push(m);
                         }
                     }
@@ -299,7 +302,7 @@ pub async fn list_chat_models(app: AppHandle) -> Result<Vec<ChatModelInfo>, Stri
                 Err(e) => {
                     eprintln!("DeepSeek list_models error: {e}");
                     deepseek_err = Some(e.to_string());
-                    for id in ["deepseek-chat", "deepseek-reasoner"] {
+                    for id in [crate::models::settings::DEFAULT_CHAT_MODEL] {
                         if !is_disabled(id) {
                             all_models.push(ChatModelInfo {
                                 id: id.to_string(),
@@ -396,7 +399,11 @@ pub async fn list_deepseek_models(api_key: String) -> Result<Vec<String>, String
     let models = deepseek::list_models(key)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(models.into_iter().map(|m| m.id).collect())
+    Ok(models
+        .into_iter()
+        .map(|m| m.id)
+        .filter(|id| !crate::models::settings::is_retired_deepseek_model(id))
+        .collect())
 }
 
 #[tauri::command]

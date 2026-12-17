@@ -171,9 +171,8 @@ impl TurnSpan {
 
 const RUNTIME_LOG_PREFIX: &str = "peek.log";
 
-pub(crate) fn latest_runtime_log() -> std::io::Result<std::path::PathBuf> {
-    let dir = LOGS_DIR.get().ok_or(std::io::ErrorKind::NotFound)?;
-    latest_runtime_log_in(dir)
+pub(crate) fn logs_dir() -> Option<std::path::PathBuf> {
+    LOGS_DIR.get().cloned()
 }
 
 fn latest_runtime_log_in(dir: &Path) -> std::io::Result<std::path::PathBuf> {

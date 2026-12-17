@@ -1,4 +1,4 @@
-import { FileCode2, Bug, FileDiff, FileText } from "@lucide/vue";
+import { FileCode2, Bug, FileDiff, Terminal } from "@lucide/vue";
 import { useCodeReadPreviewStore } from "@/stores/codeReadPreview";
 import { useSharedReviewState } from "@/composables/chat/useSharedReviewState";
 import { computed, onMounted, ref, watch, type ComputedRef, type Ref } from "vue";
@@ -45,7 +45,8 @@ type SessionReviewMemory = { view: string; open: boolean; at: number };
 
 function normalizeReviewView(view: string): string {
   const stored = view.trim();
-  if (!stored || TRANSIENT_REVIEW_VIEWS.has(stored)) return DEFAULT_REVIEW_VIEW;
+  if (!stored || stored === "plan" || TRANSIENT_REVIEW_VIEWS.has(stored))
+    return DEFAULT_REVIEW_VIEW;
   if (stored === "runtime" && !import.meta.env.DEV) return DEFAULT_REVIEW_VIEW;
   return stored;
 }
@@ -193,7 +194,7 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
       ? [{ id: "code", label: tr(settingStore.language, "readCodeOpen"), icon: FileCode2 }]
       : []),
     { id: "diff" as const, label: labels.value.diff, icon: FileDiff },
-    { id: "plan" as const, label: tr(settingStore.language, "planProposalTitle"), icon: FileText },
+    { id: "terminal" as const, label: labels.value.terminal, icon: Terminal },
     ...(import.meta.env.DEV
       ? [{ id: "runtime" as const, label: labels.value.runtime, icon: Bug }]
       : []),
@@ -356,7 +357,7 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
         activeSessionId.value === rootSessionId(activeSessionId.value)
       )
         openAgentReview(state.selectedSubagent);
-      else if (state.view && ["diff", "plan", "runtime"].includes(state.view))
+      else if (state.view && ["diff", "runtime", "terminal"].includes(state.view))
         reviewView.value = state.view;
     },
   );

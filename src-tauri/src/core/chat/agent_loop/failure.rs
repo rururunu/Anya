@@ -1,11 +1,9 @@
 use std::collections::HashMap;
 
+use super::types::ToolOutcome;
 use crate::core::chat::limits::{
     CONSECUTIVE_TOOL_FAILURE_CHALLENGE, MAX_CONSECUTIVE_TOOL_FAILURES,
 };
-use crate::core::tools::plan_mode::PLAN_GATE_BLOCKED;
-
-use super::types::ToolOutcome;
 
 /// Injected once when the same tool+args fails with the same error again,
 /// giving the model a chance to change strategy before a hard stop.
@@ -24,19 +22,6 @@ pub const CONSECUTIVE_FAILURE_CHALLENGE: &str = concat!(
     "user for the missing fact (exact date, URL, site, credentials), or ",
     "stop and report the blocker clearly. Last errors:\n",
 );
-
-/// First plan-gate hit: tell the model to save_plan instead of retrying Shell.
-pub const PLAN_GATE_CHALLENGE: &str = concat!(
-    "[System] Plan mode is active: Shell and other writer tools are blocked ",
-    "until the user approves. Do NOT retry Shell, write_file, replace_in_file, ",
-    "or any mutating command. If you have not saved a plan yet, call save_plan ",
-    "with a concrete proposal, then update_tasks (pending steps only), then stop. ",
-    "If a plan is already saved, stop now and wait for the user to approve.",
-);
-
-/// Hard-stop after the model retries a blocked writer despite the challenge.
-pub const PLAN_GATE_STOP_REASON: &str =
-    "计划尚未批准，Shell 和写文件已暂停。请点「批准并执行」，或批准后再发消息继续。";
 
 /// How many identical (tool+args+error) failures are allowed before hard stop.
 /// 1 = first failure recorded; 2 = challenge; 3 = stop.
@@ -67,8 +52,6 @@ pub struct FailureBreaker {
     challenged_keys: std::collections::HashSet<String>,
     /// Whether the consecutive-failure challenge was already injected.
     consecutive_challenged: bool,
-    /// Whether the plan-gate challenge was already injected this turn.
-    plan_gate_challenged: bool,
 }
 
 impl FailureBreaker {
@@ -98,18 +81,6 @@ impl FailureBreaker {
                 self.challenged_keys.remove(&key);
                 any_success = true;
                 continue;
-            }
-            if is_plan_gate_error(&outcome.result) {
-                if self.plan_gate_challenged {
-                    return FailureAction::Stop {
-                        reason: PLAN_GATE_STOP_REASON.to_string(),
-                    };
-                }
-                self.plan_gate_challenged = true;
-                return FailureAction::Challenge {
-                    status_kind: "plan_gate".into(),
-                    message: PLAN_GATE_CHALLENGE.to_string(),
-                };
             }
             any_failure = true;
             batch_errors.push(format!(
@@ -235,15 +206,10 @@ fn truncate_error(value: &str, max_chars: usize) -> String {
     format!("{cut}…")
 }
 
-pub fn is_plan_gate_error(result: &str) -> bool {
-    result.contains(PLAN_GATE_BLOCKED)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::chat::limits::MAX_CONSECUTIVE_TOOL_FAILURES;
-    use crate::core::tools::plan_mode::PLAN_GATE_BLOCKED;
 
     #[test]
     fn volatile_request_ids_and_ui_descriptions_do_not_hide_repeated_errors() {
@@ -444,53 +410,6 @@ mod tests {
                 assert_eq!(status_kind, "consecutive_failure");
             }
             other => panic!("expected challenge after reset + 3 new failures, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn plan_gate_challenges_on_first_blocked_writer() {
-        let mut breaker = FailureBreaker::new();
-        match breaker.check(&[outcome(
-            "run_shell",
-            r#"{"command":"ls"}"#,
-            PLAN_GATE_BLOCKED,
-            false,
-        )]) {
-            FailureAction::Challenge {
-                status_kind,
-                message,
-            } => {
-                assert_eq!(status_kind, "plan_gate");
-                assert!(message.contains("save_plan"), "{message}");
-                assert!(!message.contains("连续失败"), "{message}");
-            }
-            other => panic!("expected challenge, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn plan_gate_stops_if_the_model_retries_a_writer() {
-        let mut breaker = FailureBreaker::new();
-        let _ = breaker.check(&[outcome(
-            "run_shell",
-            r#"{"command":"a"}"#,
-            PLAN_GATE_BLOCKED,
-            false,
-        )]);
-        match breaker.check(&[outcome(
-            "run_shell",
-            r#"{"command":"b"}"#,
-            PLAN_GATE_BLOCKED,
-            false,
-        )]) {
-            FailureAction::Stop { reason } => {
-                assert!(reason.contains("批准"), "{reason}");
-                assert!(
-                    reason.contains(crate::core::tools::plan_mode::PLAN_GATE_STOP_HINT),
-                    "{reason}"
-                );
-            }
-            other => panic!("expected stop on retry, got {other:?}"),
         }
     }
 }

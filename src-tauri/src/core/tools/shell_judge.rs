@@ -93,6 +93,7 @@ pub fn judge_shell_completion(ctx: &ToolContext, command: &str, output: &str) ->
         temperature: Some(0.0),
         max_tokens: Some(JUDGE_MAX_TOKENS),
         suppress_thinking: false,
+        session_title: false,
     };
 
     let answer = block_on(async {

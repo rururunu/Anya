@@ -7,6 +7,7 @@
       ref="splitViewRef"
       :rows="document.rows"
       :wrap-lines="wrapLines"
+      :language="language"
     />
     <div v-else-if="document" ref="unifiedHost" class="editor-pane unified-editor" />
   </div>
@@ -161,7 +162,7 @@ function createEditor(parent: HTMLElement, lines: DisplayLine[], language: Exten
       lineNumbers({ formatNumber: (line) => lineNumbersByDisplayLine[line - 1] ?? "" }),
       wrapCompartment.of(props.wrapLines ? EditorView.lineWrapping : []),
       language,
-      syntaxHighlighting(diffHighlightStyle, { fallback: true }),
+      syntaxHighlighting(diffHighlightStyle),
       diffTheme,
       lineClasses(display),
       inlineMarks(display),

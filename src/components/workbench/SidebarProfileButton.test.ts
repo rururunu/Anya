@@ -20,7 +20,7 @@ beforeEach(() => localStorage.clear());
 afterEach(() => wrappers.splice(0).forEach((wrapper) => wrapper.unmount()));
 
 describe("sidebar profile entry", () => {
-  it("opens shortcut management, the user directory and the runtime log", async () => {
+  it("opens shortcut management, the user directory and the log directory", async () => {
     const wrapper = mount(SidebarProfileButton, { props: { settingsLabel: "设置" } });
     wrappers.push(wrapper);
     async function select(label: string) {
@@ -34,7 +34,7 @@ describe("sidebar profile entry", () => {
     }
     await select("快捷键管理");
     await select("打开用户目录");
-    await select("查看运行日志");
+    await select("打开日志目录");
     expect(wrapper.emitted("select")).toEqual([["shortcuts"]]);
     expect(invoke).toHaveBeenCalledWith("open_anya_user_dir");
     expect(invoke).toHaveBeenCalledWith("open_runtime_log");

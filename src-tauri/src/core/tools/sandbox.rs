@@ -284,7 +284,7 @@ pub fn reject_user_plugin_hunt(command: &str) -> Result<(), ToolError> {
             || lower.contains("%userprofile%"));
     if plugin_tree || recurse_profile {
         return Err(ToolError::new(
-            "Do not Get-Content / Get-ChildItem / rg under %APPDATA%, %LOCALAPPDATA%, or guessed plugin.json paths. Use manage_plugin action=list, then list_files/get_file (available in plan mode).",
+            "Do not Get-Content / Get-ChildItem / rg under %APPDATA%, %LOCALAPPDATA%, or guessed plugin.json paths. Use manage_plugin action=list, then list_files/get_file.",
         ));
     }
     Ok(())

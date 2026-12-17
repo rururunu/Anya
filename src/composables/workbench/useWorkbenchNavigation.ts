@@ -69,12 +69,9 @@ export function useWorkbenchNavigation(options: UseWorkbenchNavigationOptions) {
     void options.branchConversation(options.activeSessionId.value, messageId);
   }
 
-  const showConversationHeader = computed(
-    () => !options.settingsOpen.value && !options.reviewOpen.value && !extensionView.value,
-  );
+  const showConversationHeader = computed(() => !options.reviewOpen.value && !extensionView.value);
 
   const activeTitle = computed(() => {
-    if (options.settingsOpen.value) return options.labels.value.settings;
     if (extensionView.value === "plugins") return options.navigationLabels.value.plugins;
     if (extensionView.value === "phone") return options.navigationLabels.value.connectPhone;
     if (isSubagentSessionId(options.activeSessionId.value)) {

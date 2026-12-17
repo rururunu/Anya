@@ -327,13 +327,6 @@ pub enum ClientMessage {
         #[serde(rename = "requestId")]
         request_id: String,
     },
-    #[serde(rename = "plan.approve")]
-    PlanApprove {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        #[serde(rename = "sessionId")]
-        session_id: String,
-    },
     #[serde(rename = "chat.cancel")]
     ChatCancel {
         #[serde(rename = "requestId")]

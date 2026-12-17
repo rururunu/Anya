@@ -331,10 +331,6 @@ onMounted(() => {
 
 <template>
   <section class="profile-page" :class="{ 'is-account': props.surface === 'account' }">
-    <ProfileInformationActions
-      v-if="props.surface !== 'account'"
-      @imported="applyImportedProfile"
-    />
     <header class="profile-identity">
       <button
         class="avatar-button"
@@ -408,11 +404,7 @@ onMounted(() => {
         <Pencil :size="12" />
         {{ copy.edit }}
       </button>
-      <ProfileInformationActions
-        v-if="props.surface === 'account'"
-        inline
-        @imported="applyImportedProfile"
-      />
+      <ProfileInformationActions inline @imported="applyImportedProfile" />
       <form v-if="editing" class="profile-form" @submit.prevent="saveProfile">
         <label>
           {{ copy.nickname }}

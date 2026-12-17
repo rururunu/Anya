@@ -6,7 +6,6 @@ mod files;
 mod image_gen;
 mod memory_tools;
 mod misc;
-mod plan_request;
 mod plugin;
 mod schedule;
 mod shell;
@@ -26,7 +25,6 @@ use files::*;
 use image_gen::*;
 use memory_tools::*;
 use misc::*;
-use plan_request::*;
 use plugin::*;
 use shell::*;
 use tasks::*;
@@ -73,9 +71,6 @@ pub fn register_all(
     }));
     registry.register(Arc::new(StopShellTool { jobs: shell_jobs }));
 
-    registry.register(Arc::new(SavePlanTool {
-        event_bus: Arc::clone(&event_bus),
-    }));
     registry.register(Arc::new(UpdateTasksTool {
         tasks: Arc::clone(&tasks),
         event_bus: Arc::clone(&event_bus),
@@ -83,10 +78,6 @@ pub fn register_all(
     registry.register(Arc::new(AskUserTool {
         event_bus: Arc::clone(&event_bus),
     }));
-    registry.register(Arc::new(RequestPlanModeTool {
-        event_bus: Arc::clone(&event_bus),
-    }));
-
     registry.register(Arc::new(SaveMemoryTool));
     registry.register(Arc::new(SearchMemoryTool));
     registry.register(Arc::new(DeleteMemoryTool));
@@ -100,10 +91,6 @@ pub fn register_all(
         conversation: Arc::clone(&conversation),
     }));
 
-    registry.register(Arc::new(CompletePlanStepTool {
-        tasks: Arc::clone(&tasks),
-        event_bus,
-    }));
     registry.register(Arc::new(RunSlashCommandTool));
     registry.register(Arc::new(ConnectToolsTool));
     registry.register(Arc::new(InstallToolSourceTool));

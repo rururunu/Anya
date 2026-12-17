@@ -330,22 +330,6 @@ export function respondToolApproval(request: RespondToolApprovalRequest) {
   return ipcInvoke<void>(IPC_COMMANDS.respondToolApproval, { request });
 }
 
-export function setPlanMode(
-  sessionId: string,
-  active: boolean,
-  source: "auto" | "manual" = "manual",
-) {
-  return ipcInvoke<void>(IPC_COMMANDS.setPlanMode, {
-    request: { sessionId, active, source },
-  });
-}
-
-export function getPlanMode(sessionId: string) {
-  return ipcInvoke<boolean>(IPC_COMMANDS.getPlanMode, {
-    request: { sessionId },
-  });
-}
-
 export function listCheckpoints(sessionId: string) {
   return ipcInvoke<CheckpointInfo[]>(IPC_COMMANDS.listCheckpoints, {
     request: { sessionId },

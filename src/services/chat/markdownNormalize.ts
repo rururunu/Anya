@@ -16,7 +16,20 @@ export function normalizeMarkdownInput(content: string): string {
 }
 
 function normalizePlainMarkdown(text: string): string {
-  return normalizeUrlCharacters(collapseVerticalUrlRuns(text));
+  return preserveWindowsImagePaths(normalizeUrlCharacters(collapseVerticalUrlRuns(text)));
+}
+
+/** Keep `\.anya` and other Windows separators intact inside image targets. */
+function preserveWindowsImagePaths(text: string): string {
+  return text.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (full, alt: string, dest: string) => {
+    if (!dest.includes("\\")) return full;
+    const title = dest.match(/\s+(?:"[^"]*"|'[^']*')\s*$/);
+    const target = (title ? dest.slice(0, title.index) : dest).trim();
+    const rest = title ? dest.slice(title.index) : "";
+    const bare = target.replace(/^path:/i, "").replace(/^<|>$/g, "");
+    if (!/^[a-zA-Z]:\\/.test(bare)) return full;
+    return `![${alt}](${target.replace(/\\/g, "/")}${rest})`;
+  });
 }
 
 function isUrlFragmentLine(line: string): boolean {

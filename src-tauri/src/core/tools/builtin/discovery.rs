@@ -26,13 +26,7 @@ impl Tool for SearchToolsTool {
             .registry
             .as_ref()
             .ok_or_else(|| ToolError::new("registry unavailable"))?;
-        let schemas = if crate::core::tools::plan_mode::shared_plan_mode_store()
-            .is_active(ctx.root_session_id())
-        {
-            registry.filter_for_plan_mode().schemas()
-        } else {
-            registry.schemas()
-        };
+        let schemas = registry.schemas();
         Ok(json!({"tools":rank_tools(&schemas, query),"hint":"Matching tools are already callable by name; refine the query if no matches."}).to_string())
     }
 }

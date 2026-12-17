@@ -55,24 +55,6 @@ pub(super) fn build_interaction_snapshot(app: &AppHandle) -> serde_json::Value {
             "title": item.title,
         }));
     }
-    for session_id in crate::core::tools::plan_mode::shared_plan_mode_store().active_session_ids() {
-        if crate::core::remote::bridge::run_state_for(&session_id)
-            == crate::core::remote::bridge::RemoteRunState::Streaming
-        {
-            continue;
-        }
-        if !crate::core::tools::plan_mode::shared_plan_mode_store()
-            .is_awaiting_approval(&session_id)
-        {
-            continue;
-        }
-        pending.push(json!({
-            "kind": "plan_approval",
-            "sessionId": session_id,
-            "requestId": format!("plan-{session_id}"),
-            "title": "计划待批准",
-        }));
-    }
     json!({ "pending": pending })
 }
 
@@ -147,24 +129,6 @@ pub(super) async fn replay_pending_interactions(
                     "title": format!("路径权限 · {}", pending.tool_name),
                     "preview": pending.path,
                     "operation": pending.operation,
-                })
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
-            },
-        )
-        .await?;
-    }
-
-    for session_id in crate::core::tools::plan_mode::shared_plan_mode_store().active_session_ids() {
-        send_msg(
-            ws,
-            &ServerMessage::Event {
-                name: "session.planMode".into(),
-                data: json!({
-                    "sessionId": session_id,
-                    "active": true,
-                    "source": "manual",
                 })
                 .as_object()
                 .cloned()

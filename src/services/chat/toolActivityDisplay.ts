@@ -14,7 +14,6 @@ const HIDE_RESULT_TOOLS = new Set([
   "list_symbols",
   "fetch_url",
   "ask_user",
-  "request_plan_mode",
 ]);
 
 const FILE_TOOLS = new Set([
@@ -174,9 +173,6 @@ export function toolVariantLabel(activity: ToolActivity, language: AppLanguage):
   }
   if (SUBAGENT_TOOLS.has(activity.toolName)) {
     return tr(language, "toolVariantAgent");
-  }
-  if (activity.toolName === "request_plan_mode") {
-    return tr(language, "chatModePlan");
   }
   return tr(language, "toolVariantTool");
 }

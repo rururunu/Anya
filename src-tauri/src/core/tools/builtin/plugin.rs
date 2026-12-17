@@ -27,7 +27,7 @@ impl Tool for ManagePluginTool {
         "manage_plugin"
     }
     fn description(&self) -> &str {
-        "Read/create Anya user plugins. Always manage_plugin — never read_file/list_folder/Grep/run_shell on %APPDATA% or guessed plugin.json paths. After create/put_file you enable/reload yourself — never ask the user to Enable, Reload, or restart Anya. import/export pack a zip or folder (does not auto-enable). For surfaces, UI entry, ctx.*, theming, or 'path not allowed', load_skill plugin_creator or describe_contract; do not grep Anya src/src-tauri. Inspect with list → list_files → get_file. In plan mode only list/list_files/get_file/describe_contract/errors; create/put_file/enable/import/export wait until the plan is approved. Pass files:[{path,contents}] on create or put_file. Local file pick is ctx.fs.pick (permission fs.pick)."
+        "Read/create Anya user plugins. Always manage_plugin — never read_file/list_folder/Grep/run_shell on %APPDATA% or guessed plugin.json paths. After create/put_file you enable/reload yourself — never ask the user to Enable, Reload, or restart Anya. import/export pack a zip or folder (does not auto-enable). For surfaces, UI entry, ctx.*, theming, or 'path not allowed', load_skill plugin_creator or describe_contract; do not grep Anya src/src-tauri. Inspect with list → list_files → get_file. Pass files:[{path,contents}] on create or put_file. Local file pick is ctx.fs.pick (permission fs.pick)."
     }
     fn parameters_schema(&self) -> Value {
         json!({
@@ -82,7 +82,6 @@ impl Tool for ManagePluginTool {
     }
     fn execute(&self, ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         let action = args["action"].as_str().unwrap_or("").trim();
-        reject_plan_mode_plugin_write(ctx, action)?;
         match action {
             "list" => {
                 let items = list_plugins()?;
@@ -270,27 +269,6 @@ impl Tool for ManagePluginTool {
             )),
         }
     }
-}
-
-const PLAN_MODE_PLUGIN_ACTIONS: &[&str] = &[
-    "list",
-    "list_files",
-    "get_file",
-    "describe_contract",
-    "errors",
-];
-
-fn reject_plan_mode_plugin_write(ctx: &ToolContext, action: &str) -> Result<(), ToolError> {
-    if !crate::core::tools::plan_mode::shared_plan_mode_store().is_active(ctx.root_session_id()) {
-        return Ok(());
-    }
-    if PLAN_MODE_PLUGIN_ACTIONS.contains(&action) {
-        return Ok(());
-    }
-    Err(ToolError::new(format!(
-        "plan mode: manage_plugin `{action}` writes. Allowed now: {}. After the user approves the plan, use create/put_file/enable/disable/reload/delete/open/import/export.",
-        PLAN_MODE_PLUGIN_ACTIONS.join(", ")
-    )))
 }
 
 /// Writes every `{path, contents}` entry in `files` (a JSON array, or anything

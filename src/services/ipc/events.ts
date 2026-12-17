@@ -17,9 +17,6 @@ import type {
   ChatUserContentEvent,
   PathPermissionEvent,
   InteractionResolvedEvent,
-  PlanModeChangedEvent,
-  PlanUpdatedEvent,
-  TaskListUpdatedEvent,
   ToolActivityEvent,
   ToolApprovalEvent,
   FileOfferEvent,
@@ -115,24 +112,12 @@ export function listenInteractionResolved(handler: (payload: InteractionResolved
   return listenIpcEvent<InteractionResolvedEvent>(IPC_EVENTS.interactionResolved, handler);
 }
 
-export function listenPlanModeChanged(handler: (payload: PlanModeChangedEvent) => void) {
-  return listenIpcEvent<PlanModeChangedEvent>(IPC_EVENTS.planModeChanged, handler);
-}
-
 export function listenToolStarted(handler: (payload: ToolActivityEvent) => void) {
   return listenIpcEvent<ToolActivityEvent>(IPC_EVENTS.toolStarted, handler);
 }
 
 export function listenToolFinished(handler: (payload: ToolActivityEvent) => void) {
   return listenIpcEvent<ToolActivityEvent>(IPC_EVENTS.toolFinished, handler);
-}
-
-export function listenTaskListUpdated(handler: (payload: TaskListUpdatedEvent) => void) {
-  return listenIpcEvent<TaskListUpdatedEvent>(IPC_EVENTS.taskListUpdated, handler);
-}
-
-export function listenPlanUpdated(handler: (payload: PlanUpdatedEvent) => void) {
-  return listenIpcEvent<PlanUpdatedEvent>(IPC_EVENTS.planUpdated, handler);
 }
 
 export function listenFileOffer(handler: (payload: FileOfferEvent) => void) {

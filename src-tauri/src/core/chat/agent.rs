@@ -314,18 +314,6 @@ impl AgentRunner {
             if !self.tools.is_dsh() {
                 task_state.inject(&mut request);
             } else {
-                let plan_id = format!("dsh-plan-{}", request.session_id);
-                request.messages.retain(|m| m.id != plan_id);
-                if crate::core::tools::plan_mode::shared_plan_mode_store()
-                    .is_active(tool_ctx.root_session_id())
-                {
-                    let mut policy = request.messages[0].clone();
-                    policy.id = plan_id;
-                    policy.content = "Plan mode is active. Inspect and research with read-only tools. Do not modify files or run shell commands. Present the complete markdown plan with exit_plan_mode for user review. Continue execution only after approval. Delegated agents must remain read-only.".into();
-                    request
-                        .messages
-                        .insert(3.min(request.messages.len()), policy);
-                }
                 for notice in crate::core::tools::dsh::completion_notices(&tool_ctx.session_id) {
                     if let Some(mut message) = request.messages.last().cloned() {
                         message.id = uuid::Uuid::new_v4().to_string();
@@ -355,12 +343,6 @@ impl AgentRunner {
                     .iter()
                     .filter_map(|schema| schema["function"]["name"].as_str().map(str::to_owned)),
             );
-            if !self.tools.is_dsh() {
-                crate::core::chat::prompt::ensure_plan_mode_prompt(
-                    &mut request.messages,
-                    tool_ctx.root_session_id(),
-                );
-            }
             if self.tools.is_dsh() {
                 request.suppress_thinking = think_guard.thinking_suppressed();
             }
@@ -643,7 +625,7 @@ impl AgentRunner {
                 if outcome.success
                     && !matches!(
                         outcome.tool_name.as_str(),
-                        "update_tasks" | "save_plan" | "wait_for_shell" | "read_shell_output"
+                        "update_tasks" | "wait_for_shell" | "read_shell_output"
                     )
                     && progress_evidence.insert((
                         outcome.tool_name.clone(),
@@ -879,6 +861,7 @@ impl AgentRunner {
             temperature: None,
             max_tokens: None,
             suppress_thinking: false,
+            session_title: false,
         };
 
         // Spawn a background task to receive from rx concurrently to avoid channel deadlocks.

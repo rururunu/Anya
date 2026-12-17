@@ -1,14 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import {
-  BarChart3,
-  FileText,
-  FolderOpen,
-  Keyboard,
-  KeyRound,
-  Settings,
-  UserRound,
-} from "@lucide/vue";
+import { BarChart3, FolderOpen, Keyboard, KeyRound, Settings, UserRound } from "@lucide/vue";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
 import UserAvatar from "@/components/chat/UserAvatar.vue";
 import { useLocalProfile } from "@/services/settings/localProfile";
@@ -37,7 +29,7 @@ const menuItems = computed(() => {
     { id: "provider" as const, label: tr(language, "shell.profile.menuKeys"), icon: KeyRound },
     { id: "shortcuts" as const, label: tr(language, "shell.profile.shortcuts"), icon: Keyboard },
     { id: "directory" as const, label: tr(language, "shell.profile.directory"), icon: FolderOpen },
-    { id: "logs" as const, label: tr(language, "shell.profile.logs"), icon: FileText },
+    { id: "logs" as const, label: tr(language, "shell.profile.logs"), icon: FolderOpen },
   ];
 });
 

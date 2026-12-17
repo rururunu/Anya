@@ -63,13 +63,11 @@ export type WebSearchProvider = "serper" | "tavily";
 
 export type ToolApprovalMode = "ask" | "auto" | "alwaysAllow";
 
-/** Chat interaction mode: Agent can mutate; Ask is read-only; Plan drafts first; Image always generates. */
-export type ChatMode = "agent" | "ask" | "plan" | "image";
+/** Chat interaction mode: Agent can mutate; Image always generates. Stored ask/plan load as Agent. */
+export type ChatMode = "agent" | "image";
 
 export function normalizeChatMode(value: unknown): ChatMode {
-  if (value === "ask" || value === "plan" || value === "agent" || value === "image") {
-    return value;
-  }
+  if (value === "image") return "image";
   return "agent";
 }
 

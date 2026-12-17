@@ -64,6 +64,11 @@ pub trait AIProvider: Send + Sync {
         false
     }
 
+    /// DeepSeek's official API can return a free title with the first reply.
+    fn supports_official_session_title(&self) -> bool {
+        false
+    }
+
     async fn stream(
         &self,
         request: ChatRequest,

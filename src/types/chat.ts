@@ -251,7 +251,7 @@ export interface ChatSendRequest {
   /** Per-conversation overrides; absent values fall back to global settings. */
   modelId?: string;
   modelProvider?: string;
-  chatMode?: "ask" | "agent" | "plan" | "image";
+  chatMode?: "agent" | "image";
   /** Toolbar choices for Image mode; ignored in other modes. */
   imageGen?: {
     size?: string;
@@ -261,11 +261,6 @@ export interface ChatSendRequest {
     exampleImage?: string;
   };
   toolApprovalMode?: "ask" | "auto" | "alwaysAllow";
-  /** Skip complexity auto-plan (used after Approve & execute). */
-  skipAutoPlan?: boolean;
-  /** Approve & execute continuation: drives the turn but never persists a
-   * user bubble / history entry for the approval message. */
-  resumePlan?: boolean;
 }
 
 /** 与 Rust `RequestContext` 对齐 — overlay 唤起时采集的上下文 */
@@ -591,13 +586,6 @@ export interface PendingInteractionsSnapshot {
   toolApproval: ToolApprovalEvent[];
 }
 
-export interface PlanModeChangedEvent {
-  sessionId: string;
-  active: boolean;
-  /** How the plan was entered: leftover "auto", mode picker "manual", or agent "request". */
-  source?: "auto" | "manual" | "request";
-}
-
 export interface CheckpointInfo {
   turn: number;
   time: number;
@@ -659,23 +647,6 @@ export interface TaskItem {
   status: string;
   activeForm?: string;
   level?: number;
-}
-
-export interface TaskListUpdatedEvent {
-  sessionId: string;
-  tasks: TaskItem[];
-}
-
-export interface PlanUpdatedEvent {
-  sessionId: string;
-  path: string;
-  content: string;
-}
-
-export interface PlanProposal {
-  path: string;
-  content: string;
-  updatedAt: number;
 }
 
 /** @deprecated 使用 ChatMessage */

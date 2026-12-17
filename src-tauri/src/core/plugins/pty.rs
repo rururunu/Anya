@@ -75,8 +75,13 @@ impl PtyHub {
         let shell = shell
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or(default_shell());
-        let mut cmd = CommandBuilder::new(shell);
+            .map(str::to_owned)
+            .unwrap_or_else(default_shell);
+        let mut cmd = CommandBuilder::new(&shell);
+        // Skip the copyright banner. The profile still runs, so the user's prompt stays.
+        if cfg!(windows) && shell.to_ascii_lowercase().ends_with("powershell.exe") {
+            cmd.arg("-NoLogo");
+        }
         if let Some(cwd) = cwd.map(str::trim).filter(|s| !s.is_empty()) {
             cmd.cwd(cwd);
         }
@@ -224,11 +229,25 @@ impl PtyHub {
     }
 }
 
-fn default_shell() -> &'static str {
-    if cfg!(windows) {
-        "powershell.exe"
-    } else {
-        "/bin/bash"
+fn default_shell() -> String {
+    #[cfg(windows)]
+    {
+        // The WindowsApps alias exits after launch, which closes ConPTY and leaves a dead prompt.
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            let path = PathBuf::from(root)
+                .join("System32")
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe");
+            if path.is_file() {
+                return path.to_string_lossy().into_owned();
+            }
+        }
+        return "powershell.exe".into();
+    }
+    #[cfg(not(windows))]
+    {
+        "/bin/bash".into()
     }
 }
 
@@ -305,6 +324,16 @@ mod tests {
         hub.kill(&id).unwrap();
         assert!(output.contains("ANYA_NATIVE_SYSTEM_OK"), "{output}");
         assert!(exited, "native terminal did not report shell exit");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn native_shell_uses_system32_powershell() {
+        let shell = default_shell().to_ascii_lowercase();
+        assert!(
+            shell.ends_with(r"system32\windowspowershell\v1.0\powershell.exe"),
+            "{shell}"
+        );
     }
 
     #[test]

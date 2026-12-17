@@ -307,8 +307,6 @@ pub(super) async fn session_history(
             let mut response = json!({
                 "sessionId": session_id,
                 "hasMore": has_more,
-                "planModeActive": crate::core::tools::plan_mode::shared_plan_mode_store()
-                    .is_active(session_id),
                 "messageCacheUsages": cache_usages,
                 "checkpoints": checkpoints,
             });

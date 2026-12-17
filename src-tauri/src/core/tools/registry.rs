@@ -167,11 +167,6 @@ impl ToolRegistry {
         let tool = self
             .get(name)
             .ok_or_else(|| ToolError::new(self.unknown_tool_message(name)))?;
-        crate::core::tools::plan_mode::shared_plan_mode_store().authorize(
-            ctx.root_session_id(),
-            tool.name(),
-            tool.read_only(),
-        )?;
         let preview = tool.preview(ctx, args)?;
         crate::core::tools::tool_approval::shared_tool_approval_store().authorize(
             ctx,
@@ -231,38 +226,11 @@ impl ToolRegistry {
         filtered
     }
 
-    /// Ask / question-only mode: read-only tools plus interaction/orchestration
-    /// tools (`ask_user`, `update_tasks`) so the model can still clarify and
-    /// maintain a task list without writing files.
-    pub fn filter_for_ask_mode(&self) -> ToolRegistry {
-        let mut filtered = ToolRegistry::new();
-        for name in self.names() {
-            if let Some(tool) = self.get(&name) {
-                if tool.read_only()
-                    || matches!(
-                        name.as_str(),
-                        "update_tasks"
-                            | "ask_user"
-                            | "ask_user_question"
-                            | "todo_write"
-                            | "manage_plugin"
-                    )
-                {
-                    filtered.register(tool);
-                }
-            }
-        }
-        filtered
-    }
-
     /// Child agents receive execution tools but never delegation tools.
     pub fn filter_for_subagent(&self, read_only: bool) -> ToolRegistry {
         let mut filtered = ToolRegistry::new();
         for name in self.names() {
             if name == "subagent" || crate::core::tools::agent::is_async_runtime_tool(&name) {
-                continue;
-            }
-            if name == "save_plan" || name == "request_plan_mode" || name == "exit_plan_mode" {
                 continue;
             }
             if let Some(tool) = self.get(&name) {
@@ -280,32 +248,6 @@ impl ToolRegistry {
         let mut filtered = ToolRegistry::new();
         if let Some(tool) = self.get("generate_image") {
             filtered.register(tool);
-        }
-        filtered
-    }
-
-    /// Tools exposed while plan mode is active: read-only tools plus the
-    /// planning / interaction tools plan mode explicitly allows.
-    pub fn filter_for_plan_mode(&self) -> ToolRegistry {
-        let mut filtered = ToolRegistry::new();
-        for name in self.names() {
-            if let Some(tool) = self.get(&name) {
-                if tool.read_only()
-                    || matches!(
-                        name.as_str(),
-                        "save_plan"
-                            | "update_tasks"
-                            | "ask_user"
-                            | "complete_plan_step"
-                            | "todo_write"
-                            | "share_to_companion"
-                            | "share_preview_url"
-                            | "manage_plugin"
-                    )
-                {
-                    filtered.register(tool);
-                }
-            }
         }
         filtered
     }
@@ -412,66 +354,6 @@ mod tests {
     }
 
     #[test]
-    fn filter_for_ask_mode_keeps_interaction_tools() {
-        let mut registry = ToolRegistry::new();
-        registry.register(Arc::new(StubTool {
-            name: "read_file",
-            read_only: true,
-        }));
-        registry.register(Arc::new(StubTool {
-            name: "write_file",
-            read_only: false,
-        }));
-        registry.register(Arc::new(StubTool {
-            name: "ask_user",
-            read_only: false,
-        }));
-        registry.register(Arc::new(StubTool {
-            name: "update_tasks",
-            read_only: false,
-        }));
-
-        let filtered = registry.filter_for_ask_mode();
-        let names = filtered.names();
-        assert!(names.contains(&"read_file".to_string()));
-        assert!(names.contains(&"ask_user".to_string()));
-        assert!(names.contains(&"update_tasks".to_string()));
-        assert!(!names.contains(&"write_file".to_string()));
-    }
-
-    #[test]
-    fn request_plan_mode_is_agent_only() {
-        let mut registry = ToolRegistry::new();
-        registry.register(Arc::new(StubTool {
-            name: "request_plan_mode",
-            read_only: false,
-        }));
-        registry.register(Arc::new(StubTool {
-            name: "read_file",
-            read_only: true,
-        }));
-        registry.register(Arc::new(StubTool {
-            name: "write_file",
-            read_only: false,
-        }));
-
-        let agent = registry.names();
-        assert!(agent.contains(&"request_plan_mode".to_string()));
-        assert!(!registry
-            .filter_for_plan_mode()
-            .names()
-            .contains(&"request_plan_mode".to_string()));
-        assert!(!registry
-            .filter_for_ask_mode()
-            .names()
-            .contains(&"request_plan_mode".to_string()));
-        assert!(!registry
-            .filter_for_subagent(false)
-            .names()
-            .contains(&"request_plan_mode".to_string()));
-    }
-
-    #[test]
     fn filter_for_image_mode_keeps_only_generate_image() {
         let mut registry = ToolRegistry::new();
         registry.register(Arc::new(StubTool {
@@ -489,28 +371,6 @@ mod tests {
 
         let names = registry.filter_for_image_mode().names();
         assert_eq!(names, vec!["generate_image"]);
-    }
-
-    #[test]
-    fn filter_for_plan_mode_keeps_manage_plugin() {
-        let mut registry = ToolRegistry::new();
-        registry.register(Arc::new(StubTool {
-            name: "manage_plugin",
-            read_only: false,
-        }));
-        registry.register(Arc::new(StubTool {
-            name: "write_file",
-            read_only: false,
-        }));
-        registry.register(Arc::new(StubTool {
-            name: "read_file",
-            read_only: true,
-        }));
-
-        let names = registry.filter_for_plan_mode().names();
-        assert!(names.contains(&"manage_plugin".to_string()));
-        assert!(names.contains(&"read_file".to_string()));
-        assert!(!names.contains(&"write_file".to_string()));
     }
 
     struct HiddenTool;

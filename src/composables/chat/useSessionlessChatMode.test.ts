@@ -3,21 +3,21 @@ import { describe, expect, it } from "vitest";
 import { useSessionlessChatMode } from "./useSessionlessChatMode";
 
 describe("pre-chat mode choice", () => {
-  it("retains Plan for the new conversation without changing global defaults", () => {
+  it("keeps an explicit mode for the new conversation without changing the default", () => {
     const defaultMode = ref("agent");
     const draft = useSessionlessChatMode(() => defaultMode.value);
-    draft.choose("plan");
-    expect(draft.mode.value).toBe("plan");
+    draft.choose("image");
+    expect(draft.mode.value).toBe("image");
     expect(defaultMode.value).toBe("agent");
-    defaultMode.value = "ask";
-    expect(draft.mode.value).toBe("plan");
+    defaultMode.value = "agent";
+    expect(draft.mode.value).toBe("image");
     draft.reset();
-    expect(draft.mode.value).toBe("ask");
+    expect(draft.mode.value).toBe("agent");
   });
 
-  it("can leave Plan before sending instead of carrying a stale Plan choice", () => {
+  it("can change the pre-chat choice before sending", () => {
     const draft = useSessionlessChatMode(() => "agent");
-    draft.choose("plan");
+    draft.choose("agent");
     draft.choose("image");
     expect(draft.mode.value).toBe("image");
   });

@@ -8,7 +8,7 @@ use crate::core::agent::{AgentDebugEvent, AgentRuntime};
 use crate::core::ai::provider::AIProvider;
 use crate::core::chat::conversation_manager::ConversationManager;
 use crate::core::context::ContextResolver;
-use crate::core::event::{EventBus, PlanModeSource};
+use crate::core::event::EventBus;
 use crate::core::tools::context::{AskStore, PathPermissionStore, TaskItem};
 use crate::core::workspace::WorkspaceManager;
 use crate::runtime::ToolManager;
@@ -81,36 +81,14 @@ impl ChatService {
         self.agent_runtime.debug_snapshot()
     }
 
-    /// Emits a plan-mode changed event on the shared event bus.
-    pub fn emit_plan_mode_changed(&self, session_id: &str, active: bool, source: PlanModeSource) {
-        use crate::core::event::BusEvent;
-
-        self.event_bus.emit(BusEvent::PlanModeChanged {
-            session_id: session_id.to_string(),
-            active,
-            source,
-        });
-    }
-
     /// Rebuilds the in-memory checklist from remaining history after a rewind.
     pub fn restore_progress_after_rewind(&self, session_id: &str) {
         use crate::core::event::BusEvent;
-        use crate::core::tools::plan_mode::{shared_plan_mode_store, task_status_is_open};
-        use crate::core::tools::task_list::{
-            history_has_save_plan, last_tasks_from_messages, replace_shared_tasks,
-        };
+        use crate::core::tools::task_list::{last_tasks_from_messages, replace_shared_tasks};
 
         let messages = self.conversation.messages(session_id);
         let tasks = last_tasks_from_messages(&messages);
         replace_shared_tasks(tasks.clone());
-        let plan_store = shared_plan_mode_store();
-        plan_store.sync_plan_saved(session_id, history_has_save_plan(&messages));
-        let has_open = tasks.iter().any(|task| task_status_is_open(&task.status));
-        if plan_store.is_active(session_id) && has_open {
-            plan_store.mark_awaiting_approval(session_id);
-        } else if !has_open {
-            plan_store.clear_awaiting_approval(session_id);
-        }
         self.event_bus.emit(BusEvent::TaskListUpdated {
             session_id: session_id.to_string(),
             tasks,

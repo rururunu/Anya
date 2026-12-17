@@ -109,7 +109,12 @@ const {
       @change="importInformation"
     />
   </div>
-  <p v-if="transferMessage" class="profile-status" :role="transferError ? 'alert' : 'status'">
+  <p
+    v-if="transferMessage"
+    class="profile-status"
+    :class="{ 'is-inline': props.inline }"
+    :role="transferError ? 'alert' : 'status'"
+  >
     {{ transferMessage }}
   </p>
 </template>
@@ -192,6 +197,9 @@ const {
   font-size: 12px;
   color: var(--peek-muted);
   text-align: right;
+}
+.profile-status.is-inline {
+  text-align: center;
 }
 .profile-status[role="alert"] {
   color: #df5c58;

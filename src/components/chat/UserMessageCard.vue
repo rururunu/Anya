@@ -15,6 +15,7 @@ import {
 } from "@lucide/vue";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import ComposerEditable from "@/components/chat/ComposerEditable.vue";
+import ComposerImageTag from "@/components/chat/input/ComposerImageTag.vue";
 import FileMentionPicker from "@/components/chat/input/FileMentionPicker.vue";
 import HashMentionPicker from "@/components/chat/input/HashMentionPicker.vue";
 import CommandSuggestions from "@/components/chat/input/CommandSuggestions.vue";
@@ -52,7 +53,9 @@ import { parseSelectionAttachment } from "@/services/chat/selectionAttachment";
 import { isSoftInjectContent, stripSoftInjectMarker } from "@/services/chat/softInject";
 import { shouldFoldUserMessage, USER_MESSAGE_FOLD_VISIBLE_LINES } from "@/services/chat/longText";
 import { tr } from "@/services/i18n";
+import { useChatStore } from "@/stores/chat";
 import { useSettingStore } from "@/stores/setting";
+import { normalizeChatMode } from "@/types/setting";
 import { usePluginsStore } from "@/stores/plugins";
 import type { ChatMessage } from "@/types/chat";
 
@@ -76,8 +79,17 @@ const emit = defineEmits<{
 }>();
 
 const settingStore = useSettingStore();
+const chatStore = useChatStore();
 const pluginsStore = usePluginsStore();
 const editing = ref(false);
+const imageTagOn = computed(
+  () => normalizeChatMode(chatStore.sessionCompose[props.sessionId]?.chatMode) === "image",
+);
+
+function clearImageTag() {
+  chatStore.ensureCompose(props.sessionId);
+  chatStore.setCompose(props.sessionId, { chatMode: "agent" });
+}
 const draft = ref("");
 const editCaret = ref(0);
 const editSelectedIndex = ref(0);
@@ -505,9 +517,18 @@ watch(
     <div
       v-if="content.message || content.selection || editing"
       class="user-composer-body"
+      :class="{ 'is-editing-row': editing && imageTagOn }"
       data-tauri-drag-region="false"
       @click="startEdit"
     >
+      <ComposerImageTag
+        v-if="editing && imageTagOn"
+        :label="tr(settingStore.language, 'chatModeImage')"
+        :remove-label="tr(settingStore.language, 'imageTagRemove')"
+        @remove="clearImageTag"
+        @mousedown.stop
+        @click.stop
+      />
       <ComposerEditable
         v-if="editing"
         ref="composerRef"
@@ -904,6 +925,18 @@ watch(
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
+}
+.user-composer-body.is-editing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  white-space: normal;
+}
+.user-composer-body.is-editing-row .user-composer-field {
+  flex: 1 1 8rem;
+  width: auto;
+  min-width: 8rem;
 }
 .user-composer.is-collapsed .user-composer-body {
   max-height: calc(1.5em * v-bind(USER_MESSAGE_FOLD_VISIBLE_LINES));

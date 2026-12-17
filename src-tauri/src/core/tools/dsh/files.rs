@@ -68,11 +68,15 @@ pub(super) fn read_image(ctx: &ToolContext, args: &Value) -> Result<String, Tool
     };
     Ok(format!(
         "Image {}: {}x{} px{scaled}\n![image]({})",
-        target.display(),
+        markdown_path(&target),
         image.width(),
         image.height(),
-        snapshot.display()
+        markdown_path(&snapshot)
     ))
+}
+
+fn markdown_path(path: &std::path::Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 fn observations() -> &'static Mutex<Observations> {
     static STORE: OnceLock<Mutex<Observations>> = OnceLock::new();

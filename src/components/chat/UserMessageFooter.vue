@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Bot, ChevronDown, Plus } from "@lucide/vue";
+import { Bot, ChevronDown, Paintbrush, Plus } from "@lucide/vue";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
 import ContextUsageRing from "@/components/chat/ContextUsageRing.vue";
 import ModelPicker from "@/components/chat/input/ModelPicker.vue";
@@ -23,7 +23,6 @@ const emit = defineEmits<{
 }>();
 
 const settingStore = useSettingStore();
-const modeOpen = ref(false);
 const modelOpen = ref(false);
 const thinkingOpen = ref(false);
 const approvalOpen = ref(false);
@@ -32,9 +31,6 @@ const approvalConfirmDialogRef = ref<InstanceType<typeof AppConfirmDialog> | nul
 const {
   language,
   chatMode,
-  chatModeLabel,
-  chatModeIcon,
-  chatModeOptions,
   modelDisplayName,
   modelProviderIcon,
   chatModel,
@@ -108,54 +104,30 @@ function onThinkingOpen(open: boolean) {
         <Plus :size="18" :stroke-width="2" aria-hidden="true" />
       </button>
 
-      <PopoverRoot v-model:open="modeOpen">
-        <PopoverTrigger as-child>
-          <button
-            type="button"
-            class="model-badge footer-chip"
-            :class="{ open: modeOpen }"
-            data-tauri-drag-region="false"
-            :title="chatModeLabel"
-            :aria-label="chatModeLabel"
-          >
-            <component :is="chatModeIcon" :size="13" class="footer-chip-icon" />
-            <span class="model-name">{{ chatModeLabel }}</span>
-            <ChevronDown :size="11" class="model-chevron" />
-          </button>
-        </PopoverTrigger>
-        <PopoverPortal>
-          <PopoverContent class="user-footer-picker" side="bottom" align="start" :side-offset="6">
-            <OptionPicker
-              compact
-              :options="chatModeOptions"
-              :selected-id="chatMode"
-              :selected-index="pickerIndex"
-              :ariaLabel="tr(language, 'chooseChatMode')"
-              @hover="pickerIndex = $event"
-              @select="
-                (id) => {
-                  selectChatMode(id);
-                  modeOpen = false;
-                }
-              "
-            />
-          </PopoverContent>
-        </PopoverPortal>
-      </PopoverRoot>
+      <button
+        v-if="chatMode !== 'image'"
+        type="button"
+        class="model-badge footer-chip"
+        data-tauri-drag-region="false"
+        :title="tr(language, 'chatModeImageDesc')"
+        :aria-label="tr(language, 'chatModeImage')"
+        @click="selectChatMode('image')"
+      >
+        <Paintbrush :size="13" class="footer-chip-icon" />
+        <span class="model-name">{{ tr(language, "chatModeImage") }}</span>
+      </button>
 
       <PopoverRoot v-if="showApproval" v-model:open="approvalOpen">
         <PopoverTrigger as-child>
           <button
             type="button"
-            class="model-badge footer-chip"
+            class="model-badge footer-chip footer-chip-icon-only"
             :class="{ open: approvalOpen, 'is-full-approve': toolApprovalMode === 'alwaysAllow' }"
             data-tauri-drag-region="false"
             :title="approvalModeLabel"
             :aria-label="approvalModeLabel"
           >
-            <component :is="approvalIcon" :size="13" class="footer-chip-icon" />
-            <span class="model-name">{{ approvalModeLabel }}</span>
-            <ChevronDown :size="11" class="model-chevron" />
+            <component :is="approvalIcon" :size="15" class="footer-chip-icon" />
           </button>
         </PopoverTrigger>
         <PopoverPortal>
@@ -389,18 +361,22 @@ function onThinkingOpen(open: boolean) {
   margin-left: -6px;
   margin-right: 6px;
   border: 0;
-  border-radius: var(--peek-composer-chip-radius, 0);
-  background: var(--peek-composer-chip-bg, transparent);
+  border-radius: 50%;
+  background: transparent;
   color: var(--peek-composer-chip-text, var(--peek-muted));
-  box-shadow: var(--peek-composer-chip-shadow, none);
+  box-shadow: none;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: color var(--motion-fast, 110ms) ease;
+  transition:
+    background-color var(--motion-fast, 110ms) ease,
+    color var(--motion-fast, 110ms) ease;
 }
-.attach-trigger-btn:hover {
+.attach-trigger-btn:hover,
+.attach-trigger-btn.open {
+  background: color-mix(in srgb, var(--peek-text) 8%, transparent);
   color: var(--peek-composer-chip-hover-text, var(--peek-text));
 }
 .attach-trigger-btn:focus-visible {
@@ -509,6 +485,12 @@ function onThinkingOpen(open: boolean) {
   max-width: 164px;
   min-width: 0;
   user-select: none;
+}
+.footer-chip-icon-only {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+  max-width: none;
 }
 .model-control {
   padding-right: 4px;

@@ -9,8 +9,8 @@ use tokio::sync::mpsc::Sender;
 use super::errors::map_read_error;
 use super::sse::next_sse_line;
 use super::types::{
-    ApiStreamDelta, ApiStreamResponse, StreamReadOutcome, ToolCallBuilder, STREAM_IDLE_TIMEOUT,
-    USER_STREAM_INTERRUPTED, USER_STREAM_STALLED,
+    remember_session_title, ApiStreamDelta, ApiStreamResponse, StreamReadOutcome, ToolCallBuilder,
+    STREAM_IDLE_TIMEOUT, USER_STREAM_INTERRUPTED, USER_STREAM_STALLED,
 };
 
 pub(super) async fn read_sse_stream(
@@ -105,6 +105,7 @@ pub(super) async fn read_sse_stream(
                         let _ = tx.send(StreamEvent::Delta(content_chunk.to_string())).await;
                     }
                 }
+                remember_session_title(&mut outcome.session_title, choice.delta.title.as_deref());
                 if let Some(calls) = choice.delta.tool_calls {
                     for call in calls {
                         let index = call.index.unwrap_or(0);
@@ -155,6 +156,9 @@ pub(super) async fn read_sse_stream(
         })
         .collect();
 
+    if let Some(title) = outcome.session_title.clone() {
+        let _ = tx.send(StreamEvent::SessionTitle(title)).await;
+    }
     let _ = tx
         .send(StreamEvent::TurnComplete {
             content,

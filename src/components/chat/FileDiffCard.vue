@@ -29,7 +29,7 @@
       </span>
       <span v-if="status === 'error'" class="file-diff-status error">{{ failedLabel }}</span>
     </button>
-    <div v-if="expanded" class="file-diff-body peek-scrollbar">
+    <div v-if="expanded" class="file-diff-body code-syntax peek-scrollbar">
       <div
         v-for="(line, index) in highlightedLines"
         :key="index"
@@ -47,8 +47,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from "vue";
-import DOMPurify from "dompurify";
-import hljs from "highlight.js/lib/common";
+import { highlightCodeLine } from "@/services/chat/highlightCodeLine";
 import { ChevronRight, FilePenLine, FilePlus2, FileX2 } from "@lucide/vue";
 import { codeLanguageForPath } from "@/services/chat/codeLanguage";
 import type { DiffHunk, DiffLineKind } from "@/services/chat/toolDiff";
@@ -126,7 +125,7 @@ const highlightedLines = computed(() => {
   const languageId = language.value.id;
   return props.hunk.lines.map((line) => ({
     ...line,
-    html: highlightLine(line.text, languageId),
+    html: highlightCodeLine(line.text, languageId),
   }));
 });
 
@@ -134,23 +133,6 @@ function marker(kind: DiffLineKind) {
   if (kind === "addition") return "+";
   if (kind === "deletion") return "-";
   return " ";
-}
-
-function highlightLine(text: string, languageId: string): string {
-  if (!text) return "";
-  try {
-    const highlighted =
-      languageId && hljs.getLanguage(languageId)
-        ? hljs.highlight(text, { language: languageId, ignoreIllegals: true }).value
-        : hljs.highlightAuto(text).value;
-    return DOMPurify.sanitize(highlighted);
-  } catch {
-    return escapeHtml(text);
-  }
-}
-
-function escapeHtml(text: string) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 </script>
 

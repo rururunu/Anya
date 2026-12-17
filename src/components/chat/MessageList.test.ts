@@ -13,7 +13,6 @@ vi.mock("@/services/ipc", () => ({
   chatCancel: vi.fn(),
   openSettings: vi.fn(),
   rewindSession: vi.fn(),
-  setPlanMode: vi.fn(),
 }));
 const wrappers: ReturnType<typeof shallowMount>[] = [];
 const user: ChatMessage = {

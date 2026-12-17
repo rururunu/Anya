@@ -501,8 +501,6 @@ pub fn run() {
             ask::get_pending_interactions,
             permission::respond_path_permission,
             harness::respond_tool_approval,
-            harness::set_plan_mode,
-            harness::get_plan_mode,
             harness::list_checkpoints,
             harness::rewind_session,
             remote::remote_gateway_status,

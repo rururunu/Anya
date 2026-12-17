@@ -247,7 +247,6 @@ import {
   FilePenLine,
   FilePlus2,
   FileX2,
-  ListChecks,
   FolderSearch,
   MoveRight,
   Terminal,
@@ -266,7 +265,7 @@ import FileReadCard from "@/components/chat/FileReadCard.vue";
 import { readCodePreview } from "@/services/chat/readCodePreview";
 import type { ToolActivity } from "@/types/chat";
 import { useSettingStore } from "@/stores/setting";
-import { isAskUserTool, isPlanSwitchTool } from "@/services/chat/askUserAnswer";
+import { isAskUserTool } from "@/services/chat/askUserAnswer";
 import { tr } from "@/services/i18n";
 import { SUBAGENT_TOOLS } from "@/services/chat/subagentTools";
 import {
@@ -389,7 +388,6 @@ function isFuzzy(activity: ToolActivity) {
 function icon(activity: ToolActivity): Component {
   if (isRunningSubagent(activity)) return LoaderCircle;
   if (isSubagentTool(activity)) return Workflow;
-  if (isPlanSwitchTool(activity.toolName)) return ListChecks;
   switch (activity.kind) {
     case "shell":
       return Terminal;

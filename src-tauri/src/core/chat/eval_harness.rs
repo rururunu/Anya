@@ -29,7 +29,6 @@ use crate::core::runtime::{
 };
 use crate::core::tools::builtin;
 use crate::core::tools::context::{AskStore, PathPermissionStore, ToolContext};
-use crate::core::tools::plan_mode::shared_plan_mode_store;
 use crate::core::tools::registry::ToolRegistry;
 use crate::core::tools::tool_approval::shared_tool_approval_store;
 use crate::models::settings::ToolApprovalMode;
@@ -48,9 +47,6 @@ pub struct EvalTask {
     pub setup_files: Vec<EvalSetupFile>,
     #[serde(default)]
     pub requires_document_runtime: bool,
-    /// Force plan-mode gate for this task (independent of CLI `--plan-mode`).
-    #[serde(default, alias = "plan_mode")]
-    pub plan_mode: bool,
     #[serde(default)]
     pub followups: Vec<EvalFollowup>,
     #[serde(default)]
@@ -113,7 +109,6 @@ pub enum EvalAssertion {
 pub struct EvalOptions {
     pub challenges: bool,
     pub compact: bool,
-    pub plan_mode: bool,
     pub tasks_dir: PathBuf,
     pub results_dir: PathBuf,
     pub filter: Option<String>,
@@ -151,7 +146,6 @@ pub struct EvalReport {
 pub struct EvalOptionsReport {
     pub challenges: bool,
     pub compact: bool,
-    pub plan_mode: bool,
     pub seeds: u32,
     pub provider: String,
     pub model: Option<String>,
@@ -351,7 +345,6 @@ pub async fn run_eval(options: EvalOptions) -> Result<EvalReport, String> {
         options: EvalOptionsReport {
             challenges: options.challenges,
             compact: options.compact,
-            plan_mode: options.plan_mode,
             seeds,
             provider: if options.live.is_some() {
                 "live".into()
@@ -465,7 +458,6 @@ async fn run_one_task(task: &EvalTask, options: &EvalOptions, seed: u32) -> Task
     }
 
     let session_id = format!("eval-{}-{}", task.id, uuid::Uuid::new_v4());
-    shared_plan_mode_store().set_active(&session_id, options.plan_mode || task.plan_mode);
 
     let tool_ctx = ToolContext {
         workspace_root: workspace.clone(),
@@ -512,6 +504,7 @@ async fn run_one_task(task: &EvalTask, options: &EvalOptions, seed: u32) -> Task
         temperature: None,
         max_tokens: None,
         suppress_thinking: false,
+        session_title: false,
     };
 
     if options.live.is_some() {
@@ -821,7 +814,6 @@ mod tests {
         let report = run_eval(EvalOptions {
             challenges: true,
             compact: true,
-            plan_mode: false,
             tasks_dir: dir.clone(),
             results_dir: dir.join("results"),
             filter: None,

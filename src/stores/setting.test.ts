@@ -74,7 +74,7 @@ const FULL_SETTINGS: AppSettings = {
   serperApiKey: "serper-key",
   tavilyApiKey: "tavily-key",
   toolApprovalMode: "auto",
-  chatMode: "plan",
+  chatMode: "image",
   lspEnabled: true,
   lspServers: [
     { id: "ts", languages: ["typescript"], command: "tsserver", args: ["--stdio"], enabled: true },
@@ -94,7 +94,7 @@ const FULL_SETTINGS: AppSettings = {
     { id: "p1", name: "P1", baseUrl: "https://p1.example.com", apiKey: "k", models: "m" },
   ],
   imageStyleTemplates: [{ id: "t1", name: "T1", prompt: "draw" }],
-  multimodalSplitAnalysis: false,
+  multimodalSplitAnalysis: true,
   largeContextEnabled: true,
   reasoningEffort: "high",
   reasoningLanguage: "zh",

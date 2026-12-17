@@ -124,7 +124,6 @@ import AgentWorkSegment, { type WorkSegment } from "@/components/chat/AgentWorkS
 import type { ChatMessage, ToolActivity } from "@/types/chat";
 import type { AgentWorkDisplay, AppLanguage } from "@/types/setting";
 import { askUserAnswersForActivity, isAskUserTool } from "@/services/chat/askUserAnswer";
-import { shouldHidePlanChromeActivity } from "@/services/chat/planProposal";
 import { SUBAGENT_TOOLS } from "@/services/chat/subagentTools";
 import {
   liveToolLabel,
@@ -195,9 +194,7 @@ const recordedActivities = computed(() =>
 );
 const visibleActivities = computed(() =>
   recordedActivities.value.filter(
-    (activity) =>
-      !(isAskUserTool(activity.toolName) && activity.status !== "running") &&
-      !shouldHidePlanChromeActivity(activity, props.message),
+    (activity) => !(isAskUserTool(activity.toolName) && activity.status !== "running"),
   ),
 );
 const activityById = computed(
@@ -487,10 +484,6 @@ const segments = computed<TimelineSegment[]>(() => {
     }
     const activity = activityById.value.get(item.toolActivityId);
     if (!activity) continue;
-    if (shouldHidePlanChromeActivity(activity, props.message)) {
-      seen.add(activity.id);
-      continue;
-    }
     if (isAskUserTool(activity.toolName)) {
       considerAskUser(out, seen, activity);
       continue;
@@ -512,10 +505,6 @@ const segments = computed<TimelineSegment[]>(() => {
   }
 
   for (const activity of recordedActivities.value) {
-    if (shouldHidePlanChromeActivity(activity, props.message)) {
-      seen.add(activity.id);
-      continue;
-    }
     if (isAskUserTool(activity.toolName)) {
       considerAskUser(out, seen, activity);
       continue;
@@ -832,17 +821,9 @@ watch(
 
 .agent-work-fold + :deep(.tool-activity-list) :deep(.generated-image-card),
 .agent-work > :deep(.reasoning-block) + :deep(.tool-activity-list) :deep(.generated-image-card) {
-  width: 100%;
-  margin-top: 14px;
-  padding-top: 16px;
-  background-image: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--peek-text) 28%, transparent) 0 4px,
-    transparent 4px 9px
-  );
-  background-size: 9px 1px;
-  background-repeat: repeat-x;
-  background-position: left top;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 8px;
 }
 
 .agent-work-fold {

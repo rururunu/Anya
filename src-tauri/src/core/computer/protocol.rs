@@ -431,7 +431,10 @@ mod tests {
         assert!(!uses_foreground("show", &json!({})));
         assert!(!uses_foreground("click", &json!({})));
         assert!(uses_foreground("click", &json!({"useSystemInput": true})));
-        assert!(uses_foreground("pressKey", &json!({"useSystemInput": true})));
+        assert!(uses_foreground(
+            "pressKey",
+            &json!({"useSystemInput": true})
+        ));
         assert!(uses_foreground("activate", &json!({})));
         assert!(uses_foreground("launchApp", &json!({})));
     }

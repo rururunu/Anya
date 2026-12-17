@@ -73,6 +73,47 @@ describe("Quick Ask composer", () => {
     },
   );
 
+  it("shows the permission switch in overlay without a workspace", async () => {
+    const pinia = createPinia();
+    const settings = useSettingStore(pinia);
+    settings.$patch({ language: "en-US", chatMode: "agent", toolApprovalMode: "alwaysAllow" });
+    mockIPC(
+      (command: string) => {
+        if (command.startsWith("list_")) return [];
+        return null;
+      },
+      { shouldMockEvents: true },
+    );
+    mockWindows("main");
+    const quick = mount(ChatInputBar, {
+      props: { appearance: "overlay", quickEntry: true, inlineComposer: true },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    expect(quick.find(".quick-entry-actions .approval-slot").exists()).toBe(false);
+    expect(quick.find(".input-footer .approval-slot").exists()).toBe(false);
+    await quick.get(".quick-options-btn").trigger("click");
+    expect(quick.get(".input-footer .approval-slot button").attributes("aria-label")).toContain(
+      "Full-access",
+    );
+
+    const chat = mount(ChatInputBar, {
+      props: { appearance: "overlay", inlineComposer: true },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    expect(chat.get(".input-footer .approval-slot button").attributes("aria-label")).toContain(
+      "Full-access",
+    );
+
+    const workbench = mount(ChatInputBar, {
+      props: { appearance: "workbench" },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    expect(workbench.find(".approval-slot").exists()).toBe(false);
+  });
+
   it("hides the effort control for a model without reasoning support", async () => {
     const { wrapper } = await mountQuickAsk(
       {

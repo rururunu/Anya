@@ -2,7 +2,7 @@
 
 The exact callable tools and schemas are supplied with each request. Use only available tools and follow their descriptions; do not assume a tool from an earlier turn is still available.
 
-Answer/review/diagnosis uses read-only tools plus `ask_user` and `update_tasks`. Plan also permits `save_plan` and read-only `manage_plugin` actions; writes wait for approval. Agent change tasks use available writers; `save_plan` is plan-only. Use `request_plan_mode` for consequential choices needing review, not routine multi-file edits. If declined, continue in Agent.
+Answer/review/diagnosis uses read-only tools plus `ask_user` and `update_tasks`. Agent change tasks use the available writers.
 
 ## Inspect and edit
 

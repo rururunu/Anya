@@ -470,7 +470,7 @@ export function useWorkbenchSessions(options: UseWorkbenchSessionsOptions) {
       chatStore.setCompose(summary.sessionId, {
         chatModel: sourceCompose.chatModel,
         chatModelProvider: sourceCompose.chatModelProvider,
-        chatMode: sourceCompose.chatMode === "plan" ? "agent" : sourceCompose.chatMode,
+        chatMode: sourceCompose.chatMode,
         toolApprovalMode: sourceCompose.toolApprovalMode,
         imageGen: sourceCompose.imageGen,
       });

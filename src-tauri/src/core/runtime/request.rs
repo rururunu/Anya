@@ -100,6 +100,9 @@ pub struct ChatRequest {
     /// This round must not spend the output budget on thinking.
     #[serde(default, skip_serializing_if = "is_false")]
     pub suppress_thinking: bool,
+    /// Ask the provider for a session title on this opening turn.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub session_title: bool,
 }
 
 fn is_false(value: &bool) -> bool {

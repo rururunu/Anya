@@ -311,6 +311,7 @@ import DeepSeekIcon from "@/components/icons/DeepSeekIcon.vue";
 import ProviderModelList from "@/components/settings/ProviderModelList.vue";
 import DeepSeekFilesPanel from "@/components/settings/DeepSeekFilesPanel.vue";
 import DeepSeekBalanceCard from "@/components/settings/DeepSeekBalanceCard.vue";
+import { isRetiredDeepseekModel } from "@/constants/chat";
 import { useSettingStore } from "@/stores/setting";
 import { useChatModelStore } from "@/stores/chatModel";
 import { Button } from "@/components/ui/button";
@@ -557,7 +558,9 @@ function customProviderSubtitle(provider: CustomProviderConfig) {
 function startEditDeepSeek() {
   saveState.value = "saved";
   deepseekKey.value = settingStore.deepseekApiKey;
-  deepseekModels.value = cloneModelEntries(settingStore.deepseekModels);
+  deepseekModels.value = cloneModelEntries(settingStore.deepseekModels).filter(
+    (entry) => !isRetiredDeepseekModel(entry.id),
+  );
   fetchDeepSeekModelsError.value = "";
   currentView.value = "deepseek";
 
@@ -585,6 +588,7 @@ async function addDeepSeekModel(modelId: string) {
   const ids = parseProviderModels(modelId);
   if (ids.length === 0) return;
   for (const id of ids) {
+    if (isRetiredDeepseekModel(id)) continue;
     const existing = deepseekModels.value.find((entry) => entry.id === id);
     if (existing) {
       // Re-adding an existing id marks it as user-added and re-enables it.
@@ -611,7 +615,9 @@ async function fetchDeepSeekRemoteModels() {
   }
   fetchingDeepSeekModels.value = true;
   try {
-    const remoteIds = await listDeepSeekModels(deepseekKey.value.trim());
+    const remoteIds = (await listDeepSeekModels(deepseekKey.value.trim())).filter(
+      (id) => !isRetiredDeepseekModel(id),
+    );
     if (remoteIds.length === 0) {
       fetchDeepSeekModelsError.value = t("settings.provider.fetchModelsFailed");
       return;

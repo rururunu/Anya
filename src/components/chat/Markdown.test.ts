@@ -131,6 +131,21 @@ describe("local markdown images", () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
+  it("loads Windows image snapshots whose path contains a dot directory", async () => {
+    const wrapper = mount(Markdown, {
+      props: {
+        content:
+          "![image](C:\\Users\\GuoLv\\Desktop\\p\\ppt\\gzhtuiliu.anya\\.anya\\dsh-images\\abc.png)",
+      },
+    });
+    await flushPromises();
+    const path = "C:/Users/GuoLv/Desktop/p/ppt/gzhtuiliu.anya/.anya/dsh-images/abc.png";
+    expect(readFile).toHaveBeenCalledWith(path);
+    expect(wrapper.get("img").attributes("data-image-source")).toBe(path);
+    expect(wrapper.get("img").attributes("src")).toMatch(/^data:image\/png;base64,/);
+    wrapper.unmount();
+  });
+
   it("loads workspace SVG images through the same file reader as user thumbnails", async () => {
     const wrapper = mount(Markdown, { props: { content: "![Rabbit](C:/workspace/rabbit.svg)" } });
     await flushPromises();

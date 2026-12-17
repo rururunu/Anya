@@ -1,21 +1,6 @@
 use crate::core::runtime::ChatMessage;
 
 use crate::core::tools::context::TaskItem;
-use serde::{Deserialize, Serialize};
-
-/// Where a plan-mode activation came from.
-///
-/// `Auto` used to silent-enter from Agent complexity detection (and got a 30s
-/// auto-execute window). Agent no longer silent-enters; the variant remains so
-/// older events deserialize. `Request` is an agent ask the user accepted.
-/// `Manual` is the mode picker. Request and Manual always wait for approval.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PlanModeSource {
-    Auto,
-    Manual,
-    Request,
-}
 
 /// EventBus 事件 — Vue 只订阅这些，不感知 Provider。
 #[derive(Debug, Clone)]
@@ -61,7 +46,6 @@ pub enum BusEvent {
         session_id: String,
         user_message: ChatMessage,
         assistant_message: ChatMessage,
-        resume_plan: bool,
     },
     ChatDelta {
         session_id: String,
@@ -151,11 +135,6 @@ pub enum BusEvent {
         arguments: serde_json::Value,
         preview: Option<crate::core::tools::preview::ToolPreview>,
     },
-    PlanModeChanged {
-        session_id: String,
-        active: bool,
-        source: PlanModeSource,
-    },
     ToolStarted {
         session_id: String,
         subagent_id: Option<String>,
@@ -187,11 +166,6 @@ pub enum BusEvent {
     TaskListUpdated {
         session_id: String,
         tasks: Vec<TaskItem>,
-    },
-    PlanUpdated {
-        session_id: String,
-        path: String,
-        content: String,
     },
     /// Frontend should handle navigation / UI slash commands.
     SlashCommand {

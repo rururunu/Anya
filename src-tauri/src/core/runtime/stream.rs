@@ -33,6 +33,8 @@ pub enum StreamEvent {
     ToolCall(ToolCallPayload),
     /// Provider or model-aware accounting result for one model invocation.
     Usage(TokenUsage),
+    /// Free session title returned beside the reply. Empty values are omitted.
+    SessionTitle(String),
     /// 一轮流式结束；若 `tool_calls` 非空则 Agent 应继续执行工具。
     TurnComplete {
         content: String,

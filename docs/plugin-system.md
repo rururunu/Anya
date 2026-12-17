@@ -27,7 +27,7 @@ The goals are:
   asset overrides, capability permissions, an event bus) let plugin authors
   compose whatever they want inside the contract, instead of Anya building
   "cat ears" / "video background" / "terminal" one at a time as bespoke features.
-- **The core can never be bypassed**: approval policy, the plan gate, sandboxing,
+- **The core can never be bypassed**: approval policy, sandboxing,
   and the tool allowlist are owned by Anya. Plugins only reach them through
   declarative contracts — never by touching the DOM directly, opening sockets
   directly, or reading the filesystem directly.
@@ -109,7 +109,7 @@ flowchart TB
 **Boundary rule**: the Vue side never edits Anya's own component tree directly —
 it only registers into `SlotRegistry`/`AssetOverrideRegistry`/`PluginEventBus`,
 and Anya decides how to render it. The Rust side never lets a plugin bypass
-`ToolRegistry`/approval/the plan gate — tool names are force-prefixed with
+`ToolRegistry`/approval — tool names are force-prefixed with
 `plugin_<id>__`, and hooks can only deny a tool call, never skip Anya's gates.
 
 ---
@@ -507,7 +507,7 @@ Desktop control is not a host method. The chat agent uses the built-in `cua` too
   asked the agent to ship the plugin; the Plugins panel still lets a human pick
   grants. Tokens are bound to the host PID and expire after an hour.
 - Tool names are force-prefixed `plugin_<id>__` and can't override builtin
-  tools; hooks can only deny, never bypass approval/sandbox/the plan gate.
+  tools; hooks can only deny, never bypass approval or the sandbox.
 - Screenshot / click / type stay in Anya (`computer`, Windows). Plugins call
   them; packs cannot ship `exe`/`dll` for input. Agent computer tools go
   through the existing approval picker.

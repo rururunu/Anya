@@ -10,6 +10,7 @@ import {
   normalizeImageGenCompose,
   type ImageGenCompose,
 } from "@/services/chat/imageGenMode";
+import { DEFAULT_CHAT_MODEL, isRetiredDeepseekModel } from "@/constants/chat";
 import { useChatModelStore } from "@/stores/chatModel";
 
 /** Per-conversation compose settings. Each conversation remembers its own
@@ -18,7 +19,7 @@ import { useChatModelStore } from "@/stores/chatModel";
 export interface SessionCompose {
   chatModel: string;
   chatModelProvider: string;
-  chatMode: "ask" | "agent" | "plan" | "image";
+  chatMode: "agent" | "image";
   toolApprovalMode: "ask" | "auto" | "alwaysAllow";
   imageGen: ImageGenCompose;
   draft: string;
@@ -51,10 +52,15 @@ export function sanitizeCompose(raw: Partial<SessionCompose> | null | undefined)
     return base;
   }
   const approval = raw.toolApprovalMode;
+  const chatModel = typeof raw.chatModel === "string" ? raw.chatModel : base.chatModel;
+  const chatModelProvider =
+    typeof raw.chatModelProvider === "string" ? raw.chatModelProvider : base.chatModelProvider;
+  const retiredBuiltin =
+    isRetiredDeepseekModel(chatModel) &&
+    (chatModelProvider === "" || chatModelProvider === "deepseek");
   return {
-    chatModel: typeof raw.chatModel === "string" ? raw.chatModel : base.chatModel,
-    chatModelProvider:
-      typeof raw.chatModelProvider === "string" ? raw.chatModelProvider : base.chatModelProvider,
+    chatModel: retiredBuiltin ? DEFAULT_CHAT_MODEL : chatModel,
+    chatModelProvider,
     chatMode: normalizeChatMode(raw.chatMode),
     toolApprovalMode:
       approval === "ask" || approval === "auto" || approval === "alwaysAllow"
@@ -80,7 +86,6 @@ export function sanitizeCompose(raw: Partial<SessionCompose> | null | undefined)
 }
 
 const COMPOSE_STORAGE_KEY = "aaa.sessionCompose.v1";
-export const REJECTED_PLAN_STORAGE_KEY = "aaa.rejectedPlanFingerprint.v1";
 
 interface ComposeCache {
   entries: Record<string, SessionCompose>;
@@ -103,11 +108,16 @@ export function loadComposeCache(): void {
     const parsed = JSON.parse(raw) as Partial<ComposeCache>;
     if (parsed && typeof parsed === "object") {
       const entries: Record<string, SessionCompose> = {};
+      let retiredModel = false;
       for (const [id, value] of Object.entries(parsed.entries ?? {})) {
-        entries[id] = sanitizeCompose(value as Partial<SessionCompose>);
+        const raw = value as Partial<SessionCompose>;
+        const sanitized = sanitizeCompose(raw);
+        if (sanitized.chatModel !== raw.chatModel) retiredModel = true;
+        entries[id] = sanitized;
       }
       composeCache.entries = entries;
       composeCache.last = typeof parsed.last === "string" ? parsed.last : "";
+      if (retiredModel) persistComposeCache();
     }
   } catch {
     // Corrupted cache — start fresh.
@@ -173,31 +183,5 @@ export async function syncComposeToRemote(
     });
   } catch {
     // Gateway may be stopped — compose still lives in Pinia.
-  }
-}
-
-export function loadRejectedPlanFingerprints(): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(REJECTED_PLAN_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object") return {};
-    const entries: Record<string, string> = {};
-    for (const [sessionId, value] of Object.entries(parsed)) {
-      if (typeof value === "string" && value.trim()) {
-        entries[sessionId] = value;
-      }
-    }
-    return entries;
-  } catch {
-    return {};
-  }
-}
-
-export function persistRejectedPlanFingerprints(entries: Record<string, string>): void {
-  try {
-    localStorage.setItem(REJECTED_PLAN_STORAGE_KEY, JSON.stringify(entries));
-  } catch {
-    // Storage unavailable — keep in-memory state only.
   }
 }

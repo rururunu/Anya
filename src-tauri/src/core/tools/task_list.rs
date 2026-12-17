@@ -47,17 +47,6 @@ pub fn last_tasks_from_messages(messages: &[ChatMessage]) -> Vec<TaskItem> {
     Vec::new()
 }
 
-/// True when remaining history still contains a `save_plan` call.
-pub fn history_has_save_plan(messages: &[ChatMessage]) -> bool {
-    messages.iter().any(|message| {
-        message.tool_activities.as_ref().is_some_and(|activities| {
-            activities
-                .iter()
-                .any(|activity| activity.tool_name == "save_plan")
-        })
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

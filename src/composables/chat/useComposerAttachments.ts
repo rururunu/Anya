@@ -29,7 +29,7 @@ export function useComposerAttachments(options: {
   emitLayoutChange: () => void;
   emitPreviewImage: (url: string) => void;
   effectiveChatMode: () => string;
-  selectChatMode: (mode: "ask" | "agent" | "plan" | "image") => void;
+  selectChatMode: (mode: "agent" | "image") => void;
   pushComposerUndo: (snapshot: ComposerSnapshot) => void;
   captureComposerSnapshot: () => ComposerSnapshot;
   clearComposerSegments: () => void;

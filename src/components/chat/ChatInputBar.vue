@@ -76,8 +76,10 @@
           :loading-text="tr(language, 'chatInput.attachLoading')"
           :empty-skills-text="tr(language, 'chatInput.attachEmptySkills')"
           :empty-mcp-text="tr(language, 'chatInput.attachEmptyMcp')"
-          :expand-more-label="tr(language, 'chatInput.attachExpandMore')"
-          :collapse-label="tr(language, 'chatInput.attachCollapse')"
+          :show-image-tag="effectiveChatMode !== 'image'"
+          :image-tag-label="tr(language, 'chatModeImage')"
+          :image-tag-desc="tr(language, 'chatModeImageDesc')"
+          @add-image-tag="addImageTag"
           @tab-change="onAttachPanelTabChange"
           @pick-files="pickAttachFiles"
           @select-file="selectAttachWorkspaceFile"
@@ -101,7 +103,6 @@
           :selected-count-label="tr(language, 'askSelectedCount', { count: askSelectedCount })"
           :selected-index="selectedIndex"
           :ariaLabel="tr(language, 'select')"
-          :plan-switch="askIsPlanSwitch"
           :is-option-selected="isAskOptionSelected"
           :custom-input-open="askCustomInputOpen"
           v-model:custom-text="askCustomText"
@@ -185,18 +186,6 @@
           @back="leaveModelGroup"
           @refresh="refreshModelList"
           @select-thinking="applyThinkingTier"
-        />
-
-        <OptionPicker
-          v-else-if="showChatModePicker"
-          key="chat-mode-list"
-          compact
-          :options="chatModePickerOptions"
-          :selected-id="effectiveChatMode"
-          :selected-index="selectedIndex"
-          :ariaLabel="tr(language, 'chooseChatMode')"
-          @hover="selectedIndex = $event"
-          @select="selectChatMode"
         />
 
         <ThinkingEffortSlider
@@ -431,11 +420,17 @@
             class="input-content peek-scrollbar"
             :class="{
               'has-chips': hasComposerChips,
-              'has-leading': composerSegments.length > 0,
+              'has-leading': composerSegments.length > 0 || effectiveChatMode === 'image',
               'is-multiline': composerInputMultiline,
             }"
             data-tauri-drag-region="false"
           >
+            <ComposerImageTag
+              v-if="effectiveChatMode === 'image'"
+              :label="tr(language, 'chatModeImage')"
+              :remove-label="tr(language, 'imageTagRemove')"
+              @remove="selectChatMode('agent')"
+            />
             <template v-for="(seg, segIdx) in composerSegments" :key="`L-${segIdx}-${seg.kind}`">
               <span
                 v-if="seg.kind === 'selection'"
@@ -568,42 +563,11 @@
             @open="toggleImageGenPicker"
           />
 
-          <div
-            v-if="showAllControls || effectiveChatMode !== 'agent'"
-            class="model-picker chat-mode-slot"
-          >
-            <button
-              ref="chatModeButtonRef"
-              type="button"
-              class="model-badge footer-chip"
-              data-picker-trigger
-              data-tauri-drag-region="false"
-              :class="{ open: chatModePickerOpen }"
-              :title="chatModeBadgeTitle"
-              :aria-label="chatModeBadgeTitle"
-              aria-haspopup="listbox"
-              :aria-expanded="chatModePickerOpen"
-              @mousedown.stop
-              @click.stop="toggleChatModeMenu"
-            >
-              <component :is="chatModeIcon" :size="13" class="footer-chip-icon" />
-              <span v-if="!props.inlineComposer || props.quickEntry" class="model-name">
-                {{ chatModeLabel }}
-              </span>
-              <ChevronDown v-if="!props.inlineComposer" :size="11" class="model-chevron" />
-            </button>
-          </div>
-
-          <div
-            v-if="currentWorkspace"
-            class="model-picker approval-slot"
-            :class="{ dormant: effectiveChatMode === 'ask' }"
-            :aria-hidden="effectiveChatMode === 'ask'"
-          >
+          <div v-if="showApprovalControl && showAllControls" class="model-picker approval-slot">
             <button
               ref="approvalButtonRef"
               type="button"
-              class="model-badge footer-chip"
+              class="model-badge footer-chip footer-chip-icon-only"
               data-picker-trigger
               data-tauri-drag-region="false"
               :class="{
@@ -614,20 +578,14 @@
               :aria-label="approvalBadgeTitle"
               aria-haspopup="listbox"
               :aria-expanded="approvalPickerOpen"
-              :tabindex="effectiveChatMode === 'ask' ? -1 : 0"
-              :disabled="effectiveChatMode === 'ask'"
               @mousedown.stop
               @click.stop="toggleApprovalMenu"
             >
               <component
                 :is="getApprovalIcon(sessionToolApprovalMode)"
-                :size="13"
+                :size="15"
                 class="footer-chip-icon"
               />
-              <span v-if="!props.inlineComposer || props.quickEntry" class="model-name">
-                {{ approvalModeLabel }}
-              </span>
-              <ChevronDown v-if="!props.inlineComposer" :size="11" class="model-chevron" />
             </button>
           </div>
         </div>
@@ -812,16 +770,13 @@ import {
   File,
   Folder,
   X,
-  MessageCircle,
-  Sparkle,
-  Paintbrush,
   ShieldCheck,
   Shield,
   ShieldOff,
-  ListChecks,
   Check,
   Ban,
 } from "@lucide/vue";
+import ComposerImageTag from "./input/ComposerImageTag.vue";
 import HistoryPicker from "./input/HistoryPicker.vue";
 import ModelPicker from "./input/ModelPicker.vue";
 import ModelProviderTip from "./input/ModelProviderTip.vue";
@@ -846,12 +801,7 @@ import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { executeSlashCommand, slashCommands } from "@/commands/slash";
 import { listSkills } from "@/commands/skills";
 import { peekInstallIcon, warmInstallIcons } from "@/services/iconCache";
-import {
-  getPlanMode,
-  setPlanMode,
-  openSessionInOverlay,
-  openSessionInWorkbench,
-} from "@/services/ipc";
+import { openSessionInOverlay, openSessionInWorkbench } from "@/services/ipc";
 import { createLogger } from "@/services/logger";
 import { tr } from "@/services/i18n";
 import { codeLanguageForPath } from "@/services/chat/codeLanguage";
@@ -1129,7 +1079,6 @@ const fullApprovalConfirmOpen = ref(false);
 const fullApprovalBubbleCopy = computed(() => fullApprovalConfirmOptions(language.value));
 const attachButtonRef = ref<HTMLButtonElement | null>(null);
 const workspaceButtonRef = ref<HTMLButtonElement | null>(null);
-const chatModeButtonRef = ref<HTMLButtonElement | null>(null);
 const modelButtonRef = ref<HTMLButtonElement | null>(null);
 const thinkingTierButtonRef = ref<HTMLButtonElement | null>(null);
 const approvalButtonRef = ref<HTMLButtonElement | null>(null);
@@ -1186,7 +1135,6 @@ const {
   closeAskCustomInput,
   submitCustomAskAnswer,
   confirmAskSelection,
-  askIsPlanSwitch,
 } = useAskUserFlow({
   language,
   askUser: () => props.askUser,
@@ -1661,54 +1609,6 @@ const sessionToolApprovalMode = computed(() => {
   );
 });
 
-const chatModeLabel = computed(() => {
-  switch (effectiveChatMode.value) {
-    case "ask":
-      return tr(language.value, "chatModeAsk");
-    case "plan":
-      return tr(language.value, "chatModePlan");
-    case "image":
-      return tr(language.value, "chatModeImage");
-    default:
-      return tr(language.value, "chatModeAgent");
-  }
-});
-const chatModeBadgeTitle = computed(() => {
-  switch (effectiveChatMode.value) {
-    case "ask":
-      return tr(language.value, "currentChatModeAsk");
-    case "plan":
-      return tr(language.value, "currentChatModePlan");
-    case "image":
-      return tr(language.value, "currentChatModeImage");
-    default:
-      return tr(language.value, "currentChatModeAgent");
-  }
-});
-const chatModeIcon = computed(() => {
-  switch (effectiveChatMode.value) {
-    case "ask":
-      return MessageCircle;
-    case "plan":
-      return ListChecks;
-    case "image":
-      return Paintbrush;
-    default:
-      return Sparkle;
-  }
-});
-
-async function syncPlanModeFromBackend(sessionId: string) {
-  if (!sessionId) return;
-  chatStore.ensureCompose(sessionId);
-  try {
-    const active = await getPlanMode(sessionId);
-    chatStore.setSessionPlanMode(sessionId, Boolean(active));
-  } catch (error) {
-    log.warn("get_plan_mode failed", error);
-  }
-}
-
 function updateCompose(
   patch: Partial<
     Pick<
@@ -1723,26 +1623,17 @@ function updateCompose(
     return;
   }
   if (patch.chatMode) sessionlessChatMode.choose(patch.chatMode);
-  // Keep Plan local until a session exists; leave the default mode unchanged.
-  const { chatMode, ...rest } = patch;
-  const safe = chatMode === "plan" ? rest : patch;
-  if (Object.keys(safe).length) void settingStore.update(safe as never);
+  if (Object.keys(patch).length) void settingStore.update(patch as never);
 }
 
-async function initializeSessionCompose(sessionId: string) {
-  const mode = effectiveChatMode.value;
+function initializeSessionCompose(sessionId: string) {
   chatStore.setCompose(sessionId, {
     chatModel: chatModel.value,
     chatModelProvider: chatModelProvider.value,
-    chatMode: mode,
+    chatMode: effectiveChatMode.value,
     toolApprovalMode: sessionToolApprovalMode.value,
     imageGen: imageGenOptions.value,
   });
-  if (mode === "plan") {
-    await setPlanMode(sessionId, true, "manual");
-    chatStore.setSessionPlanMode(sessionId, true);
-    chatStore.setSessionPlanTrigger(sessionId, "manual");
-  }
 }
 
 function getApprovalIcon(mode: ToolApprovalMode) {
@@ -1757,28 +1648,6 @@ function getApprovalIcon(mode: ToolApprovalMode) {
   }
 }
 
-const chatModePickerOptions = computed(() => [
-  {
-    id: "ask",
-    label: tr(language.value, "chatModeAsk"),
-    icon: MessageCircle,
-  },
-  {
-    id: "agent",
-    label: tr(language.value, "chatModeAgent"),
-    icon: Sparkle,
-  },
-  {
-    id: "plan",
-    label: tr(language.value, "chatModePlan"),
-    icon: ListChecks,
-  },
-  {
-    id: "image",
-    label: tr(language.value, "chatModeImage"),
-    icon: Paintbrush,
-  },
-]);
 const approvalPickerOptions = computed(() =>
   toolApprovalModeOptions.map((option) => ({
     id: option.value,
@@ -1901,10 +1770,6 @@ const modelPickerRowCount = computed(() => {
   // optional back header is not keyboard-navigable
   return Math.max(modelPickerActiveModels.value.length, 1) + 1;
 });
-
-const chatModePickerRowCount = computed(() =>
-  showChatModePicker.value ? chatModePickerOptions.value.length : 0,
-);
 
 const approvalPickerRowCount = computed(() =>
   showApprovalPicker.value ? approvalPickerOptions.value.length : 0,
@@ -2045,9 +1910,6 @@ const inputPlaceholder = computed(() => {
     return tr(language.value, "permissionHint");
   }
   if (showAskUserPicker.value) {
-    if (askIsPlanSwitch.value) {
-      return tr(language.value, "askPlanSwitchHint");
-    }
     return tr(
       language.value,
       activeAskQuestion.value?.multiSelect ? "askMultiHint" : "askCustomHint",
@@ -2096,6 +1958,10 @@ function removeTrailingAttachment(): boolean {
     emit("removeSelection");
     return true;
   }
+  if (effectiveChatMode.value === "image") {
+    selectChatMode("agent");
+    return true;
+  }
   return false;
 }
 
@@ -2127,11 +1993,8 @@ function estimateActivePickerHeight(pickerRows: number): number {
   // Match component row metrics (padding + row). Prefer overestimate to avoid clipping.
   if (contextUsageOpen.value) return 80;
   if (attachPanelOpen.value) {
-    // Tabs + preview chips (+ optional expand). Prefer overestimate so overlay grows.
-    return 170;
-  }
-  if (showChatModePicker.value) {
-    return 10 + chatModePickerOptions.value.length * 36;
+    // Image action + tabs + preview chips. Prefer overestimate so overlay grows.
+    return 220;
   }
   if (showApprovalPicker.value) {
     return 10 + approvalPickerOptions.value.length * 36;
@@ -2191,7 +2054,6 @@ function activePickerRowCount(): number {
   if (showToolApprovalPicker.value) return toolApprovalPickerRowCount.value;
   if (showHistoryPicker.value) return historyPickerRowCount.value;
   if (showModelPicker.value) return modelPickerRowCount.value;
-  if (showChatModePicker.value) return chatModePickerRowCount.value;
   if (showApprovalPicker.value) return approvalPickerRowCount.value;
   if (fullApprovalConfirmOpen.value) return 1;
   if (thinkingPopupOpen.value) return thinkingTierPickerRowCount.value;
@@ -2296,22 +2158,7 @@ async function openApprovalPicker() {
   );
   selectedIndex.value = idx >= 0 ? idx : 0;
   approvalPickerOpen.value = true;
-  await positionChipPicker(
-    effectiveChatMode.value === "ask" ? chatModeButtonRef.value : approvalButtonRef.value,
-    160,
-  );
-  await syncPopupState(true);
-  emitLayoutChange();
-}
-
-async function openChatModePicker() {
-  prepareChipPicker();
-  const idx = chatModePickerOptions.value.findIndex(
-    (option) => option.id === effectiveChatMode.value,
-  );
-  selectedIndex.value = idx >= 0 ? idx : 0;
-  chatModePickerOpen.value = true;
-  await positionChipPicker(chatModeButtonRef.value, 132);
+  await positionChipPicker(approvalButtonRef.value, 160);
   await syncPopupState(true);
   emitLayoutChange();
 }
@@ -2361,22 +2208,11 @@ function toggleModelMenu() {
 }
 
 function toggleApprovalMenu() {
-  if (effectiveChatMode.value === "ask") {
-    return;
-  }
   if (approvalPickerOpen.value) {
     closeApprovalPicker();
     return;
   }
   void openApprovalPicker();
-}
-
-function toggleChatModeMenu() {
-  if (chatModePickerOpen.value) {
-    closeChatModePicker();
-    return;
-  }
-  void openChatModePicker();
 }
 
 async function toggleImageGenPicker(id: ImageGenFieldId, button: HTMLElement) {
@@ -2503,7 +2339,7 @@ async function selectApprovalMode(mode: string) {
     if (props.appearance === "overlay") {
       closeApprovalPicker(true);
       fullApprovalConfirmOpen.value = true;
-      await positionChipPicker(approvalButtonRef.value ?? chatModeButtonRef.value, 360);
+      await positionChipPicker(approvalButtonRef.value, 360);
       await syncPopupState(true);
       emitLayoutChange();
       return;
@@ -2561,31 +2397,20 @@ function selectChatMode(mode: string) {
   if (next === effectiveChatMode.value) {
     return;
   }
-  if (next === "ask" || next === "image") {
+  if (next === "image") {
     closeApprovalPicker();
   }
   updateCompose({ chatMode: next });
-  if (!props.sessionId) {
-    return;
-  }
-  // Entering Plan turns the writer gate on. Leaving Plan (Agent / Ask / Image)
-  // must clear the gate immediately — otherwise the UI shows Agent while
-  // writers still hit plan-mode "not allowed" / permission denials.
-  if (next === "plan") {
-    chatStore.setSessionRejectedPlanFingerprint(props.sessionId, null);
-    void setPlanMode(props.sessionId, true, "manual")
-      .then(() => {
-        chatStore.setSessionPlanMode(props.sessionId!, true);
-        chatStore.setSessionPlanTrigger(props.sessionId!, "manual");
-      })
-      .catch((error) => log.warn("sync plan mode on mode switch failed", error));
-  } else {
-    void setPlanMode(props.sessionId, false)
-      .then(() => {
-        chatStore.setSessionPlanMode(props.sessionId!, false);
-      })
-      .catch((error) => log.warn("clear plan mode on mode switch failed", error));
-  }
+}
+
+function addImageTag() {
+  attachPanelOpen.value = false;
+  selectChatMode("image");
+  void focusInput();
+}
+
+function toggleImageTag() {
+  selectChatMode(effectiveChatMode.value === "image" ? "agent" : "image");
 }
 
 function stepThinkingTier(delta: number) {
@@ -2636,9 +2461,6 @@ onMounted(async () => {
     commands: slashCommands.map((item) => item.command),
     available: props.enableCommands,
   });
-  if (props.sessionId) {
-    void syncPlanModeFromBackend(props.sessionId);
-  }
   void ensureHashCatalog();
   await chatModelStore.fetch();
   applyFallbackModelIfNeeded();
@@ -2678,7 +2500,6 @@ watch(
   (sessionId) => {
     if (sessionId) {
       chatStore.ensureCompose(sessionId);
-      void syncPlanModeFromBackend(sessionId);
     }
   },
   { immediate: true },
@@ -3178,7 +2999,7 @@ async function executeCommand(command: string) {
     return;
   }
   if (action === "openMode") {
-    void openChatModePicker();
+    toggleImageTag();
     return;
   }
   if (action === "openSecurity") {
@@ -3212,9 +3033,11 @@ async function executeCommand(command: string) {
 // Global workspace selection is available only before a conversation starts.
 const workspaces = ref<Workspace[]>([]);
 const currentWorkspace = ref<Workspace | null>(null);
+const showApprovalControl = computed(
+  () => props.appearance === "overlay" || Boolean(currentWorkspace.value),
+);
 const attachPickingFiles = ref(false);
-const attachPanelTab = ref<"skills" | "mcp" | "files">("skills");
-const attachVisibleCount = ref(0);
+const attachPanelTab = ref<"menu" | "skills" | "mcp" | "files">("menu");
 const workspaceSaving = ref(false);
 const workspaceError = ref("");
 /** Overlay-only: user explicitly picked a workspace for this summon session. */
@@ -3389,7 +3212,7 @@ async function toggleAttachPanel() {
   workspaceQuickSelectOnly.value = false;
   closeChipPickers();
   selectedIndex.value = 0;
-  attachPanelTab.value = "skills";
+  attachPanelTab.value = "menu";
   attachPanelOpen.value = true;
   await positionChipPicker(attachButtonRef.value, 360);
   await syncPopupState(true);
@@ -3400,7 +3223,7 @@ async function toggleAttachPanel() {
   void focusInput();
 }
 
-function onAttachPanelTabChange(tab: "skills" | "mcp" | "files") {
+function onAttachPanelTabChange(tab: "menu" | "skills" | "mcp" | "files") {
   attachPanelTab.value = tab;
   selectedIndex.value = 0;
   if (tab === "files") {
@@ -3408,15 +3231,20 @@ function onAttachPanelTabChange(tab: "skills" | "mcp" | "files") {
   }
 }
 
-function onAttachPanelHover(payload: { kind: "skill" | "mcp"; index: number }) {
-  attachPanelTab.value = payload.kind === "mcp" ? "mcp" : "skills";
-  selectedIndex.value = payload.index;
+function onAttachPanelHover(index: number) {
+  selectedIndex.value = index;
 }
 
+const attachMenuRows = computed(() => {
+  const rows: Array<"image" | "skills" | "mcp" | "files"> = [];
+  if (effectiveChatMode.value !== "image") rows.push("image");
+  rows.push("skills", "mcp", "files");
+  return rows;
+});
+
 function onAttachVisibleCount(count: number) {
-  attachVisibleCount.value = count;
-  if (selectedIndex.value >= count) {
-    selectedIndex.value = Math.max(0, count - 1);
+  if (count > 0 && selectedIndex.value >= count) {
+    selectedIndex.value = count - 1;
   }
 }
 
@@ -3578,12 +3406,6 @@ async function submit() {
       if (model) selectModel(model);
       else void refreshModelList();
     }
-    return;
-  }
-
-  if (showChatModePicker.value) {
-    const option = chatModePickerOptions.value[selectedIndex.value];
-    if (option) selectChatMode(option.id);
     return;
   }
 
@@ -3825,9 +3647,34 @@ function handleComposerKeydown(event: KeyboardEvent) {
   if (attachPanelOpen.value) {
     if (event.key === "Escape") {
       event.preventDefault();
+      if (attachPanelTab.value !== "menu") {
+        attachPanelTab.value = "menu";
+        selectedIndex.value = 0;
+        emitLayoutChange();
+        return;
+      }
       attachPanelOpen.value = false;
       void syncPopupState(false);
       emitLayoutChange();
+      return;
+    }
+    if (attachPanelTab.value === "menu") {
+      const rows = attachMenuRows.value;
+      const total = rows.length;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (total === 0) return;
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        selectedIndex.value = (selectedIndex.value + delta + total) % total;
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        const row = rows[selectedIndex.value];
+        if (row === "image") addImageTag();
+        else if (row) onAttachPanelTabChange(row);
+        return;
+      }
       return;
     }
     if (attachPanelTab.value === "files") {
@@ -3838,7 +3685,7 @@ function handleComposerKeydown(event: KeyboardEvent) {
       return;
     }
     const list = attachPanelTab.value === "mcp" ? attachMcpItems.value : attachSkillItems.value;
-    const total = Math.min(list.length, Math.max(attachVisibleCount.value, 0));
+    const total = list.length;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (total === 0) return;
       event.preventDefault();
@@ -4028,32 +3875,6 @@ function handleComposerKeydown(event: KeyboardEvent) {
       if (askCustomInputOpen.value) {
         onCancelAskCustomInput();
       }
-      return;
-    }
-  }
-
-  if (showChatModePicker.value) {
-    const totalRows = chatModePickerOptions.value.length;
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      selectedIndex.value = (selectedIndex.value + 1) % Math.max(totalRows, 1);
-      return;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      selectedIndex.value =
-        (selectedIndex.value - 1 + Math.max(totalRows, 1)) % Math.max(totalRows, 1);
-      return;
-    }
-    if (event.key === "Enter") {
-      event.preventDefault();
-      const option = chatModePickerOptions.value[selectedIndex.value];
-      if (option) selectChatMode(option.id);
-      return;
-    }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeChatModePicker();
       return;
     }
   }
@@ -4852,15 +4673,17 @@ watch(
 .overlay-composer.inline-composer .thinking-slot {
   order: 5;
 }
-.overlay-composer.inline-composer .chat-mode-slot .footer-chip,
-.overlay-composer.inline-composer .approval-slot .footer-chip {
+.overlay-composer.inline-composer .chat-mode-slot .footer-chip {
   width: 24px;
   height: 24px;
   padding: 0;
   justify-content: center;
 }
-.overlay-composer.inline-composer .approval-slot.dormant {
-  display: none;
+.overlay-composer.inline-composer .approval-slot .footer-chip {
+  width: auto;
+  height: 24px;
+  padding: 0 6px;
+  justify-content: center;
 }
 .overlay-composer.inline-composer .input-footer-actions {
   flex: none;
@@ -5111,94 +4934,6 @@ watch(
   border-top-right-radius: 0;
   border-color: var(--peek-border);
   border-top-color: var(--peek-border);
-}
-
-.plan-mode-banner {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 0 8px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--peek-accent, #5b8def) 35%, var(--peek-border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--peek-accent, #5b8def) 12%, var(--peek-panel, transparent));
-}
-
-.plan-mode-copy {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  min-width: 0;
-  flex: 1 1 220px;
-}
-
-.plan-mode-icon {
-  flex-shrink: 0;
-  margin-top: 1px;
-  color: var(--peek-accent, #5b8def);
-}
-
-.plan-mode-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.plan-mode-text strong {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--peek-fg, inherit);
-}
-
-.plan-mode-text span {
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--peek-muted, color-mix(in srgb, currentColor 65%, transparent));
-}
-
-.plan-mode-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: flex-end;
-}
-
-.plan-mode-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  border: 1px solid var(--peek-border, color-mix(in srgb, currentColor 18%, transparent));
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.plan-mode-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.plan-mode-btn.ghost:hover:not(:disabled) {
-  background: color-mix(in srgb, currentColor 6%, transparent);
-}
-
-.plan-mode-btn.primary {
-  border-color: color-mix(
-    in srgb,
-    var(--peek-accent, #5b8def) 50%,
-    var(--peek-border, transparent)
-  );
-  background: color-mix(in srgb, var(--peek-accent, #5b8def) 22%, transparent);
-}
-
-.plan-mode-btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--peek-accent, #5b8def) 32%, transparent);
 }
 
 .input-bar {
@@ -5870,10 +5605,6 @@ watch(
   min-width: 0;
 }
 
-.approval-slot.dormant {
-  display: none;
-}
-
 .footer-chip-icon-slot {
   flex: none;
   width: 13px;
@@ -6439,28 +6170,28 @@ watch(
   width: 26px;
   height: 26px;
   border: 0;
-  border-radius: var(--peek-composer-chip-radius, 0);
-  background: var(--peek-composer-chip-bg, transparent);
+  border-radius: 50%;
+  background: transparent;
   color: var(--peek-composer-chip-text, var(--peek-muted));
-  box-shadow: var(--peek-composer-chip-shadow, none);
+  box-shadow: none;
   padding: 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: color var(--motion-fast, 110ms) ease;
+  transition:
+    background-color var(--motion-fast, 110ms) ease,
+    color var(--motion-fast, 110ms) ease;
 }
 
-.attach-trigger-btn:hover {
+.attach-trigger-btn:hover,
+.attach-trigger-btn.open {
+  background: color-mix(in srgb, var(--peek-text) 8%, transparent);
   color: var(--peek-composer-chip-hover-text, var(--peek-text));
 }
 
 .attach-trigger-btn:active {
   color: var(--peek-composer-chip-text, var(--peek-muted));
-}
-
-.attach-trigger-btn.open {
-  color: var(--peek-composer-chip-hover-text, var(--peek-text));
 }
 
 .attach-trigger-btn:focus-visible {
@@ -6510,7 +6241,7 @@ watch(
 
 .workbench-composer .attach-trigger-btn:hover,
 .workbench-composer .attach-trigger-btn.open {
-  background: color-mix(in srgb, var(--peek-text) 6%, var(--peek-composer-chip-bg, transparent));
+  background: color-mix(in srgb, var(--peek-text) 8%, transparent);
 }
 
 .workbench-composer .send-btn:disabled {

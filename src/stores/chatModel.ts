@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 
+import { isRetiredDeepseekModel } from "@/constants/chat";
 import { selectDefaultChatModel } from "@/services/chat/ensureDefaultModel";
 import { readCachedModelList, writeCachedModelList } from "@/services/chat/modelListCache";
 import { listChatModels } from "@/services/ipc";
@@ -57,7 +58,7 @@ export const useChatModelStore = defineStore("chatModel", {
 
       if (settingStore.deepseekApiKey.trim()) {
         for (const entry of settingStore.deepseekModels) {
-          if (!entry.disabled) {
+          if (!entry.disabled && !isRetiredDeepseekModel(entry.id)) {
             primed.push({ id: entry.id, ownedBy: "deepseek", provider: "deepseek" });
           }
         }

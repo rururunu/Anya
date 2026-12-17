@@ -12,7 +12,6 @@ pub mod image_mode;
 pub mod memory;
 pub mod path;
 pub mod path_permission;
-pub mod plan_mode;
 pub mod present;
 pub mod preview;
 pub mod process_stats;

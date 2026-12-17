@@ -117,7 +117,6 @@ fn added_contracts_follow_the_backing_registry_and_mode() {
         ctx.event_bus.clone(),
     )));
     let dsh = backing.dsh_contract();
-    let reader = dsh.ask_mode();
     for name in [
         "list_session",
         "list_workspace",
@@ -126,7 +125,6 @@ fn added_contracts_follow_the_backing_registry_and_mode() {
         "schedule_view",
     ] {
         assert!(dsh.registry().get(name).unwrap().read_only(), "{name}");
-        assert!(reader.registry().get(name).is_some(), "{name}");
     }
     for name in [
         "apply_patch",
@@ -139,7 +137,6 @@ fn added_contracts_follow_the_backing_registry_and_mode() {
         "office_recalculate",
     ] {
         assert!(dsh.registry().get(name).is_some(), "{name}");
-        assert!(reader.registry().get(name).is_none(), "{name}");
     }
     let patch =
         json!({"input":"*** Begin Patch\n*** Add File: mapped.txt\n+created\n*** End Patch"});
@@ -315,25 +312,6 @@ fn dsh_registry_is_separate_preserves_exact_schemas_and_plan_gate() {
             "schema differs from upstream: {schema}"
         );
     }
-    let ctx = context();
-    let store = crate::core::tools::plan_mode::shared_plan_mode_store();
-    store.set_active(&ctx.session_id, true);
-    let error = dsh
-        .dispatch(
-            &ctx,
-            "write",
-            json!({"file_path":"blocked.txt", "content":"x"}),
-        )
-        .unwrap_err();
-    assert!(error.to_string().contains("exit_plan_mode"));
-    assert!(!ctx.workspace_root.join("blocked.txt").exists());
-    store.set_active(&ctx.session_id, false);
-    assert!(dsh
-        .ask_mode()
-        .registry()
-        .names()
-        .contains(&"ask_user_question".into()));
-    assert!(!dsh.ask_mode().registry().names().contains(&"write".into()));
 }
 
 #[test]
@@ -392,7 +370,7 @@ fn dsh_keeps_all_host_tools_with_original_contracts() {
             .unwrap();
         assert!(dsh.schemas().contains(&schema), "schema changed: {name}");
     }
-    assert!(tool_prompt(&dsh.schemas()).contains("save the full proposal"));
+    assert!(tool_prompt(&dsh.schemas()).contains("`update_tasks`"));
 }
 
 #[test]
@@ -412,51 +390,10 @@ fn dsh_host_tools_preserve_availability_and_mode_filters() {
             "{name}"
         );
     }
-    let ask = dsh.ask_mode();
-    assert!(ask.registry().get("search_memory").is_some());
-    assert!(ask.registry().get("save_memory").is_none());
-    assert!(ask.registry().get("manage_custom_theme").is_none());
     assert_eq!(dsh.image_mode().registry().names(), vec!["generate_image"]);
     if crate::core::tools::skills::is_skill_enabled("plugin_creator") {
         assert!(skill_catalog().contains("`plugin_creator`"));
     }
-}
-
-#[test]
-fn dsh_plan_todos_require_saved_proposal_and_pending_steps() {
-    let ctx = context();
-    let backing = Arc::new(ToolManager::new(crate::core::tools::default_registry(
-        Arc::clone(&ctx.conversation),
-        Arc::clone(&ctx.event_bus),
-    )));
-    let dsh = backing.dsh_contract();
-    let store = crate::core::tools::plan_mode::shared_plan_mode_store();
-    store.set_active(ctx.root_session_id(), true);
-    let pending = json!({"todos":[{"content":"Update src/main.rs", "status":"pending"}]});
-    assert!(dsh.dispatch(&ctx, "todo_write", pending.clone()).is_err());
-    dsh.dispatch(
-        &ctx,
-        "save_plan",
-        json!({"content":"# Update main\n\nUpdate src/main.rs and run cargo check."}),
-    )
-    .unwrap();
-    assert!(store.has_saved_plan(ctx.root_session_id()));
-    assert!(dsh
-        .dispatch(
-            &ctx,
-            "todo_write",
-            json!({"todos":[{"content":"Update src/main.rs", "status":"completed"}]})
-        )
-        .is_err());
-    dsh.dispatch(&ctx, "todo_write", pending).unwrap();
-    assert!(dsh
-        .dispatch(
-            &ctx,
-            "complete_plan_step",
-            json!({"step":"1", "evidence":"src/main.rs"})
-        )
-        .is_err());
-    store.set_active(ctx.root_session_id(), false);
 }
 
 #[test]
@@ -575,54 +512,6 @@ fn glob_and_grep_keep_unicode_names_and_literal_windows_paths() {
     assert!(grep.contains("Line 2: 包含 中文"));
 }
 
-struct AnswerEvents {
-    store: Arc<AskStore>,
-    label: &'static str,
-}
-impl EventBus for AnswerEvents {
-    fn emit(&self, event: BusEvent) {
-        if let BusEvent::AskUser { request_id, .. } = event {
-            self.store.complete(
-                &request_id,
-                json!({"answers":[{"selected":[self.label]}]}).to_string(),
-            );
-        }
-    }
-}
-#[test]
-fn plan_review_stays_gated_until_explicit_approval() {
-    let mut ctx = context();
-    let store = crate::core::tools::plan_mode::shared_plan_mode_store();
-    let contract = contracts()
-        .iter()
-        .find(|s| s["function"]["name"] == "exit_plan_mode")
-        .unwrap();
-    let tool = DshTool {
-        schema: contract.clone(),
-        backing: manager(),
-    };
-    store.set_active(&ctx.session_id, true);
-    ctx.event_bus = Arc::new(AnswerEvents {
-        store: ctx.ask_store.clone(),
-        label: "Keep planning",
-    });
-    let rejected = tool
-        .execute(&ctx, json!({"plan":"# Plan\nInspect the source."}))
-        .unwrap();
-    assert!(rejected.contains("not approved"));
-    assert!(store.is_active(&ctx.session_id));
-    ctx.event_bus = Arc::new(AnswerEvents {
-        store: ctx.ask_store.clone(),
-        label: "Approve",
-    });
-    let approved = tool
-        .execute(&ctx, json!({"plan":"# Plan\nInspect the source."}))
-        .unwrap();
-    assert!(approved.starts_with("Plan approved"));
-    assert!(!store.is_active(&ctx.session_id));
-    assert!(tool.execute(&ctx, json!({"plan":"# Plan"})).is_err());
-}
-
 #[test]
 fn read_image_scales_large_inputs_and_returns_actual_image_reference() {
     let ctx = context();
@@ -637,6 +526,8 @@ fn read_image_scales_large_inputs_and_returns_actual_image_reference() {
         .nth(1)
         .unwrap()
         .trim_end_matches(')');
+    assert!(reference.contains("/.anya/dsh-images/"));
+    assert!(!reference.contains('\\'));
     let stored = image::open(reference).unwrap();
     assert_eq!(stored.width(), 2048);
     std::fs::write(ctx.workspace_root.join("bad.png"), "not an image").unwrap();

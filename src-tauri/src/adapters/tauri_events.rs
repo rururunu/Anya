@@ -75,7 +75,6 @@ impl EventBus for TauriEventBus {
                 session_id,
                 user_message,
                 assistant_message,
-                resume_plan,
             } => {
                 let _ = self.app.emit(
                     "chat-started",
@@ -83,7 +82,6 @@ impl EventBus for TauriEventBus {
                         session_id,
                         user_message: (!user_message.is_schedule_trigger()).then_some(user_message),
                         assistant_message,
-                        resume_plan,
                     },
                 );
             }
@@ -326,20 +324,6 @@ impl EventBus for TauriEventBus {
                     }),
                 );
             }
-            BusEvent::PlanModeChanged {
-                session_id,
-                active,
-                source,
-            } => {
-                let _ = self.app.emit(
-                    "plan-mode-changed",
-                    serde_json::json!({
-                        "sessionId": session_id,
-                        "active": active,
-                        "source": source,
-                    }),
-                );
-            }
             BusEvent::ToolStarted {
                 session_id,
                 subagent_id,
@@ -412,20 +396,6 @@ impl EventBus for TauriEventBus {
                 let _ = self.app.emit(
                     "task-list-updated",
                     TaskListUpdatedEvent { session_id, tasks },
-                );
-            }
-            BusEvent::PlanUpdated {
-                session_id,
-                path,
-                content,
-            } => {
-                let _ = self.app.emit(
-                    "plan-updated",
-                    serde_json::json!({
-                        "sessionId": session_id,
-                        "path": path,
-                        "content": content,
-                    }),
                 );
             }
             BusEvent::SlashCommand {

@@ -5,145 +5,120 @@
     role="dialog"
     :aria-label="ariaLabel"
   >
-    <div class="attach-tabs" role="tablist">
+    <template v-if="tab === 'menu'">
       <button
+        v-for="(entry, index) in menuEntries"
+        :key="entry.id"
         type="button"
-        role="tab"
-        class="attach-tab"
+        class="attach-menu-row"
+        :class="{ active: selectedIndex === index, 'has-copy': entry.id === 'image' }"
         data-picker-trigger
-        :class="{ active: tab === 'skills' }"
-        :aria-selected="tab === 'skills'"
-        @mousedown.prevent="$emit('tab-change', 'skills')"
+        @mouseenter="emit('hover', index)"
+        @mousedown.prevent="chooseMenu(entry.id)"
       >
-        <Zap :size="12" />
-        {{ skillsLabel }}
-        <span v-if="!loading" class="attach-tab-count">{{ skills.length }}</span>
+        <component :is="entry.icon" :size="15" :stroke-width="2" aria-hidden="true" />
+        <span v-if="entry.id === 'image'" class="attach-menu-copy">
+          <strong>{{ imageTagLabel }}</strong>
+          <span>{{ imageTagDesc }}</span>
+        </span>
+        <template v-else>
+          <span class="attach-menu-label">{{ entry.label }}</span>
+          <span v-if="entry.count != null" class="attach-menu-count">{{ entry.count }}</span>
+          <ChevronRight :size="14" class="attach-menu-chevron" aria-hidden="true" />
+        </template>
       </button>
-      <button
-        type="button"
-        role="tab"
-        class="attach-tab"
-        data-picker-trigger
-        :class="{ active: tab === 'mcp' }"
-        :aria-selected="tab === 'mcp'"
-        @mousedown.prevent="$emit('tab-change', 'mcp')"
-      >
-        <Bot :size="12" />
-        {{ mcpLabel }}
-        <span v-if="!loading" class="attach-tab-count">{{ mcpServers.length }}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="attach-tab"
-        data-picker-trigger
-        :class="{ active: tab === 'files' }"
-        :aria-selected="tab === 'files'"
-        @mousedown.prevent="$emit('tab-change', 'files')"
-      >
-        <FolderOpen :size="12" />
-        {{ filesLabel }}
-      </button>
-    </div>
-
-    <div v-if="tab === 'files'" class="attach-files-pane">
-      <div class="attach-tree-scroll peek-scrollbar">
-        <p v-if="filesLoading" class="attach-empty">{{ filesLoadingText }}</p>
-        <p v-else-if="!hasWorkspace" class="attach-empty">{{ noWorkspaceText }}</p>
-        <p v-else-if="fileTree.length === 0" class="attach-empty">{{ emptyFilesText }}</p>
-        <ul v-else class="attach-tree" role="tree">
-          <TooltipProvider :delay-duration="280">
-            <AttachFileTreeNodes
-              :nodes="fileTree"
-              :depth="0"
-              :expanded="expandedDirs"
-              :file-title="insertFileTitle"
-              :folder-title="insertFolderTitle"
-              @toggle="toggleDir"
-              @select-file="(path, isDir) => $emit('select-file', path, isDir)"
-            />
-          </TooltipProvider>
-        </ul>
-      </div>
-
-      <button
-        type="button"
-        class="attach-files-row"
-        data-picker-trigger
-        :disabled="pickingFiles"
-        @mousedown.prevent="$emit('pick-files')"
-      >
-        <FolderOpen :size="14" />
-        <span>{{ pickFilesLabel }}</span>
-      </button>
-    </div>
+    </template>
 
     <template v-else>
-      <p v-if="loading" class="attach-empty">{{ loadingText }}</p>
-      <p v-else-if="activeItems.length === 0" class="attach-empty">
-        {{ tab === "skills" ? emptySkillsText : emptyMcpText }}
-      </p>
-      <div v-else class="attach-chip-grid">
-        <button
-          v-for="(item, index) in visibleItems"
-          :key="`${item.kind}:${item.id}`"
-          type="button"
-          class="attach-chip"
-          :class="{ active: selectedIndex === index }"
-          :title="chipTitle(item)"
-          @mouseenter="$emit('hover', { kind: tab === 'mcp' ? 'mcp' : 'skill', index })"
-          @mousedown.prevent="$emit('select', item)"
-        >
-          <span class="attach-icon" aria-hidden="true">
-            <img
-              v-if="item.iconUrl && !brokenIcons[itemKey(item)]"
-              :src="item.iconUrl"
-              alt=""
-              referrerpolicy="no-referrer"
-              @error="markBroken(item)"
-            />
-            <span v-else class="attach-icon-fallback">{{ fallbackLetter(item) }}</span>
-          </span>
-          <span class="attach-chip-label">{{ item.title || item.id }}</span>
-        </button>
+      <button
+        type="button"
+        class="attach-back-row"
+        data-picker-trigger
+        @mousedown.prevent="emit('tab-change', 'menu')"
+      >
+        <ChevronLeft :size="14" aria-hidden="true" />
+        <span>{{ sectionLabel }}</span>
+      </button>
 
+      <div v-if="tab === 'files'" class="attach-files-pane">
+        <div class="attach-tree-scroll peek-scrollbar">
+          <p v-if="filesLoading" class="attach-empty">{{ filesLoadingText }}</p>
+          <p v-else-if="!hasWorkspace" class="attach-empty">{{ noWorkspaceText }}</p>
+          <p v-else-if="fileTree.length === 0" class="attach-empty">{{ emptyFilesText }}</p>
+          <ul v-else class="attach-tree" role="tree">
+            <TooltipProvider :delay-duration="280">
+              <AttachFileTreeNodes
+                :nodes="fileTree"
+                :depth="0"
+                :expanded="expandedDirs"
+                :file-title="insertFileTitle"
+                :folder-title="insertFolderTitle"
+                @toggle="toggleDir"
+                @select-file="(path, isDir) => emit('select-file', path, isDir)"
+              />
+            </TooltipProvider>
+          </ul>
+        </div>
         <button
-          v-if="hiddenCount > 0 && !expanded"
           type="button"
-          class="attach-chip attach-expand-chip"
+          class="attach-files-row"
           data-picker-trigger
-          @mousedown.prevent="expanded = true"
+          :disabled="pickingFiles"
+          @mousedown.prevent="emit('pick-files')"
         >
-          <ChevronDown :size="12" />
-          <span>{{ expandLabel(hiddenCount) }}</span>
-        </button>
-        <button
-          v-else-if="expanded && activeItems.length > PREVIEW_COUNT"
-          type="button"
-          class="attach-chip attach-expand-chip"
-          data-picker-trigger
-          @mousedown.prevent="expanded = false"
-        >
-          <ChevronUp :size="12" />
-          <span>{{ collapseLabel }}</span>
+          <FolderOpen :size="14" />
+          <span>{{ pickFilesLabel }}</span>
         </button>
       </div>
+
+      <template v-else>
+        <p v-if="loading" class="attach-empty">{{ loadingText }}</p>
+        <p v-else-if="activeItems.length === 0" class="attach-empty">
+          {{ tab === "skills" ? emptySkillsText : emptyMcpText }}
+        </p>
+        <div v-else class="attach-item-list" role="listbox">
+          <button
+            v-for="(item, index) in activeItems"
+            :key="`${item.kind}:${item.id}`"
+            type="button"
+            class="attach-menu-row"
+            :class="{ active: selectedIndex === index }"
+            role="option"
+            :aria-selected="selectedIndex === index"
+            :title="itemTitle(item)"
+            @mouseenter="emit('hover', index)"
+            @mousedown.prevent="emit('select', item)"
+          >
+            <span class="attach-icon" aria-hidden="true">
+              <img
+                v-if="item.iconUrl && !brokenIcons[itemKey(item)]"
+                :src="item.iconUrl"
+                alt=""
+                referrerpolicy="no-referrer"
+                @error="markBroken(item)"
+              />
+              <span v-else class="attach-icon-fallback">{{ fallbackLetter(item) }}</span>
+            </span>
+            <span class="attach-menu-label">{{ item.title || item.id }}</span>
+          </button>
+        </div>
+      </template>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
-import { Bot, ChevronDown, ChevronUp, FolderOpen, Zap } from "@lucide/vue";
+import { computed, reactive, ref, watch, type Component } from "vue";
+import { Bot, ChevronLeft, ChevronRight, FolderOpen, Paintbrush, Zap } from "@lucide/vue";
 import type { HashMentionItem } from "@/services/chat/hashMentions";
 import { buildWorkspaceFileTree } from "@/services/chat/workspaceFileTree";
 import AttachFileTreeNodes from "./AttachFileTreeNodes.vue";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-const PREVIEW_COUNT = 3;
+export type AttachPanelPage = "menu" | "skills" | "mcp" | "files";
 
 const props = defineProps<{
-  tab: "skills" | "mcp" | "files";
+  tab: AttachPanelPage;
   loading: boolean;
   pickingFiles: boolean;
   skills: HashMentionItem[];
@@ -165,57 +140,78 @@ const props = defineProps<{
   loadingText: string;
   emptySkillsText: string;
   emptyMcpText: string;
-  expandMoreLabel: string;
-  collapseLabel: string;
+  showImageTag: boolean;
+  imageTagLabel: string;
+  imageTagDesc: string;
 }>();
 
 const emit = defineEmits<{
-  "tab-change": [tab: "skills" | "mcp" | "files"];
+  "add-image-tag": [];
+  "tab-change": [tab: AttachPanelPage];
   "pick-files": [];
   "select-file": [path: string, isDir?: boolean];
-  hover: [payload: { kind: "skill" | "mcp"; index: number }];
+  hover: [index: number];
   select: [item: HashMentionItem];
   "visible-count": [count: number];
 }>();
 
-const expanded = ref(false);
 const expandedDirs = ref<Set<string>>(new Set());
 const brokenIcons = reactive<Record<string, boolean>>({});
 
+const menuEntries = computed(() => {
+  const rows: Array<{
+    id: "image" | "skills" | "mcp" | "files";
+    label: string;
+    icon: Component;
+    count?: number;
+  }> = [];
+  if (props.showImageTag) {
+    rows.push({ id: "image", label: props.imageTagLabel, icon: Paintbrush });
+  }
+  rows.push(
+    {
+      id: "skills",
+      label: props.skillsLabel,
+      icon: Zap,
+      count: props.loading ? undefined : props.skills.length,
+    },
+    {
+      id: "mcp",
+      label: props.mcpLabel,
+      icon: Bot,
+      count: props.loading ? undefined : props.mcpServers.length,
+    },
+    { id: "files", label: props.filesLabel, icon: FolderOpen },
+  );
+  return rows;
+});
+
 const activeItems = computed(() => (props.tab === "mcp" ? props.mcpServers : props.skills));
 
-const visibleItems = computed(() =>
-  expanded.value ? activeItems.value : activeItems.value.slice(0, PREVIEW_COUNT),
-);
+const sectionLabel = computed(() => {
+  if (props.tab === "mcp") return props.mcpLabel;
+  if (props.tab === "files") return props.filesLabel;
+  return props.skillsLabel;
+});
 
-const hiddenCount = computed(() => Math.max(0, activeItems.value.length - PREVIEW_COUNT));
+const selectableCount = computed(() => {
+  if (props.tab === "menu") return menuEntries.value.length;
+  if (props.tab === "files") return 0;
+  return props.loading ? 0 : activeItems.value.length;
+});
 
 const fileTree = computed(() => buildWorkspaceFileTree(props.workspaceFiles));
 
-watch(
-  () => props.tab,
-  () => {
-    expanded.value = false;
-  },
-);
+watch(selectableCount, (count) => emit("visible-count", count), { immediate: true });
 
 watch(
   fileTree,
   (tree) => {
-    // Expand top-level directories by default for a usable first view.
     const next = new Set<string>();
     for (const node of tree) {
       if (node.kind === "dir") next.add(node.path);
     }
     expandedDirs.value = next;
-  },
-  { immediate: true },
-);
-
-watch(
-  visibleItems,
-  (items) => {
-    emit("visible-count", items.length);
   },
   { immediate: true },
 );
@@ -232,15 +228,19 @@ watch(
   },
 );
 
+function chooseMenu(id: "image" | "skills" | "mcp" | "files") {
+  if (id === "image") {
+    emit("add-image-tag");
+    return;
+  }
+  emit("tab-change", id);
+}
+
 function toggleDir(path: string) {
   const next = new Set(expandedDirs.value);
   if (next.has(path)) next.delete(path);
   else next.add(path);
   expandedDirs.value = next;
-}
-
-function expandLabel(count: number) {
-  return props.expandMoreLabel.replace("{count}", String(count));
 }
 
 function itemKey(item: HashMentionItem) {
@@ -256,7 +256,7 @@ function fallbackLetter(item: HashMentionItem): string {
   return source.trim().charAt(0).toUpperCase() || "?";
 }
 
-function chipTitle(item: HashMentionItem): string {
+function itemTitle(item: HashMentionItem): string {
   const vendor = item.vendor?.trim();
   return vendor ? `${item.title || item.id} · ${vendor}` : item.title || item.id;
 }
@@ -266,9 +266,9 @@ function chipTitle(item: HashMentionItem): string {
 .attach-resource-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
   margin: 0;
-  padding: 10px;
+  padding: 6px;
   border-bottom: 1px solid var(--peek-border);
   background: var(--peek-list-bg);
   flex: none;
@@ -278,46 +278,85 @@ function chipTitle(item: HashMentionItem): string {
   overscroll-behavior: contain;
 }
 
-.attach-tabs {
-  flex: none;
+.attach-menu-row,
+.attach-back-row {
   display: flex;
-  gap: 4px;
-  padding: 2px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--peek-text) 4%, transparent);
-}
-
-.attach-tab {
-  flex: 1;
-  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 30px;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--peek-muted);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  transition:
-    background 120ms ease,
-    color 120ms ease;
-}
-
-.attach-tab.active {
-  background: var(--peek-list-bg);
   color: var(--peek-text);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--peek-border) 70%, transparent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
 }
 
-.attach-tab-count {
+.attach-menu-row.has-copy {
+  min-height: 44px;
+}
+
+.attach-menu-row:hover,
+.attach-menu-row.active,
+.attach-back-row:hover,
+.attach-back-row:focus-visible {
+  background: color-mix(in srgb, var(--peek-text) 6%, transparent);
+}
+
+.attach-menu-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.attach-menu-copy strong {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 18px;
+}
+
+.attach-menu-copy span {
+  color: var(--peek-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.attach-menu-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attach-menu-count {
+  flex: none;
+  color: var(--peek-muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  opacity: 0.7;
+  font-weight: 550;
+}
+
+.attach-menu-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--peek-muted);
+}
+
+.attach-back-row {
+  color: var(--peek-muted);
+  font-weight: 650;
+}
+
+.attach-back-row span {
+  color: var(--peek-text);
 }
 
 .attach-files-pane {
@@ -326,6 +365,7 @@ function chipTitle(item: HashMentionItem): string {
   flex-direction: column;
   gap: 8px;
   min-height: 0;
+  padding: 4px 2px 2px;
 }
 
 .attach-tree-scroll {
@@ -360,10 +400,6 @@ function chipTitle(item: HashMentionItem): string {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition:
-    background 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
 }
 
 .attach-files-row:hover:not(:disabled) {
@@ -379,62 +415,25 @@ function chipTitle(item: HashMentionItem): string {
 
 .attach-empty {
   margin: 0;
-  padding: 14px 6px;
+  padding: 14px 8px;
   color: var(--peek-muted);
   font-size: 12px;
 }
 
-.attach-chip-grid {
+.attach-item-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 2px 0 4px;
-}
-
-.attach-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  min-height: 28px;
-  padding: 0 10px 0 8px;
-  border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--peek-text) 5%, transparent);
-  color: var(--peek-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  box-sizing: border-box;
-  transition:
-    background 120ms ease,
-    color 120ms ease;
-}
-
-.attach-chip:hover,
-.attach-chip.active {
-  background: color-mix(in srgb, var(--peek-accent) 14%, transparent);
-  color: var(--peek-accent);
-}
-
-.attach-expand-chip {
-  color: var(--peek-muted);
-  font-weight: 600;
-}
-
-.attach-expand-chip:hover,
-.attach-expand-chip.active {
-  color: var(--peek-accent);
+  flex-direction: column;
+  gap: 1px;
 }
 
 .attach-icon {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   display: grid;
   place-items: center;
   overflow: hidden;
+  border-radius: 4px;
 }
 
 .attach-icon img {
@@ -445,17 +444,9 @@ function chipTitle(item: HashMentionItem): string {
 }
 
 .attach-icon-fallback {
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   color: var(--peek-muted);
   line-height: 1;
-}
-
-.attach-chip-label {
-  min-width: 0;
-  max-width: 9.5rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 </style>

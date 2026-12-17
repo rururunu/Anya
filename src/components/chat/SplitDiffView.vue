@@ -7,15 +7,11 @@
       <div v-else class="split-row" :class="{ 'is-change': isChange(row) }">
         <div class="split-cell" :class="cellKind(row, 'left')">
           <span class="split-gutter">{{ lineNo(row.left) }}</span>
-          <pre
-            class="split-code"
-          ><span v-for="(part, partIndex) in parts(row, 'left')" :key="partIndex" :class="{ mark: part.mark }">{{ part.text }}</span></pre>
+          <pre class="split-code code-syntax" v-html="lineHtml(row, 'left')" />
         </div>
         <div class="split-cell" :class="cellKind(row, 'right')">
           <span class="split-gutter">{{ lineNo(row.right) }}</span>
-          <pre
-            class="split-code"
-          ><span v-for="(part, partIndex) in parts(row, 'right')" :key="partIndex" :class="{ mark: part.mark }">{{ part.text }}</span></pre>
+          <pre class="split-code code-syntax" v-html="lineHtml(row, 'right')" />
         </div>
       </div>
     </template>
@@ -26,16 +22,18 @@
 import { ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { inlineRangesForRow, type CodeDiffRow } from "@/services/chat/codeDiff";
+import { highlightCodeLine } from "@/services/chat/highlightCodeLine";
 import { tr } from "@/services/i18n";
 import { useSettingStore } from "@/stores/setting";
 
 const props = defineProps<{
   rows: CodeDiffRow[];
   wrapLines: boolean;
+  language?: string;
 }>();
 
 const root = ref<HTMLElement | null>(null);
-const { language } = storeToRefs(useSettingStore());
+const { language: uiLanguage } = storeToRefs(useSettingStore());
 let changeIndex = -1;
 
 function isSkip(row: CodeDiffRow) {
@@ -47,7 +45,7 @@ function isChange(row: CodeDiffRow) {
 }
 
 function skipLabel(row: CodeDiffRow) {
-  return tr(language.value, "diffUnmodifiedLines", {
+  return tr(uiLanguage.value, "diffUnmodifiedLines", {
     count: row.left?.skipped ?? row.right?.skipped ?? 0,
   });
 }
@@ -78,6 +76,15 @@ function parts(row: CodeDiffRow, side: "left" | "right") {
     { text: text.slice(range.to), mark: false },
   ].filter((part) => part.text.length);
   return segments.length ? segments : [{ text: " ", mark: false }];
+}
+
+function lineHtml(row: CodeDiffRow, side: "left" | "right") {
+  return parts(row, side)
+    .map((part) => {
+      const html = highlightCodeLine(part.text, props.language);
+      return part.mark ? `<span class="mark">${html}</span>` : html;
+    })
+    .join("");
 }
 
 /** Scroll the next added/removed hunk into view. */

@@ -10,8 +10,8 @@ use tokio::sync::mpsc::Sender;
 use super::errors::map_read_error;
 use super::sse::next_sse_line;
 use super::types::{
-    StreamReadOutcome, ToolCallBuilder, STREAM_IDLE_TIMEOUT, USER_STREAM_INTERRUPTED,
-    USER_STREAM_STALLED,
+    remember_session_title, StreamReadOutcome, ToolCallBuilder, STREAM_IDLE_TIMEOUT,
+    USER_STREAM_INTERRUPTED, USER_STREAM_STALLED,
 };
 
 pub(super) async fn read_responses_sse_stream(
@@ -150,6 +150,9 @@ pub(super) async fn read_responses_sse_stream(
         outcome.finish_reason = Some("tool_calls".into());
     }
 
+    if let Some(title) = outcome.session_title.clone() {
+        let _ = tx.send(StreamEvent::SessionTitle(title)).await;
+    }
     let _ = tx
         .send(StreamEvent::TurnComplete {
             content,
@@ -248,6 +251,10 @@ pub(super) fn apply_responses_event(
                     }
                 }
                 collect_responses_tool_calls(response, tool_calls, outcome);
+                remember_session_title(
+                    &mut outcome.session_title,
+                    response.get("title").and_then(Value::as_str),
+                );
             }
             if outcome.finish_reason.is_none() {
                 outcome.finish_reason = Some(if tool_calls.is_empty() {

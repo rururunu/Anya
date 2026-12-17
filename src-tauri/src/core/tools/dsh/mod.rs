@@ -74,9 +74,6 @@ pub fn tool_prompt(schemas: &[Value]) -> String {
     if names.contains("present") {
         notes.push("Anya delivery cards preview raster images in the existing image sidebar. Other file cards open the current file in the default application and offer Show in folder; do not promise in-app Office/PDF previews or a copied snapshot. For a Companion turn, present also delivers the selected files to the requesting phone.".into());
     }
-    if names.contains("save_plan") {
-        notes.push("Anya Plan mode: save the full proposal with `save_plan` before submitting pending steps with `update_tasks` (or `todo_write`). These steps must pass Anya's plan validation. Wait for explicit user approval before execution; use `complete_plan_step` with evidence during execution. `request_plan_mode` asks the user to enter Plan mode. If using `exit_plan_mode`, submit the same saved proposal for review.".into());
-    }
     format!("{imported}\n\n{}", notes.join("\n\n"))
 }
 
@@ -113,9 +110,6 @@ const HOST_TOOLS: &[&str] = &[
     "run_slash_command",
     "search_tools",
     "list_failure_candidates",
-    "save_plan",
-    "request_plan_mode",
-    "complete_plan_step",
     "update_tasks",
 ];
 
@@ -168,7 +162,6 @@ pub fn registry(backing: Arc<ToolManager>) -> ToolRegistry {
             "web_search" => supports("web_search"),
             "web_fetch" => supports("browser_read"),
             "subagent" => supports("run_subagent"),
-            "exit_plan_mode" => supports("ask_user"),
             "present" => supports("present"),
             "apply_patch" => supports("apply_patch"),
             "enter_worktree" | "exit_worktree" => supports("run_shell") && supports("write_file"),
@@ -275,34 +268,13 @@ impl Tool for DshTool {
                 let mut child_context = ctx.clone();
                 // Each child chooses its contract from its own resolved model.
                 child_context.registry = Some(self.backing.registry());
-                self.backing.dispatch(&child_context, "run_subagent", json!({"prompt": string(&args, "prompt")?, "read_only": crate::core::tools::plan_mode::shared_plan_mode_store().is_active(ctx.root_session_id())}))
+                self.backing.dispatch(&child_context, "run_subagent", json!({"prompt": string(&args, "prompt")?, "read_only": args["read_only"].as_bool().unwrap_or(false)}))
             }
             "write" => files::mutate(ctx, &args, false),
             "edit" => files::mutate(ctx, &args, true),
             "glob" | "grep" => search::execute(ctx, self.name(), &args),
             "pwsh" | "bash" | "job_output" | "job_list" | "job_kill" => shell::execute(ctx, self.name(), &args),
-            "todo_write" => {
-                if crate::core::tools::plan_mode::shared_plan_mode_store().is_active(ctx.root_session_id())
-                    && self.backing.registry().get("save_plan").is_some()
-                {
-                    self.backing.dispatch(ctx, "update_tasks", json!({"tasks": args["todos"]}))
-                } else {
-                    todos(ctx, &args)
-                }
-            }
-            "exit_plan_mode" => {
-                let store = crate::core::tools::plan_mode::shared_plan_mode_store();
-                if !store.is_active(ctx.root_session_id()) { return Err(ToolError::new("exit_plan_mode is only available in plan mode")); }
-                let plan = string(&args, "plan")?;
-                if !plan.trim_start().starts_with("# ") { return Err(ToolError::new("plan must start with a # heading")); }
-                let answer = ask(ctx, &json!({"questions":[{"id":"plan_review", "header":"Plan review", "question":format!("Approve this plan and leave plan mode?\n\n{plan}"), "options":[{"label":"Approve", "description":"Leave plan mode; the plan is carried out from the next step."},{"label":"Keep planning", "description":"Stay in plan mode; feedback goes back to the model."}]}]}), &self.backing)?;
-                let answer_value: Value = serde_json::from_str(&answer)?;
-                if answer_value["answers"][0]["selected"].as_array().is_some_and(|labels| labels.iter().any(|label| label == "Approve")) {
-                    store.set_active(ctx.root_session_id(), false);
-                    ctx.event_bus.emit(BusEvent::PlanModeChanged { session_id: ctx.root_session_id().into(), active: false, source: crate::core::event::PlanModeSource::Request });
-                    Ok("Plan approved — plan mode exited; carry out the plan starting with your next step.".into())
-                } else { Ok(format!("Plan not approved; stay in plan mode. User feedback: {answer}")) }
-            }
+            "todo_write" => todos(ctx, &args),
             "ask_user_question" => ask(ctx, &args, &self.backing),
             "skill" => {
                 let name = string(&args, "name")?;

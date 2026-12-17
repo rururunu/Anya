@@ -22,6 +22,13 @@ vi.mock("@/stores/setting", () => ({
 vi.mock("@/stores/plugins", () => ({
   usePluginsStore: () => mocked.plugins,
 }));
+vi.mock("@/stores/chat", () => ({
+  useChatStore: () => ({
+    sessionCompose: {},
+    ensureCompose: vi.fn(),
+    setCompose: vi.fn(),
+  }),
+}));
 vi.mock("@/commands/skills", () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/commands/workspace", () => ({
   listWorkspaceFiles: vi.fn().mockResolvedValue(["src/main.ts"]),

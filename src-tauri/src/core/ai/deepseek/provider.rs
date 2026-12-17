@@ -141,6 +141,14 @@ impl AIProvider for DeepSeekProvider {
         crate::core::ai::registry::looks_like_deepseek_model(&(self.resolve_model)())
     }
 
+    fn supports_official_session_title(&self) -> bool {
+        (self.resolve_model)()
+            .trim()
+            .to_ascii_lowercase()
+            .starts_with("deepseek")
+            && super::messages::is_official_deepseek_base(self.provider_base_url().as_deref())
+    }
+
     async fn stream(
         &self,
         request: ChatRequest,
@@ -164,6 +172,7 @@ impl DeepSeekProvider {
         tx: Sender<StreamEvent>,
     ) -> Result<(), ProviderError> {
         let settings = crate::services::settings_store::get_settings(&self.app).unwrap_or_default();
+        let language = settings.language;
         let mut request = request;
         let primary_model = self.model()?;
         let primary_api_key = self.api_key()?;
@@ -248,6 +257,7 @@ impl DeepSeekProvider {
                 include_thinking,
                 primary_wire,
                 endpoint_base.as_deref(),
+                language,
                 &tx,
             )
             .await
@@ -308,6 +318,7 @@ impl DeepSeekProvider {
             include_thinking,
             protocol,
             endpoint_base.as_deref(),
+            language,
             &tx,
         )
         .await
@@ -449,6 +460,7 @@ async fn dispatch_configured_protocol(
     include_thinking: bool,
     protocol: WireProtocol,
     base_url: Option<&str>,
+    language: crate::models::settings::AppLanguage,
     tx: &Sender<StreamEvent>,
 ) -> Result<(), ProviderError> {
     let url = url_for_wire_protocol(base_url, protocol);
@@ -463,6 +475,7 @@ async fn dispatch_configured_protocol(
         continue_thinking_after_tools,
         include_thinking,
         protocol,
+        language,
         tx,
     )
     .await
@@ -479,21 +492,29 @@ async fn dispatch_stream(
     continue_thinking_after_tools: bool,
     include_thinking: bool,
     protocol: WireProtocol,
+    language: crate::models::settings::AppLanguage,
     tx: &Sender<StreamEvent>,
 ) -> Result<(), ProviderError> {
+    let reminders = !matches!(protocol, WireProtocol::Responses);
     match protocol {
         WireProtocol::Responses => {
-            let body =
+            let mut body =
                 build_responses_body(request, model, true, effort, continue_thinking_after_tools);
+            super::messages::stamp_official_request(
+                &mut body, request, model, url, language, reminders,
+            );
             run_responses_stream(client, url, api_key, &body, tx).await
         }
         WireProtocol::AnthropicMessages => {
-            let body =
+            let mut body =
                 build_anthropic_body(request, model, true, effort, continue_thinking_after_tools);
+            super::messages::stamp_official_request(
+                &mut body, request, model, url, language, reminders,
+            );
             run_anthropic_stream(client, url, api_key, &body, tx).await
         }
         WireProtocol::ChatCompletions => {
-            let body = build_api_body(
+            let mut body = build_api_body(
                 request,
                 model,
                 true,
@@ -501,6 +522,9 @@ async fn dispatch_stream(
                 pass_tool_reasoning,
                 continue_thinking_after_tools,
                 include_thinking,
+            );
+            super::messages::stamp_official_request(
+                &mut body, request, model, url, language, reminders,
             );
             run_chat_stream(client, url, api_key, &body, tx).await
         }

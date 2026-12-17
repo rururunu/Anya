@@ -415,6 +415,24 @@ pub(crate) fn handle_stream_event(
             *ctx.finish_reason = turn_finish;
             StreamEventOutcome::Continue
         }
+        StreamEvent::SessionTitle(title) => {
+            if let Some(title) =
+                crate::core::chat::session_title::accept_provider_session_title(&title)
+            {
+                if ctx.conversation.can_auto_update_title(ctx.session_id) {
+                    ctx.conversation.set_session_title(
+                        ctx.session_id,
+                        title.clone(),
+                        crate::core::chat::session_title::SessionTitleSource::Auto,
+                    );
+                    ctx.event_bus.emit(BusEvent::ChatSessionTitleUpdated {
+                        session_id: ctx.session_id.to_string(),
+                        title,
+                    });
+                }
+            }
+            StreamEventOutcome::Continue
+        }
         StreamEvent::Finish => StreamEventOutcome::Break,
         StreamEvent::Error(message) => StreamEventOutcome::Abort {
             content: ctx.content.clone(),

@@ -26,7 +26,7 @@
 - 进程 / 窗口拓扑
 - 分层边界与允许的依赖方向
 - 主聊天请求路径（UI → 领域 → Provider → 工具 → UI 事件）
-- Agent 回合编排与策略钩子（Ask / Agent / 计划门禁 / Image 模式）
+- Agent 回合编排与策略钩子（Agent，外加生图标签）
 - 持久化（SQLite、journal、work timeline）
 - 前端流式投影与会话模型
 - 扩展点（Provider、工具、Skills、MCP）
@@ -94,7 +94,7 @@ flowchart TB
     Chat["core/chat<br/>ChatService · StreamManager · AgentRunner"]
     AgentShell["core/agent<br/>AgentRuntime · run lifecycle"]
     Ai["core/ai<br/>providers"]
-    Tools["core/tools<br/>registry · approval · plan gate · sandbox"]
+    Tools["core/tools<br/>registry · approval · sandbox"]
     Ctx["core/context · workspace · rules · token"]
     Persist["conversation_manager · db · journal"]
   end
@@ -323,9 +323,8 @@ sequenceDiagram
 | MCP 客户端         | `core/mcp/`                                 | stdio JSON-RPC（`manager`、`process`、`runtime`、`command`、`remote_auth`）                                                                                           |
 | Images API         | `core/ai/image_gen.rs`                      | `POST /v1/images/generations` / `edits`，走设置 → 生图（`image_providers`）                                                                                           |
 | Image markdown     | `core/ai/image_markdown.rs`                 | 抽取 / 剥离 `![edit-region]`，供聊天、vision、Images 共用                                                                                                             |
-| Tools              | `core/tools/`                               | 注册表、审批、plan/image mode 门禁、文件、shell、skills、子 Agent                                                                                                     |
+| Tools              | `core/tools/`                               | 注册表、审批、image mode、文件、shell、skills、子 Agent                                                                                                               |
 | 工作区索引         | `core/tools/workspace_index.rs`             | 分块关键词索引，落在 `.anya/index`（增量 JSONL）；经 `fs_skip` 跳过 `.anya`                                                                                           |
-| Plan mode          | `core/tools/plan_mode.rs`                   | 会话级写操作门禁；Agent 可通过 `request_plan_mode` 征求进入                                                                                                           |
 | Image mode         | `core/tools/image_mode.rs`                  | 会话级生图工具栏参数；工具白名单 + challenge                                                                                                                          |
 | Context            | `core/context/`                             | IDE、选区、剪贴板、环境                                                                                                                                               |
 | Checkpoint         | `core/checkpoint/`                          | 已应用文件变更的撤销 / 审查                                                                                                                                           |
@@ -350,7 +349,7 @@ sequenceDiagram
 | 区域                  | 路径                                                                                | 职责                                                                                                                                 |
 | --------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Overlay / Workbench   | `layouts/Overlay.vue`、`layouts/Main.vue`                                           | 窗口壳；工作台内嵌 SettingsPage；导航在 `composables/workbench/`                                                                     |
-| 聊天 UI               | `components/chat/*`                                                                 | 消息列表、时间线、工具卡片、计划批准卡、输入栏（`ChatInputBar` + `input/*`）                                                         |
+| 聊天 UI               | `components/chat/*`                                                                 | 消息列表、时间线、工具卡片、输入栏（`ChatInputBar` + `input/*`）                                                                     |
 | 聊天 composables      | `composables/chat/`                                                                 | `wireChatIpc`、`useComposer{Draft,Mentions,Layout,Pickers,Resize,Submit,Keyboard}`、`useMessage{Scroll,PreviewRail}`、Ask User、附件 |
 | Chat store            | `stores/chat.ts`、`stores/chatSessions.ts`                                          | Pinia façade；会话列表/归档/标题及历史分页游标在 `chatSessions`；compose/stream helper 在旁路模块                                    |
 | Workbench composables | `composables/workbench/`                                                            | `useWorkbenchNavigation`、`useNavigationSidebar`、会话/工作区/审查生命周期                                                           |
@@ -491,63 +490,22 @@ stateDiagram-v2
 | `failure`          | 连续失败 / 同错重复的熔断                                                                         |
 
 整轮工具 Schema 在**第一次** Provider 调用时冻结（`AgentRunner` 保留首步
-`focused_schemas`）。中途接受 Plan / 切到 question-only **不得**重建 `tools`，
-否则会失效前缀缓存（DeepSeek 磁盘缓存尤甚）。即使冻结的 Agent schema 仍含写工具，
-写操作仍由 `PlanModeStore::authorize` 拦截；Agent schema 保留 `save_plan`，以便
-中途进入 Plan 时无需重建 schema。
+`focused_schemas`）。中途重建 `tools` 会失效前缀缓存（DeepSeek 磁盘缓存尤甚）。
 
-### Ask / Agent / Plan / Image
+### Agent 与生图标签
 
-通过**工具 Schema 暴露**、**审批策略**、**计划门禁**与 **Image 模式会话选项**约束，而不是单独的 Runner。
+通过**工具 Schema 暴露**、**审批策略**与**生图标签会话选项**约束，而不是单独的 Runner。
 
-| 模式      | 行为                                                                          |
-| --------- | ----------------------------------------------------------------------------- |
-| **Ask**   | 不开放写文件 / Shell / Git 等写操作                                           |
-| **Agent** | 按审批模式开放写操作；可通过 `request_plan_mode` 征求进入（从不静默开闸）     |
-| **Plan**  | 用户显式选择，或接受 `request_plan_mode` 后进入；写工具被拦截，直到用户批准   |
-| **Image** | 仅暴露 `generate_image`；工具栏尺寸/画质/风格钉死；challenge 要求真正生成图片 |
+| 回合         | 行为                                                                          |
+| ------------ | ----------------------------------------------------------------------------- |
+| **Agent**    | 按审批模式开放写操作                                                          |
+| **生图标签** | 仅暴露 `generate_image`；工具栏尺寸/画质/风格钉死；challenge 要求真正生成图片 |
 
-### 计划门禁（Plan gate）
+### 生图标签
 
-计划状态由 `core/tools/plan_mode.rs` 的进程内 `PlanModeStore` 按 `session_id` 持有（与 ChatMode 正交：门禁开着时即使 compose 仍显示 Agent，写工具也会被拒）。
-
-```mermaid
-flowchart TB
-  Send[ChatService::send] --> Mode{chat_mode?}
-  Mode -->|Ask| Clear[关闭门禁]
-  Mode -->|Plan| On[打开门禁]
-  Mode -->|Agent| Hint[注入 plan-request-hint.md<br/>除非 skip_auto_plan]
-  Hint --> AskPlan{模型调用<br/>request_plan_mode?}
-  AskPlan -->|用户接受| On
-  AskPlan -->|拒绝 / 跳过| Off[保持 Agent]
-  On --> Prompt[注入 plan-mode.md<br/>门禁拦截写工具]
-  Prompt --> Draft[助手起草计划并停止]
-  Draft --> UI[MessageList 末尾<br/>PlanApprovalCard]
-  UI -->|退出计划| Clear
-  UI -->|批准并执行| Exec[关门禁 + skip_auto_plan<br/>发送执行提示]
-  Exec --> Writers[写工具可用]
-```
-
-| 环节           | 位置                                                                                                                                          |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| 计划征求提示   | `prompts/plan-request-hint.md`（Agent 回合；稳定的 policy-suffix 槽）                                                                         |
-| 征求工具       | `request_plan_mode` → 用户接受/拒绝                                                                                                           |
-| 门禁授权       | `PlanModeStore::authorize`（拒绝非只读写工具；主强制点）                                                                                      |
-| 回合初 schemas | 以当前 ToolManager 注册表为准（Ask 开局已是 `ask_mode()`）。不再按 question-only 收缩。Plan **不**收缩 schemas；靠 authorize 拦写。整轮冻结。 |
-| 提示词         | `prompts/plan-mode.md`（中途接受时另有 `ensure_plan_mode_prompt`）                                                                            |
-| 计划列表       | 工具 `update_tasks` / `todo_write` → `task-list-updated` / 消息 `toolActivities`                                                              |
-| 批准 UI        | `PlanApprovalCard.vue` 挂在**最后一条已完成助手消息末尾**（类似 `CodeChangesSummary`）                                                        |
-| 批准动作       | 关门禁 → compose 回到 Agent → `send(..., skipAutoPlan/resumePlan)`；界面只保留短批准文案，checklist 仅注入 API 请求                           |
-
-**没有** `should_auto_plan` 启发式：Agent 从不静默打开计划门禁。
-
-批准卡片**不**再使用输入栏上方横幅，避免挤占输入区；步骤列表与 Diff 摘要同级展示。
-
-### Image 模式
-
-Image 模式是独立的 `chat_mode`（输入栏芯片），不是聊天 Provider 的模型切换。
-密钥与 Base URL 来自**设置 → 生图**（`image_providers`）；`generate_image` **从不**使用聊天
-`custom_providers`。
+生图是输入框里的标签，不是模式选择器里的独立模式。打开标签后请求仍带 `chat_mode: image`。
+它不是聊天 Provider 的模型切换。密钥与 Base URL 来自**设置 → 生图**（`image_providers`）；
+`generate_image` **从不**使用聊天 `custom_providers`。
 
 ```mermaid
 flowchart LR
@@ -648,7 +606,7 @@ flowchart TB
 [1] 稳定工作区 / IDE 身份
 [2] 项目规则（agent.md / AGENTS.md）
 [3] 召回记忆
-[4] 可选策略后缀（协作 / minimal-coding / plan hint / plan-mode / …）
+[4] 可选策略后缀（协作 / minimal-coding / image mode / …）
 [5] 插件 prompt 后缀（块按序排序，保证确定性）
 [6..] 历史 + 当前用户
        └─ `#skill` / `#mcp` chips 与易变 IDE/git/剪贴板
@@ -696,24 +654,21 @@ flowchart LR
 
 工作台和弹窗共用待处理交互的队列投影，启动、聚焦及切换会话时与后端快照对齐；全量快照也恢复后台会话的请求。后端序号保留请求顺序，已结束的请求 ID 防止迟到事件或快照重新显示旧卡片。审批和问题在所有结束路径广播 `interaction-resolved`，包括取消及超时。图片标签、选中图片和子 Agent 入口状态按根会话通过 `anya.shared-review.v1.*` 共享，原生窗口尺寸保留各自设置。
 
-权限范围独立于 Ask/Agent/Plan 聊天模式。界面三档为**只读**、**工作区可写**和**完全访问**，历史存储值 `ask`、`auto`、`alwaysAllow` 分别映射至这三档。只读拒绝文件写入和任意 Shell 执行，DeepSeek 工具别名遵循相同规则。工作区可写允许工作区内原生文件编辑，外部路径保留路径权限检查，非隔离 Shell 每次执行均需单独批准。完全访问跳过这些交互审批，但保留明确的安全规则。工具批准只对当前请求生效，不再按工具名称授予整个会话权限。工具和路径审批随取消结束，最长等待十分钟。策略变更、人工审批请求及结果写入 `chat_permission_events`；审计写入失败时拒绝执行。这些检查尚不具备 dsh 的操作系统级进程隔离。
+权限范围独立于生图标签。界面三档为**只读**、**工作区可写**和**完全访问**，历史存储值 `ask`、`auto`、`alwaysAllow` 分别映射至这三档。只读拒绝文件写入和任意 Shell 执行，DeepSeek 工具别名遵循相同规则。工作区可写允许工作区内原生文件编辑，外部路径保留路径权限检查，非隔离 Shell 每次执行均需单独批准。完全访问跳过这些交互审批，但保留明确的安全规则。工具批准只对当前请求生效，不再按工具名称授予整个会话权限。工具和路径审批随取消结束，最长等待十分钟。策略变更、人工审批请求及结果写入 `chat_permission_events`；审计写入失败时拒绝执行。这些检查尚不具备 dsh 的操作系统级进程隔离。
 
 ```mermaid
 flowchart TB
   Model[Model tool_calls] --> Reg[ToolRegistry]
-  Reg --> Mode{Ask / Agent / plan gate / image mode / read_only?}
+  Reg --> Mode{Agent / image mode / read_only?}
   Mode -->|拦截| Deny[省略 Schema 或拒绝]
   Mode -->|允许| Appr[审批策略]
   Appr -->|询问用户| UI[ask_user / 权限 UI]
   Appr -->|允许| Exec[Builtin / Skill / MCP / Office / Subagent]
   Exec --> Act[ToolActivity + work_timeline]
-  Exec -->|update_tasks| Tasks[sessionTasks + PlanApprovalCard]
+  Exec -->|update_tasks| Tasks[TaskListCard]
 ```
 
-计划门禁开启时，写工具仍可出现在 schema 中，但由
-`PlanModeStore::authorize` 拒绝。**Ask** 通过启动时使用 `ask_mode()` ToolManager
-收回写工具（不再靠逐条 question-only 启发式）。Agent/Plan 共用完整注册表并整轮冻结。
-`update_tasks`（与只读探索）始终可用。
+Agent 使用完整注册表并整轮冻结。`update_tasks` 始终可用。子 Agent 仍可按只读启动。
 
 Skills 位于 `src-tauri/prompts/skills/`（含厂商资源）。调用时常注入 playbook，并可按子 Agent 执行（可选 `read_only`）。内置 `bid_tech` Python 工具包已不再随应用发布，文档生成技能改走外部技能流程。
 
@@ -754,17 +709,16 @@ flowchart LR
 
 ## 12. 事件契约（领域 → UI）
 
-| BusEvent          | Tauri 事件                       | 消费效果                              |
-| ----------------- | -------------------------------- | ------------------------------------- |
-| `ChatStarted`     | `chat-started`                   | 插入 user + pending assistant         |
-| `ChatDelta`       | `chat-delta`                     | 追加正文（RAF 批处理）                |
-| `ChatReasoning`   | `chat-reasoning`                 | 追加思考                              |
-| `ChatStatus`      | `chat-status`                    | 活动标签 / `stream_retry` 重置        |
-| `ChatFinished`    | `chat-finished`                  | 用最终内容替换，标记完成              |
-| `ChatError`       | `chat-error`                     | 标记错误并展示文案                    |
-| 工具活动          | `tool-started` / `tool-finished` | Upsert 工具卡片                       |
-| `PlanModeChanged` | `plan-mode-changed`              | 同步门禁；必要时把 compose 切到 Plan  |
-| `TaskListUpdated` | `task-list-updated`              | 更新 `sessionTasks`（批准卡步骤来源） |
+| BusEvent          | Tauri 事件                       | 消费效果                       |
+| ----------------- | -------------------------------- | ------------------------------ |
+| `ChatStarted`     | `chat-started`                   | 插入 user + pending assistant  |
+| `ChatDelta`       | `chat-delta`                     | 追加正文（RAF 批处理）         |
+| `ChatReasoning`   | `chat-reasoning`                 | 追加思考                       |
+| `ChatStatus`      | `chat-status`                    | 活动标签 / `stream_retry` 重置 |
+| `ChatFinished`    | `chat-finished`                  | 用最终内容替换，标记完成       |
+| `ChatError`       | `chat-error`                     | 标记错误并展示文案             |
+| 工具活动          | `tool-started` / `tool-finished` | Upsert 工具卡片                |
+| `TaskListUpdated` | `task-list-updated`              | 清单更新随工具活动展示         |
 
 `ChatSendResponse` 仅返回 id；流式正文走事件通道。
 
@@ -851,38 +805,37 @@ Companion 不得再长出第二套 Agent 运行时。
 
 ## 16. 相关源码入口
 
-| 关注点                      | 从此处开始                                                                                                |
-| --------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 应用启动 / 托盘 / 热键      | `src-tauri/src/lib.rs`                                                                                    |
-| 聊天 IPC                    | `commands/chat.rs`                                                                                        |
-| 发送与上下文组装 / 计划门禁 | `core/chat/service/`、`core/tools/plan_mode.rs`                                                           |
-| 流式生命周期 + 时间线文本   | `core/chat/stream/`                                                                                       |
-| 时间线持久化                | `core/chat/conversation_manager/`、`core/chat/db/`                                                        |
-| Agent 循环                  | `core/chat/agent.rs`、`core/chat/agent_loop/`                                                             |
-| Run 壳                      | `core/agent/runtime/`                                                                                     |
-| Image 模式 / Images API     | `core/tools/image_mode.rs`、`core/ai/image_gen.rs`、`prompts/image-mode.md`                               |
-| 前端 IPC 与流式批处理       | `src/services/ipc/`、`src/composables/chat/wireChatIpc.ts`、`src/stores/chat.ts`                          |
-| Chat store 旁路模块         | `src/stores/chatSessions.ts`、`chatCompose.ts`、`chatHistory.ts`、`chatStream.ts`                         |
-| 输入栏抽取                  | `src/composables/chat/useComposer*.ts`、`useMessageScroll.ts`、`useMessagePreviewRail.ts`                 |
-| Remote gateway / 配对       | `core/remote/gateway/`、`pairing.rs`、`tunnel.rs`                                                         |
-| Shell jobs / 工作区 / MCP   | `core/tools/shell_jobs/`、`core/workspace/`、`core/mcp/`                                                  |
-| 插件                        | `core/plugins/`、`src-tauri/plugins/opencli/`                                                             |
-| 电脑操控 / 终端             | `core/computer/`、`commands/computer_use.rs`、`commands/terminal.rs`、[电脑操控](./computer-use.zh-CN.md) |
-| DeepSeek stream             | `core/ai/deepseek/stream/`                                                                                |
-| 时间线 UI                   | `src/components/chat/AgentWorkDetails.vue`                                                                |
-| 计划批准卡                  | `src/components/chat/PlanApprovalCard.vue`、`MessageList.vue`                                             |
-| 生图 UI                     | `src/components/chat/GeneratedImageCard.vue`、`ImagePreviewSidebar.vue`                                   |
-| 内嵌设置                    | `pages/Settings/`                                                                                         |
-| 主题应用路径                | `src/services/theme/`、`stores/setting.ts` `applyTheme`                                                   |
-| 主题图片持久化              | `services/settings_store.rs`、`commands/settings.rs`、`src/stores/setting.ts`                             |
-| 输入栏与历史消息编辑栏      | `src/components/chat/ChatInputBar.vue`、`UserMessageFooter.vue`                                           |
-| 悬浮窗定位与尺寸            | `services/window.rs`、`core/context/provider/clipboard_provider.rs`、`src/layouts/Overlay.vue`            |
-| 应用内更新界面              | `src/components/workbench/SidebarUpdateButton.vue`、`WorkbenchUpdateDialog.vue`、`UpdaterProgress.vue`    |
-| 工作台毛玻璃 / 窗口圆角     | `services/workbench_glass.rs`、`overlay/appearance.ts`                                                    |
-| 网关 HTTP 分流              | `core/remote/http_proxy.rs`（`/remote/v1`、`/f/`、`/p/`）                                                 |
-| Companion 文件传输          | `core/remote/upload.rs`、`download.rs`                                                                    |
-| 工作区索引                  | `core/tools/workspace_index.rs`                                                                           |
-| 手机应用                    | [AnyaAndroid](https://github.com/rururunu/AnyaAndroid)                                                    |
+| 关注点                    | 从此处开始                                                                                                |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 应用启动 / 托盘 / 热键    | `src-tauri/src/lib.rs`                                                                                    |
+| 聊天 IPC                  | `commands/chat.rs`                                                                                        |
+| 发送与上下文组装          | `core/chat/service/`                                                                                      |
+| 流式生命周期 + 时间线文本 | `core/chat/stream/`                                                                                       |
+| 时间线持久化              | `core/chat/conversation_manager/`、`core/chat/db/`                                                        |
+| Agent 循环                | `core/chat/agent.rs`、`core/chat/agent_loop/`                                                             |
+| Run 壳                    | `core/agent/runtime/`                                                                                     |
+| Image 模式 / Images API   | `core/tools/image_mode.rs`、`core/ai/image_gen.rs`、`prompts/image-mode.md`                               |
+| 前端 IPC 与流式批处理     | `src/services/ipc/`、`src/composables/chat/wireChatIpc.ts`、`src/stores/chat.ts`                          |
+| Chat store 旁路模块       | `src/stores/chatSessions.ts`、`chatCompose.ts`、`chatHistory.ts`、`chatStream.ts`                         |
+| 输入栏抽取                | `src/composables/chat/useComposer*.ts`、`useMessageScroll.ts`、`useMessagePreviewRail.ts`                 |
+| Remote gateway / 配对     | `core/remote/gateway/`、`pairing.rs`、`tunnel.rs`                                                         |
+| Shell jobs / 工作区 / MCP | `core/tools/shell_jobs/`、`core/workspace/`、`core/mcp/`                                                  |
+| 插件                      | `core/plugins/`、`src-tauri/plugins/opencli/`                                                             |
+| 电脑操控 / 终端           | `core/computer/`、`commands/computer_use.rs`、`commands/terminal.rs`、[电脑操控](./computer-use.zh-CN.md) |
+| DeepSeek stream           | `core/ai/deepseek/stream/`                                                                                |
+| 时间线 UI                 | `src/components/chat/AgentWorkDetails.vue`                                                                |
+| 生图 UI                   | `src/components/chat/GeneratedImageCard.vue`、`ImagePreviewSidebar.vue`                                   |
+| 内嵌设置                  | `pages/Settings/`                                                                                         |
+| 主题应用路径              | `src/services/theme/`、`stores/setting.ts` `applyTheme`                                                   |
+| 主题图片持久化            | `services/settings_store.rs`、`commands/settings.rs`、`src/stores/setting.ts`                             |
+| 输入栏与历史消息编辑栏    | `src/components/chat/ChatInputBar.vue`、`UserMessageFooter.vue`                                           |
+| 悬浮窗定位与尺寸          | `services/window.rs`、`core/context/provider/clipboard_provider.rs`、`src/layouts/Overlay.vue`            |
+| 应用内更新界面            | `src/components/workbench/SidebarUpdateButton.vue`、`WorkbenchUpdateDialog.vue`、`UpdaterProgress.vue`    |
+| 工作台毛玻璃 / 窗口圆角   | `services/workbench_glass.rs`、`overlay/appearance.ts`                                                    |
+| 网关 HTTP 分流            | `core/remote/http_proxy.rs`（`/remote/v1`、`/f/`、`/p/`）                                                 |
+| Companion 文件传输        | `core/remote/upload.rs`、`download.rs`                                                                    |
+| 工作区索引                | `core/tools/workspace_index.rs`                                                                           |
+| 手机应用                  | [AnyaAndroid](https://github.com/rururunu/AnyaAndroid)                                                    |
 
 可选 Chrome / Edge 选区扩展通过已注册的 Native Messaging host，将网页选中文字转发给经过认证的本地回环监听器。缓存选区绑定前台浏览器窗口，并在 60 秒后过期；不会采集浏览历史。安装与边界见[扩展说明](../browser-extension/README.zh-CN.md)。
 

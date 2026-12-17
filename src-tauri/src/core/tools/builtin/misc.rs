@@ -37,7 +37,7 @@ impl Tool for RunSlashCommandTool {
         }
 
         let known = [
-            "history", "model", "thinking", "plan", "settings", "work", "exit", "compact", "clear",
+            "history", "model", "thinking", "settings", "work", "exit", "compact", "clear",
             "context",
         ];
         if !known.contains(&command.as_str()) {

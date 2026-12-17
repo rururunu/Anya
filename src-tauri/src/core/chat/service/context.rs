@@ -91,10 +91,9 @@ impl ChatService {
         use crate::core::chat::limits::{MEMORIES_MAX_CHARS, RULES_MAX_CHARS};
         use crate::core::chat::prompts::{
             COMPANION_ORIGIN_PROMPT, IMAGE_MODE_PROMPT, MINIMAL_CODING_PROMPT,
-            MULTI_MODEL_COLLABORATION_PROMPT, PLAN_MODE_PROMPT,
+            MULTI_MODEL_COLLABORATION_PROMPT,
         };
         use crate::core::rules::RuleEngine;
-        use crate::core::tools::plan_mode::shared_plan_mode_store;
 
         let workspace_root = ctx
             .workspace
@@ -123,7 +122,6 @@ impl ChatService {
         );
 
         let session_id = session_id.unwrap_or("");
-        let plan_mode = !session_id.is_empty() && shared_plan_mode_store().is_active(session_id);
         let companion_origin =
             !session_id.is_empty() && shared_session_origin_store().is_companion(session_id);
         let collaboration_models = settings
@@ -147,9 +145,6 @@ impl ChatService {
         }
         if minimal_coding {
             policy_suffix_tokens += compact::estimate_tokens(MINIMAL_CODING_PROMPT);
-        }
-        if plan_mode {
-            policy_suffix_tokens += compact::estimate_tokens(PLAN_MODE_PROMPT);
         }
         if crate::core::tools::image_mode::is_image_mode(session_id) {
             policy_suffix_tokens += compact::estimate_tokens(IMAGE_MODE_PROMPT);
