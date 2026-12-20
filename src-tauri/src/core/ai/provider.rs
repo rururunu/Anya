@@ -59,7 +59,7 @@ impl From<String> for ProviderError {
 pub trait AIProvider: Send + Sync {
     fn id(&self) -> &'static str;
 
-    /// Model identity, not the transport implementation, selects the dsh contract.
+    /// The model and Agent settings select the tool contract for this turn.
     fn uses_dsh_tools(&self) -> bool {
         false
     }

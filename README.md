@@ -9,77 +9,90 @@
 
 <p align="center">
   English &nbsp;·&nbsp; <a href="./README.zh-CN.md">简体中文</a>
-  &nbsp;·&nbsp; <a href="../../releases">Download</a>
+  &nbsp;·&nbsp; <a href="https://github.com/rururunu/Anya/releases">GitHub</a>
+  &nbsp;·&nbsp; <a href="https://gitcode.com/GuoLvaita/Anya/releases">GitCode</a>
   &nbsp;·&nbsp; <a href="./docs/README.md">Documentation</a>
 </p>
 
-<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.1 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.7 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>English · 简体中文 · 日本語 · Русский · Deutsch · Français · 한국어</sub></p>
 
 ---
 
 ## What it does
 
-| Feature                 | What you can do                                                                                                                                                                                |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Ask anywhere**        | Double-tap Alt to open the overlay with files or images.                                                                                                                                       |
-| **Work on projects**    | Organize workspaces and chats, run tasks, and review changes.                                                                                                                                  |
-| **Personalize Anya**    | Set up a local profile and avatar, review usage activity, and import or export profile information.                                                                                            |
-| **Handle documents**    | Generate, read, convert, and render Word / Excel / PowerPoint files; deliver them as cards.                                                                                                    |
-| **Choose your model**   | Configure DeepSeek, OpenAI-compatible, or Anthropic-compatible providers.                                                                                                                      |
-| **Operate the desktop** | Ask Anya to use a Windows app or browser. Changes follow the current approval policy.                                                                                                          |
-| **Use a terminal**      | Open local PowerShell in the workbench sidebar. The session stays open when the sidebar is hidden.                                                                                             |
-| **Extend your tools**   | Connect GitHub or Notion from the built-in MCP catalog. Skills, plugins, and optional OpenCLI are also available.                                                                              |
-| **Connect your phone**  | Start a task on Android, receive its files, and tap the completion notification to open the reply. Scheduled chats have their own tab in [Companion](https://github.com/rururunu/AnyaAndroid). |
+| Feature                 | What you can do                                                                                                                                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Ask anywhere**        | Double-tap Alt to open the overlay with files or images. Selected text is captured before the overlay takes focus.                                                                           |
+| **Work on projects**    | Organize workspaces and chats, run tasks, and review changes. Each scheduled task keeps its own conversation.                                                                                |
+| **Personalize Anya**    | Set a local profile and avatar, review usage activity, edit themes, and import or export your profile, settings, and API keys.                                                               |
+| **Handle documents**    | Generate, read, convert, and render Word, Excel, and PowerPoint, then deliver them as cards. The Office engine downloads on first use.                                                       |
+| **Choose your model**   | Configure DeepSeek, OpenAI-compatible, or Anthropic-compatible chat providers. Image generation uses its own provider.                                                                       |
+| **Operate the desktop** | Ask Anya to use a Windows app or browser. Changes follow the current approval policy.                                                                                                        |
+| **Use a terminal**      | Each chat has its own PowerShell in the workbench sidebar. Hiding the sidebar leaves that session running.                                                                                   |
+| **Extend your tools**   | Connect GitHub or Notion from the built-in MCP catalog. Skills, plugins, and optional OpenCLI are also available.                                                                            |
+| **Connect your phone**  | Start a task on Android, receive its files, and open the reply from the completion notification. Scheduled chats have their own tab in [Companion](https://github.com/rururunu/AnyaAndroid). |
 
-DeepSeek models use natively integrated dsh core tools and prompts while retaining enabled Anya plugin and MCP tools plus plugin management. Cache usage, response timing, and retries are recorded. Other models use Anya's general tool set. See [DeepSeek integration](./docs/deepseek-harness.md).
+By default, DeepSeek models use natively integrated dsh core tools and prompts, and keep enabled Anya plugin tools, MCP tools, and plugin management. Cache usage, response timing, and retries are recorded. Other models use Anya's general tool set. With the image tag on, a DeepSeek turn is limited to image generation. See [DeepSeek integration](./docs/deepseek-harness.md).
+
+## Fast mode in v0.3.7 (experimental)
+
+Click the lightning bolt next to the permission icon in the composer, or use **Settings → Agent → Capabilities → Fast mode**. A solid blue bolt means it is on. The setting is off by default and applies across chats starting with the next message.
+
+Fast mode keeps your model and reasoning level. It asks for concise answers and replaces repeated long tool results with references to their first occurrence. It can help when a task reads the same files repeatedly. Short questions can use slightly more input. Both the general and DeepSeek dsh paths can run up to four compatible tools together, even with fast mode off.
+
+See [Fast mode](./docs/fast-mode.md).
 
 ## Get started
 
-To connect Notion, open **MCP → Built-in → Notion → Connect** and authorize Anya in your browser. Return to Anya to see the available tool count once the list loads. Anya can reuse the saved authorization if it needs to reconnect.
+To connect Notion, open **Settings → MCP → Built-in → Notion → Connect** and authorize Anya in the browser. After the tool list loads, Anya shows that the server is connected and how many tools are available. A later reconnect can reuse the saved authorization.
 
-Alt+Alt captures selected text before the overlay takes focus and displays a compact inline reference tag. Chrome / Edge users can optionally install the [Selection Bridge](./browser-extension/README.md) for webpage selection and source URLs.
+Alt+Alt captures selected text before the overlay takes focus and shows it as a compact inline tag. Chrome and Edge can optionally use the [Selection Bridge](./browser-extension/README.md) for webpage selections and source URLs.
 
-The **Profile** settings page shows local usage insights and lets you transfer your profile, settings, and API keys. Treat exported files as sensitive. A factory reset is available from the profile actions.
+**Profile** shows local usage and can import or export your profile, settings, and API keys. Treat an export as sensitive. **Delete** can remove profile information only, or clear local data and settings and restore the initial state.
 
-The chat composer keeps model and thinking controls on the right; on narrow windows, controls collapse to icons. In the overlay and workbench, `#` suggests skills, plugins, and MCP servers, `@` suggests workspace files, and `/` suggests commands. These suggestions also appear when editing a sent message. When an update is available, open it from the workbench sidebar or **Settings → About** to review the release notes before installing.
+The composer keeps model and thinking controls on the right. On a narrow window those controls collapse to icons. In the overlay and the workbench, `#` suggests skills, plugins, and MCP servers, `@` suggests workspace files, and `/` suggests commands, including the image tag. The same suggestions appear while editing a sent message. Settings open in the workbench. When an update is available, open it from the sidebar or **Settings → About**, read the notes, then install.
 
-1. Download and install the MSI from [Releases](../../releases).
-2. Open **Settings**, add a model provider, and configure its credentials. The first launch also walks through the provider, composer, shortcut, and workspace. Replay that tour from **Settings → About**.
+1. Download the Windows x64 MSI from [GitHub Releases](https://github.com/rururunu/Anya/releases) or [GitCode Releases](https://gitcode.com/GuoLvaita/Anya/releases). The app checks GitCode first and uses GitHub if that request fails.
+2. Open **Settings**, add a chat provider, and enter its credentials. The first launch walks through the provider, composer, shortcut, and workspace. Replay that tour from **Settings → About**.
 3. Start a chat in the workbench, or double-tap **Alt** to open the overlay.
 
-The workbench conversation has three layouts: **Work**, **Chat**, and **Stream**. Work is the task layout, Chat uses a narrower column, and Stream keeps the composer in the thread. **Settings → Components** can turn the Office engine off.
+The workbench has three conversation layouts: **Work**, **Chat**, and **Stream**. Work is the task layout, Chat uses a narrower column, and Stream keeps the composer in the thread. Office and Deno download when a feature needs them. **Settings → Components** can download them ahead of time or turn the Office engine off.
 
 Fallback shortcut: <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd>.
 
-| Mode  | Purpose                                                     |
-| ----- | ----------------------------------------------------------- |
-| Ask   | Read-only questions and research                            |
-| Agent | Complete tasks with tools under your approval policy        |
-| Plan  | Prepare a plan before approved write operations             |
-| Image | Generate images with a separately configured image provider |
+Conversation runs as **Agent**. Add the **Image** tag when every message in that chat should generate a picture. Image models are configured under **Settings → Image**. Chats saved from the earlier Ask or Plan modes open as Agent.
 
-Permissions are separate from chat mode: **Read-only** blocks file changes and arbitrary shell commands; **Workspace-write** allows workspace file edits and asks before each shell command or external-path access; **Full-access** skips these approval prompts while retaining command safety rules. Approving a request allows that operation once and cannot override Read-only.
+Permissions are separate from the image tag. Approving a request allows that operation once. Approval cannot raise a Read-only chat.
 
-The workbench and overlay recover pending questions and approvals when opened or focused. Successful code reads appear as expandable syntax-highlighted cards; click the filename to open a sidebar and highlight the read lines. The sidebar can wrap long lines; when the file has changed, it preserves the captured excerpt and can show the current file context. See [permissions and code preview](./docs/permissions-and-preview.md).
+| Scope           | What it allows                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| Read-only       | Blocks file changes and arbitrary shell commands.                                                       |
+| Workspace-write | Allows edits inside the workspace, and asks before each shell command or access outside that workspace. |
+| Full-access     | Skips those approval prompts. Command safety rules still apply.                                         |
 
-The Diff sidebar shows files in one continuous list. Its file tree navigates to a file, collapses automatically when space is tight, and can be toggled manually. Streaming replies and long diff lists defer unnecessary rendering to reduce interface stalls during Agent runs.
+The workbench and overlay restore pending questions and approvals when opened or focused. A successful code read appears as an expandable, syntax-highlighted card. Click the filename to open a sidebar on the lines that were read. The sidebar can wrap long lines. If the file has changed, the captured excerpt stays, and the current file can be opened beside it. See [permissions and code preview](./docs/permissions-and-preview.md).
 
-Office layout, conversion, and formula results need checks for each artifact. Some search and extension features require additional setup. See [Office workflows](./docs/office.md), [computer use](./docs/computer-use.md), and [plugins](./docs/plugin-system.md).
+The Diff sidebar lists changed files in one continuous view. Its file tree jumps to a file, collapses when space is tight, and can be toggled by hand. Streaming replies and long diff lists defer work that is not needed yet, so the interface stays responsive while Agent is running.
+
+Check Office layout, conversion, and formula results on each file. Some search and extension features need extra setup. See [Office workflows](./docs/office.md), [computer use](./docs/computer-use.md), and [plugins](./docs/plugin-system.md).
 
 ## Data and privacy
 
-Settings, credentials, and chat history stay on your machine by default. Sending a message sends its text and attached context to your configured model provider. Search, remote MCP, cloud sync, and phone connections also send relevant data to their services or devices when enabled.
+Settings, credentials, and chat history stay on this computer. Sending a message sends its text and attached context to the configured model provider. Search, remote MCP, and phone pairing also send the data those features need. A phone can pair on the local network or through a Cloudflare tunnel.
 
-Custom background images are stored as local files; runtime settings keep their paths. Readable images are included when you export a portable profile.
+Custom background images are stored as local files. Settings keep the path. A portable export includes images that can still be read.
 
 ## Development
 
-Requires Node.js 18+, pnpm, Rust stable, Visual Studio C++ Build Tools, and WebView2.
+Requires Node.js 20+, pnpm, Rust stable, Visual Studio C++ Build Tools, and WebView2.
 
 ```bash
 pnpm install
 pnpm tauri:dev
 ```
+
+To ship the desktop Gmail connection, set `ANYA_GOOGLE_DESKTOP_CLIENT_ID` before compiling Rust. If Google issued a secret for that desktop client, also set `ANYA_GOOGLE_DESKTOP_CLIENT_SECRET`. In the same Google Cloud project, enable Gmail MCP, mark the desktop OAuth client as an AI agent, and allow the users who should authorize it. A build without the client ID shows that Google sign-in is not enabled in this version. Gmail is recognized for connections saved by older builds; the current built-in catalog lists GitHub and Notion. [Google configuration](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server)
 
 <details>
 <summary>Check and build commands</summary>
@@ -92,6 +105,8 @@ cd ..
 pnpm tauri:build
 ```
 
+`pnpm tauri:build` prepares the Office and Deno components, then builds the frontend and the signed MSI. See [Releases and updates](./docs/release.md).
+
 </details>
 
 Built with **Tauri 2 + Vue 3 + TypeScript + Rust**.
@@ -100,12 +115,15 @@ Built with **Tauri 2 + Vue 3 + TypeScript + Rust**.
 
 - [Documentation index](./docs/README.md)
 - [Architecture](./docs/architecture-overview.md)
+- [Fast mode](./docs/fast-mode.md)
 - [DeepSeek integration](./docs/deepseek-harness.md)
 - [Office workflows](./docs/office.md)
 - [File delivery](./docs/file-delivery.md)
 - [Browser Selection Bridge](./browser-extension/README.md)
 - [Computer use and terminal](./docs/computer-use.md)
+- [OpenCLI](./docs/opencli.md)
 - [Plugin development](./docs/plugin-system.md)
+- [Custom themes](./docs/themes.md)
 - [Releases and updates](./docs/release.md)
 
 IDE context plugins: [VS Code](https://marketplace.visualstudio.com/items?itemName=Anya.anya-ide-context) · [IntelliJ Platform](https://plugins.jetbrains.com/plugin/33163-anya-ide-context).

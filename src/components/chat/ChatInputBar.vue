@@ -30,6 +30,7 @@
         class="picker-content"
         :class="{
           'floating-picker-content': props.floatingPickerTarget && !inlineCompletionOpen,
+          'model-picker-content': showModelPicker,
           'completion-picker-content': inlineCompletionOpen,
         }"
         :style="chipPickerStyle"
@@ -160,7 +161,9 @@
           flat-grouped
           searchable
           v-model:query="modelSearchQuery"
-          :search-placeholder="language === 'zh-CN' ? '搜索模型…' : 'Search models…'"
+          :search-placeholder="tr(language, 'searchModels')"
+          :footer-text="modelFooterText"
+          @footer="activateModelFooter"
           @close="closeModelPicker"
           :selected-model-id="chatModel"
           :selected-provider="chatModelProvider"
@@ -195,7 +198,53 @@
           :selected-id="thinkingTierSelectedId"
           :title="tr(language, 'thinkingTierLabel')"
           @select="selectThinkingTier"
-        />
+        >
+          <template #model>
+            <button
+              type="button"
+              class="thinking-model-link"
+              :aria-label="modelBadgeTitle"
+              @mousedown.prevent.stop
+              @click.stop="toggleModelMenu"
+            >
+              <component :is="currentModelIcon" :size="14" aria-hidden="true" />
+              <span>{{ currentModelDisplayName }}</span>
+              <ChevronRight :size="12" aria-hidden="true" />
+            </button>
+          </template>
+          <template v-if="showDshSwitch" #headingAction>
+            <TooltipProvider :delay-duration="220">
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <button
+                    type="button"
+                    role="switch"
+                    class="dsh-switch"
+                    data-tauri-drag-region="false"
+                    :aria-checked="settingStore.deepseekDshEnabled"
+                    :aria-label="tr(language, 'dshModeLabel')"
+                    @mousedown.prevent.stop
+                    @click.stop="toggleDshMode"
+                  >
+                    DSH
+                    <span class="dsh-track" aria-hidden="true" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent
+                  side="top"
+                  align="end"
+                  :side-offset="8"
+                  :collision-padding="10"
+                  class="z-[100] max-w-[260px] gap-1 rounded-lg px-3 py-2 leading-5"
+                >
+                  <strong>{{ tr(language, "dshModeLabel") }}</strong>
+                  <span>{{ tr(language, "dshModeDescription") }}</span>
+                  <span class="text-muted-foreground">{{ tr(language, "dshModeScope") }}</span>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </template>
+        </ThinkingEffortSlider>
 
         <OptionPicker
           v-else-if="showThinkingTierList"
@@ -362,6 +411,7 @@
               <img
                 :src="img"
                 class="image-thumb"
+                data-chat-image
                 draggable="false"
                 data-no-drag
                 @mousedown.stop
@@ -563,15 +613,16 @@
             @open="toggleImageGenPicker"
           />
 
-          <div v-if="showApprovalControl && showAllControls" class="model-picker approval-slot">
+          <div v-if="showAllControls" class="model-picker approval-slot">
             <button
               ref="approvalButtonRef"
               type="button"
-              class="model-badge footer-chip footer-chip-icon-only"
+              class="model-badge footer-chip"
               data-picker-trigger
               data-tauri-drag-region="false"
               :class="{
                 open: approvalPickerOpen,
+                'footer-chip-icon-only': !props.quickEntry,
                 'is-full-approve': sessionToolApprovalMode === 'alwaysAllow',
               }"
               :title="approvalBadgeTitle"
@@ -586,6 +637,24 @@
                 :size="15"
                 class="footer-chip-icon"
               />
+              <span v-if="props.quickEntry">{{ approvalModeLabel }}</span>
+            </button>
+            <button
+              type="button"
+              class="model-badge footer-chip footer-chip-icon-only fast-mode-btn"
+              data-tauri-drag-region="false"
+              :title="tr(language, settingStore.fastMode ? 'disableFastMode' : 'enableFastMode')"
+              :aria-label="tr(language, 'fastModeLabel')"
+              :aria-pressed="settingStore.fastMode"
+              @mousedown.prevent.stop
+              @click.stop="toggleFastMode"
+            >
+              <Zap
+                :size="15"
+                class="footer-chip-icon"
+                :fill="settingStore.fastMode ? 'currentColor' : 'none'"
+                aria-hidden="true"
+              />
             </button>
           </div>
         </div>
@@ -596,7 +665,7 @@
           <div v-if="showAllControls" class="composer-model-controls">
             <div class="model-picker model-slot">
               <TooltipProvider :delay-duration="220">
-                <Tooltip :disabled="modelPickerOpen || !currentProviderHover">
+                <Tooltip :disabled="modelPickerOpen || thinkingPopupOpen || !currentProviderHover">
                   <TooltipTrigger as-child>
                     <button
                       ref="modelButtonRef"
@@ -604,25 +673,24 @@
                       class="model-badge footer-chip"
                       data-picker-trigger
                       data-tauri-drag-region="false"
-                      :class="{ open: modelPickerOpen, confirm: modelChipConfirm }"
-                      :aria-label="modelBadgeTitle"
-                      :title="modelBadgeTitle"
-                      aria-haspopup="listbox"
-                      :aria-expanded="modelPickerOpen"
+                      :class="{
+                        open: modelPickerOpen || thinkingPopupOpen,
+                        confirm: modelChipConfirm,
+                      }"
+                      :aria-label="modelControlTitle"
+                      :title="modelControlTitle"
+                      :aria-haspopup="showThinkingTierPicker ? 'dialog' : 'listbox'"
+                      :aria-expanded="modelPickerOpen || thinkingPopupOpen"
                       @mousedown.stop.prevent
-                      @click.stop="toggleModelMenu"
+                      @click.stop="toggleModelControl"
                     >
-                      <span class="footer-chip-icon-slot" aria-hidden="true">
-                        <component
-                          :is="currentModelProviderIcon || Bot"
-                          :size="13"
-                          class="footer-chip-icon"
-                        />
-                      </span>
+                      <component :is="currentModelIcon" :size="16" aria-hidden="true" />
                       <span class="model-name" :key="currentModelDisplayName">
                         {{ currentModelDisplayName }}
                       </span>
-                      <ChevronDown :size="11" class="model-chevron" />
+                      <span v-if="showThinkingTierPicker" class="model-effort">
+                        {{ currentThinkingTierLabel }}
+                      </span>
                     </button>
                   </TooltipTrigger>
                   <TooltipContent
@@ -640,27 +708,6 @@
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
-            </div>
-
-            <div v-if="showThinkingTierPicker" class="model-picker thinking-slot">
-              <button
-                ref="thinkingTierButtonRef"
-                type="button"
-                class="model-badge footer-chip"
-                data-picker-trigger
-                data-tauri-drag-region="false"
-                :title="thinkingTierBadgeTitle"
-                :aria-label="thinkingTierBadgeTitle"
-                :aria-expanded="thinkingPopupOpen"
-                aria-haspopup="dialog"
-                :class="{ open: thinkingPopupOpen }"
-                @mousedown.stop
-                @click.stop="
-                  thinkingPopupOpen ? closeThinkingTierPicker() : openThinkingTierPicker()
-                "
-              >
-                <span class="model-name">{{ currentThinkingTierLabel }}</span>
-              </button>
             </div>
           </div>
 
@@ -764,8 +811,8 @@ import { fullApprovalConfirmOptions } from "@/services/chat/fullApprovalConfirm"
 import { useEventListener } from "@vueuse/core";
 import { storeToRefs } from "pinia";
 import {
-  Bot,
   ChevronDown,
+  ChevronRight,
   Plus,
   File,
   Folder,
@@ -773,6 +820,7 @@ import {
   ShieldCheck,
   Shield,
   ShieldOff,
+  Zap,
   Check,
   Ban,
 } from "@lucide/vue";
@@ -833,7 +881,8 @@ import { pluginIconUrl } from "@/services/plugins/ipc";
 import { warmProviderFavicons } from "@/services/providerFavicon";
 import {
   getModelIcon,
-  getModelDisplayLabel,
+  getFullModelDisplayLabel,
+  getModelPickerIcon,
   getModelDisplaySubtitle,
   getProviderHoverInfo,
   groupModelsByProvider,
@@ -1080,7 +1129,6 @@ const fullApprovalBubbleCopy = computed(() => fullApprovalConfirmOptions(languag
 const attachButtonRef = ref<HTMLButtonElement | null>(null);
 const workspaceButtonRef = ref<HTMLButtonElement | null>(null);
 const modelButtonRef = ref<HTMLButtonElement | null>(null);
-const thinkingTierButtonRef = ref<HTMLButtonElement | null>(null);
 const approvalButtonRef = ref<HTMLButtonElement | null>(null);
 
 watch(selectedIndex, async () => {
@@ -1107,6 +1155,21 @@ const modelChipConfirm = ref(false);
 let modelChipConfirmTimer: ReturnType<typeof setTimeout> | null = null;
 
 const settingStore = useSettingStore();
+
+function toggleFastMode() {
+  void settingStore.update({ fastMode: !settingStore.fastMode }).catch((error) => {
+    log.warn("update fast mode failed", error);
+  });
+}
+
+function toggleDshMode() {
+  void settingStore
+    .update({ deepseekDshEnabled: !settingStore.deepseekDshEnabled })
+    .catch((error) => {
+      log.warn("update dsh mode failed", error);
+    });
+}
+
 const pluginsStore = usePluginsStore();
 watch(
   () => settingStore.customProviders,
@@ -1240,6 +1303,8 @@ function formatTime(timestamp: number) {
 // without its own choice inherits the last used conversation on first open.
 const chatModel = ref("");
 const chatModelProvider = ref("");
+// Match the backend route, including qualified IDs such as vendor/DeepSeek-V4-Pro.
+const showDshSwitch = computed(() => /deepseek/i.test(chatModel.value));
 
 const {
   contextUsage,
@@ -1311,8 +1376,10 @@ const availableModels = computed(() => {
 });
 
 const modelSearchQuery = ref("");
+const allModelsOpen = ref(false);
 
 function beginModelFilterSession() {
+  allModelsOpen.value = false;
   modelSearchQuery.value = "";
 }
 
@@ -1365,7 +1432,7 @@ function modelMatchesFilter(model: (typeof availableModels.value)[number], query
     model.id,
     model.provider,
     model.ownedBy,
-    getModelDisplayLabel(model),
+    getFullModelDisplayLabel(model),
     getModelDisplaySubtitle(model) ?? "",
   ]
     .join(" ")
@@ -1373,13 +1440,50 @@ function modelMatchesFilter(model: (typeof availableModels.value)[number], query
   return haystack.includes(q);
 }
 
-const modelPickerModels = computed(() => {
+// Keep the active model visible even when it falls outside the first four.
+const quickModels = computed(() => {
   const models = availableModels.value;
-  if (!modelPickerOpen.value) {
-    return models;
-  }
-  return models.filter((model) => modelMatchesFilter(model, modelSearchQuery.value));
+  const current = models.find((model) =>
+    isModelEntrySelected(model, chatModel.value, chatModelProvider.value),
+  );
+  const provider = current?.provider ?? models[0]?.provider;
+  const entries = models.filter((model) => model.provider === provider);
+  const first = entries.slice(0, 4);
+  if (current && !first.includes(current)) first[3] = current;
+  return first;
 });
+
+const hasMoreModels = computed(
+  () =>
+    !modelSearchQuery.value.trim() &&
+    !allModelsOpen.value &&
+    availableModels.value.length > quickModels.value.length,
+);
+
+const modelPickerModels = computed(() => {
+  const query = modelSearchQuery.value.trim();
+  if (query) return availableModels.value.filter((model) => modelMatchesFilter(model, query));
+  return hasMoreModels.value ? quickModels.value : availableModels.value;
+});
+
+const modelFooterText = computed(() => {
+  if (hasMoreModels.value) return tr(language.value, "moreModels");
+  if (props.appearance !== "workbench") return "";
+  return tr(language.value, allModelsOpen.value ? "manageModels" : "moreModels");
+});
+
+function activateModelFooter() {
+  if (hasMoreModels.value) {
+    allModelsOpen.value = true;
+    selectedIndex.value = currentModelIndexInList(modelPickerActiveModels.value);
+    emitLayoutChange();
+  } else if (modelFooterText.value) {
+    closeModelPicker();
+    emit("configureProvider");
+  } else {
+    void refreshModelList();
+  }
+}
 
 const modelPickerGroups = computed(() =>
   groupModelsByProvider(modelPickerModels.value, settingStore.customProviders),
@@ -1484,12 +1588,6 @@ const thinkingTierBadgeTitle = computed(() =>
   tr(language.value, "currentThinkingTier", { tier: currentThinkingTierLabel.value }),
 );
 
-const currentModelProviderIcon = computed(() => {
-  const entry = currentModelEntry.value;
-  if (!entry) return null;
-  return getModelIcon(entry);
-});
-
 const needsProviderSetup = computed(
   () => chatModelStore.models.length === 0 && !hasConfiguredProvider(settingStore),
 );
@@ -1504,8 +1602,14 @@ const currentModelDisplayName = computed(() => {
   if (!match && chatModelStore.models.length === 0) {
     return tr(language.value, "chooseModel");
   }
-  return getModelDisplayLabel(match ?? { id: current, provider: "", displayName: undefined });
+  return match ? getFullModelDisplayLabel(match) : current;
 });
+
+const currentModelIcon = computed(() =>
+  getModelPickerIcon(
+    currentModelEntry.value ?? { id: chatModel.value, provider: chatModelProvider.value },
+  ),
+);
 
 const currentProviderHover = computed(() => {
   const provider = currentModelEntry.value?.provider?.trim() || chatModelProvider.value.trim();
@@ -1518,10 +1622,7 @@ const modelBadgeTitle = computed(() => {
   if (!current || chatModelStore.models.length === 0) {
     return tr(language.value, "chooseModel");
   }
-  const match = currentModelEntry.value;
-  const model = getModelDisplayLabel(
-    match ?? { id: current, provider: "", displayName: undefined },
-  );
+  const model = currentModelDisplayName.value;
   const provider = currentProviderHover.value?.name;
   return provider
     ? `${tr(language.value, "currentModel", { model })} · ${provider}`
@@ -2137,7 +2238,7 @@ async function openModelPicker() {
     ? currentModelGroupIndex()
     : currentModelIndexInList(modelPickerActiveModels.value);
   modelPickerOpen.value = true;
-  await positionChipPicker(modelButtonRef.value, 340);
+  await positionChipPicker(modelButtonRef.value, 280);
   await syncPopupState(true);
   emitLayoutChange();
   if (chatModelStore.models.length === 0) {
@@ -2187,12 +2288,25 @@ async function openThinkingTierPicker(mode: "slider" | "list" = "slider") {
   selectedIndex.value = idx >= 0 ? idx : 0;
   thinkingPickerMode.value = mode;
   thinkingTierPickerOpen.value = true;
-  await positionChipPicker(
-    thinkingTierButtonRef.value ?? modelButtonRef.value,
-    mode === "slider" ? 280 : 200,
-  );
+  await positionChipPicker(modelButtonRef.value, mode === "slider" ? 280 : 200);
   await syncPopupState(true);
   emitLayoutChange();
+}
+
+const modelControlTitle = computed(() =>
+  showThinkingTierPicker.value
+    ? [currentModelDisplayName.value, thinkingTierBadgeTitle.value].join(" · ")
+    : modelBadgeTitle.value,
+);
+
+function toggleModelControl() {
+  if (modelPickerOpen.value || needsProviderSetup.value || !showThinkingTierPicker.value) {
+    toggleModelMenu();
+  } else if (thinkingPopupOpen.value) {
+    closeThinkingTierPicker();
+  } else {
+    void openThinkingTierPicker();
+  }
 }
 
 function toggleModelMenu() {
@@ -2526,6 +2640,9 @@ onUnmounted(() => {
 
 useEventListener(window, "resize", () => {
   updateInteractionPickerMaxHeight();
+  if (modelPickerOpen.value && props.appearance === "workbench") {
+    void positionChipPicker(modelButtonRef.value, 280);
+  }
 });
 useEventListener(document, "pointerdown", handleDocumentPointerDown);
 
@@ -3033,9 +3150,6 @@ async function executeCommand(command: string) {
 // Global workspace selection is available only before a conversation starts.
 const workspaces = ref<Workspace[]>([]);
 const currentWorkspace = ref<Workspace | null>(null);
-const showApprovalControl = computed(
-  () => props.appearance === "overlay" || Boolean(currentWorkspace.value),
-);
 const attachPickingFiles = ref(false);
 const attachPanelTab = ref<"menu" | "skills" | "mcp" | "files">("menu");
 const workspaceSaving = ref(false);
@@ -3404,7 +3518,7 @@ async function submit() {
     } else {
       const model = modelPickerActiveModels.value[selectedIndex.value];
       if (model) selectModel(model);
-      else void refreshModelList();
+      else activateModelFooter();
     }
     return;
   }
@@ -3762,7 +3876,7 @@ function handleComposerKeydown(event: KeyboardEvent) {
         const model = modelPickerActiveModels.value[selectedIndex.value];
         if (model) selectModel(model);
       } else {
-        void refreshModelList();
+        activateModelFooter();
       }
       return;
     }
@@ -4569,8 +4683,8 @@ watch(
   border-radius: 10px;
 }
 .floating-picker-content :deep(.command-list.thinking-effort-panel) {
-  padding: 16px 18px 18px;
-  border-radius: 12px;
+  padding: 12px 15px 10px;
+  border-radius: 18px;
 }
 .composer-body {
   display: contents;
@@ -4670,9 +4784,6 @@ watch(
 .overlay-composer.inline-composer .approval-slot {
   order: 3;
 }
-.overlay-composer.inline-composer .thinking-slot {
-  order: 5;
-}
 .overlay-composer.inline-composer .chat-mode-slot .footer-chip {
   width: 24px;
   height: 24px;
@@ -4700,7 +4811,6 @@ watch(
   gap: 6px;
 }
 .overlay-composer.inline-composer .footer-chip .model-name,
-.overlay-composer.inline-composer .footer-chip .model-tier,
 .overlay-composer.inline-composer .workspace-name {
   display: inline;
 }
@@ -5279,23 +5389,34 @@ watch(
 }
 
 .workbench-composer .input-footer-actions {
-  flex: none;
+  flex: 0 1 auto;
   gap: 7px;
   margin-inline-start: auto;
 }
 
-@container composer (min-width: 601px) {
-  .workbench-composer .composer-model-controls {
-    gap: 0;
-  }
+.input-footer .composer-model-controls {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
 
-  .workbench-composer .model-slot .footer-chip {
-    padding-right: 4px;
-  }
+.input-footer .composer-model-controls .model-badge {
+  width: auto;
+  max-width: 100%;
+  gap: 6px;
+  padding-inline: 6px;
+  font-weight: 500;
+  color: var(--peek-text);
+}
 
-  .workbench-composer .thinking-slot .footer-chip {
-    padding-inline: 4px;
-  }
+.input-footer .composer-model-controls .model-slot {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.input-footer .composer-model-controls .model-effort {
+  flex: none;
+  color: var(--peek-muted);
+  font-weight: 400;
 }
 
 .workbench-composer .footer-chip {
@@ -5436,6 +5557,25 @@ watch(
 
 /* Keep compact width even after chip-picker-open is removed on close,
    otherwise the leaving panel inherits the fused full-span list styles. */
+.workbench-composer.chip-picker-open :deep(.model-picker-list),
+.floating-picker-content :deep(.model-picker-list) {
+  padding: 0;
+  border-radius: 14px;
+  max-height: min(var(--chip-picker-max-height, 340px), calc(100vh - 32px));
+  box-shadow: 0 6px 24px rgb(0 0 0 / 12%);
+}
+
+/* Grow left from the footer's right edge as search results change. */
+.workbench-composer.chip-picker-open :deep(.composer-model-list),
+.floating-picker-content.model-picker-content {
+  box-sizing: border-box;
+  left: auto;
+  right: 8px;
+  width: max-content;
+  min-width: min(280px, calc(100% - 16px));
+  max-width: calc(100% - 16px);
+}
+
 .workbench-composer.overlay-pickers :deep(.thinking-effort-panel.command-list),
 .workbench-composer :deep(.thinking-effort-panel.command-list) {
   position: absolute;
@@ -5446,12 +5586,12 @@ watch(
   width: min(var(--chip-picker-width, 280px), calc(100% - 16px));
   max-width: none;
   max-height: none;
-  padding: 16px 18px 18px;
+  padding: 12px 15px 10px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--peek-text) 12%, transparent);
-  border-radius: 12px;
+  border-radius: 18px;
   background: var(--peek-surface);
-  box-shadow: 0 12px 30px color-mix(in srgb, #000 20%, transparent);
+  box-shadow: 0 5px 16px rgb(0 0 0 / 8%);
 }
 
 /* The overlay keeps its compact, composer-attached picker independent from
@@ -5501,10 +5641,10 @@ watch(
   flex: none;
   align-self: flex-start;
   margin: 0 8px 6px;
-  padding: 10px 12px 12px;
+  padding: 12px 15px 10px;
   overflow: hidden;
   border: 1px solid var(--peek-border);
-  border-radius: 8px;
+  border-radius: 18px;
   background: var(--peek-surface);
   box-shadow: none;
 }
@@ -5537,12 +5677,6 @@ watch(
 
 .overlay-composer.interaction-request-open.overlay-pickers :deep(.ask-user-list .command-item) {
   border-radius: 8px;
-}
-
-@media (max-width: 760px) {
-  .workbench-composer .model-name {
-    max-width: 88px;
-  }
 }
 
 @media (max-height: 700px) {
@@ -5584,34 +5718,9 @@ watch(
   min-width: 0;
 }
 
-/* "model · tier" suffix inside the model chip */
-.model-tier {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--peek-composer-chip-text, var(--peek-muted));
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-}
-
-.model-tier-sep {
-  opacity: 0.6;
-}
-
 .approval-slot {
   flex: none;
   min-width: 0;
-}
-
-.footer-chip-icon-slot {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* Shared ghost-chip language for footer controls */
@@ -5670,6 +5779,108 @@ watch(
   box-shadow: var(--peek-composer-chip-shadow, none);
 }
 
+.thinking-model-link {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 4px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--peek-muted);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.thinking-model-link > svg {
+  flex: none;
+}
+
+.thinking-model-link span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.thinking-model-link:hover {
+  color: var(--peek-text);
+}
+
+.dsh-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin: -4px 0;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--peek-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.dsh-switch[aria-checked="true"],
+.dsh-switch:hover {
+  color: var(--peek-text);
+}
+
+.thinking-model-link:focus-visible,
+.dsh-switch:focus-visible {
+  outline: 2px solid var(--peek-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.dsh-track {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--peek-text) 32%, transparent);
+  transition: background-color 140ms ease;
+}
+
+.dsh-track::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+  transition: transform 140ms ease;
+}
+
+.dsh-switch[aria-checked="true"] .dsh-track {
+  background: var(--thinking-color);
+}
+
+.dsh-switch[aria-checked="true"] .dsh-track::before {
+  background: var(--peek-accent-fg);
+  transform: translateX(12px);
+}
+
+.input-footer .fast-mode-btn[aria-pressed="true"] .footer-chip-icon {
+  color: #3b82f6;
+  opacity: 1;
+}
+
+.input-footer .fast-mode-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
 .footer-chip.is-full-approve,
 .footer-chip.is-full-approve:hover:not(:disabled),
 .footer-chip.is-full-approve.open,
@@ -5692,22 +5903,9 @@ watch(
 }
 
 @container composer (max-width: 600px) {
-  .workbench-composer .model-picker:not(.thinking-slot) .model-name,
-  .workbench-composer .model-picker:not(.thinking-slot) .model-tier,
-  .workbench-composer .model-picker:not(.thinking-slot) .model-chevron {
-    display: none;
-  }
-  .workbench-composer .model-picker:not(.thinking-slot) .footer-chip {
+  .workbench-composer .approval-slot .footer-chip {
     width: var(--composer-control-size);
-    max-width: none;
     padding: 0;
-    justify-content: center;
-    gap: 0;
-  }
-  .workbench-composer .thinking-slot .footer-chip {
-    width: auto;
-    max-width: none;
-    padding-inline: 4px;
   }
 }
 
@@ -5727,9 +5925,6 @@ watch(
   }
 }
 
-.overlay-composer .footer-chip .model-name,
-.overlay-composer .footer-chip .model-tier,
-.overlay-composer .footer-chip .model-chevron,
 .overlay-composer .workspace-name {
   display: none;
 }
@@ -6042,17 +6237,6 @@ watch(
   justify-content: center;
   vertical-align: middle;
 }
-.input-footer .footer-chip-icon-slot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  line-height: 1;
-}
-.overlay-composer.inline-composer .footer-chip-icon-slot {
-  width: 16px;
-  height: 16px;
-}
 .input-footer .model-name {
   display: block;
   line-height: 1.5;
@@ -6087,23 +6271,6 @@ watch(
   background: transparent;
   border: 0;
   box-shadow: none;
-}
-
-.model-chevron {
-  flex: none;
-  opacity: 0.45;
-  transition:
-    transform 160ms ease,
-    opacity 140ms ease;
-}
-
-.model-badge:hover .model-chevron,
-.model-badge.open .model-chevron {
-  opacity: 0.8;
-}
-
-.model-badge.open .model-chevron {
-  transform: rotate(180deg);
 }
 
 .model-badge:hover,

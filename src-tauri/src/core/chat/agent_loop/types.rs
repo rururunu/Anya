@@ -6,6 +6,7 @@ use crate::core::runtime::{ChatRequest, ToolCallPayload};
 /// A tool call that has started executing: its UI activity has already been
 /// created/emitted, so callers only need to run it and report the outcome.
 pub struct StartedTool {
+    pub started_at: std::time::Instant,
     pub call_id: String,
     pub tool_name: String,
     pub activity_id: String,

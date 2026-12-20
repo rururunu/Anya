@@ -10,7 +10,7 @@
 |            |                                    |
 | ---------- | ---------------------------------- |
 | **产品**   | Anya — 将你的工作&疑问随手交给Anya |
-| **版本**   | v0.3.1                             |
+| **版本**   | v0.3.7                             |
 | **运行时** | Tauri 2（WebView2 + Rust）         |
 | **界面**   | Vue 3 · Vite · Pinia · TypeScript  |
 | **领域**   | Rust（`src-tauri/src`）            |
@@ -399,7 +399,7 @@ sequenceDiagram
       SM->>CM: append_work_timeline_text
       SM-->>FE: chat-delta / chat-reasoning / chat-status
       opt tool_calls 非空
-        R->>T: execute serial or parallel
+        R->>T: 按顺序分组执行，每组最多 4 项
         T->>CM: upsert_tool_activity（+ timeline Tool）
         T-->>FE: tool-started / tool-finished
         R->>R: 工具结果写回 messages
@@ -449,7 +449,7 @@ commands/chat.rs::chat
           → AgentRunner::run
               → agent_loop::collect_stream_turn
               → AIProvider::stream
-              → agent_loop::tools::{execute_serial, execute_parallel}
+              → agent_loop::tools::ToolExecutor::execute_batch
               → agent_loop::{challenge, mid_turn_compact, post_edit_verify, soft_inject, failure}
 ```
 
@@ -491,6 +491,12 @@ stateDiagram-v2
 
 整轮工具 Schema 在**第一次** Provider 调用时冻结（`AgentRunner` 保留首步
 `focused_schemas`）。中途重建 `tools` 会失效前缀缓存（DeepSeek 磁盘缓存尤甚）。
+
+### 急速模式与工具并发
+
+主代理启动时读取全局开关。每次发送和重试前，`agent_loop::fast::prepare` 仅处理出站请求副本。它保留首份完整工具输出，将后续完全相同且至少 512 字节的内容改为序号引用。原始会话、工具调用 ID 和结果顺序不变。切换模式会改变系统提示，可能影响首次缓存复用。
+
+通用和 dsh 共用 `ToolExecutor::execute_batch`。连续只读调用或路径互不重叠的原生单文件写入按顺序分组，每组最多 4 项。每组重新解析工作树，保留权限检查和写入锁。详见[急速模式技术设计](./fast-mode.zh-CN.md)。
 
 ### Agent 与生图标签
 

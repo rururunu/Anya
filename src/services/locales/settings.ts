@@ -7,6 +7,7 @@ export const settingsFieldIds = [
   "fontLatin",
   "fontMono",
   "zoom",
+  "chatPageStyle",
   "overlayPageStyle",
   "hardwareAccelerationEnabled",
   "externalPluginGatewayEnabled",
@@ -39,6 +40,8 @@ export const settingsFieldIds = [
   "tavilyApiKey",
   "toolApprovalMode",
   "agentWorkDisplay",
+  "fastMode",
+  "deepseekDshEnabled",
   "lspEnabled",
   "multiModelCollaboration",
   "minimalCoding",
@@ -418,6 +421,9 @@ export const settingsEn: Record<SettingsI18nKey, string> = {
   "settings.fields.fontMono.title": "Code font",
   "settings.fields.fontMono.description":
     "Used in diffs, terminals, and code blocks. Default is Fira Code.",
+  "settings.fields.chatPageStyle.title": "Workbench conversation style",
+  "settings.fields.chatPageStyle.description":
+    "Choose the Work, Chat, or Stream layout for the main window.",
   "settings.fields.overlayPageStyle.title": "Popup conversation style",
   "settings.fields.overlayPageStyle.description":
     "Choose how conversations appear in the shortcut popup.",
@@ -528,6 +534,12 @@ export const settingsEn: Record<SettingsI18nKey, string> = {
   "settings.fields.agentWorkDisplay.title": "Agent work display",
   "settings.fields.agentWorkDisplay.description":
     "Detailed shows shell and code diffs inline in the chat timeline. Compact folds them into process details (collapsed by default). Read tools always stay in process details.",
+  "settings.fields.fastMode.title": "Fast mode (experimental)",
+  "settings.fields.fastMode.description":
+    "Keep the same model, favor concise replies and deduplicate large tool results. Savings vary by task.",
+  "settings.fields.deepseekDshEnabled.title": "Use DSH mode for DeepSeek",
+  "settings.fields.deepseekDshEnabled.description":
+    "Turn off to use Anya Agent tools and prompts for DeepSeek. Changes apply from the next message.",
   "settings.fields.lspEnabled.title": "Enable LSP",
   "settings.fields.lspEnabled.description":
     "Expose the lsp tool (hover / definition / diagnostics) when language servers are available.",
@@ -772,6 +784,8 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.fontLatin.description": "用于拉丁字母。默认优先 Inter Variable。",
     "settings.fields.fontMono.title": "代码字体",
     "settings.fields.fontMono.description": "用于 diff、终端和代码块。默认优先 Fira Code。",
+    "settings.fields.chatPageStyle.title": "工作台对话样式",
+    "settings.fields.chatPageStyle.description": "选择主窗口的对话布局：工作、聊天或流。",
     "settings.fields.overlayPageStyle.title": "弹窗对话样式",
     "settings.fields.overlayPageStyle.description": "选择快捷键呼出弹窗后的对话布局。",
     "settings.fields.zoom.title": "界面缩放",
@@ -866,6 +880,12 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.agentWorkDisplay.title": "工作过程显示",
     "settings.fields.agentWorkDisplay.description":
       "详细显示：命令与代码 diff 直接穿插在对话时间线中。轻量显示：收入过程详情并默认折叠；读取类工具始终在过程详情中。",
+    "settings.fields.fastMode.title": "急速模式（实验）",
+    "settings.fields.fastMode.description":
+      "沿用当前模型，优先简洁回复、合并独立读取并去除重复的大段工具输出。实际节省取决于任务。",
+    "settings.fields.deepseekDshEnabled.title": "DeepSeek 使用 DSH 模式",
+    "settings.fields.deepseekDshEnabled.description":
+      "关闭后，DeepSeek 将使用 Anya Agent 的工具和提示词。更改从下一条消息起生效。",
     "settings.fields.lspEnabled.title": "启用 LSP",
     "settings.fields.lspEnabled.description":
       "启用后可使用 lsp 工具（hover / definition / diagnostics）。",
@@ -1021,6 +1041,8 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.colorScheme.description": "アプリ全体の配色を選択します。",
     "settings.fields.language.title": "言語",
     "settings.fields.language.description": "インターフェースの表示言語を選択します。",
+    "settings.fields.chatPageStyle.title": "ワークベンチの会話スタイル",
+    "settings.fields.chatPageStyle.description": "メインウィンドウの会話レイアウトを選びます。",
     "settings.fields.overlayPageStyle.title": "ポップアップの会話スタイル",
     "settings.fields.overlayPageStyle.description":
       "ショートカットで開く会話のレイアウトを選びます。",
@@ -1076,6 +1098,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.toolApprovalMode.title": "ツール承認",
     "settings.fields.toolApprovalMode.description":
       "Ask / Auto / 常に許可。危険な shell は引き続きブロックされます。",
+    "settings.fields.deepseekDshEnabled.title": "DeepSeek で DSH モードを使用",
+    "settings.fields.deepseekDshEnabled.description":
+      "オフにすると、DeepSeek は Anya Agent のツールとプロンプトを使用します。変更は次のメッセージから反映されます。",
     "settings.fields.lspEnabled.title": "LSP を有効化",
     "settings.fields.lspEnabled.description":
       "言語サーバーが利用可能な場合に診断と定義ジャンプを提供します。",
@@ -1194,6 +1219,8 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.colorScheme.description": "Выберите общую цветовую тему приложения.",
     "settings.fields.language.title": "Язык",
     "settings.fields.language.description": "Выберите язык интерфейса.",
+    "settings.fields.chatPageStyle.title": "Стиль диалога в рабочем окне",
+    "settings.fields.chatPageStyle.description": "Выберите вид диалога в главном окне.",
     "settings.fields.overlayPageStyle.title": "Стиль диалога во всплывающем окне",
     "settings.fields.overlayPageStyle.description":
       "Выберите вид диалога, открываемого сочетанием клавиш.",
@@ -1250,6 +1277,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.toolApprovalMode.title": "Одобрение инструментов",
     "settings.fields.toolApprovalMode.description":
       "Ask / Auto / Always allow. Опасный shell всё ещё блокируется.",
+    "settings.fields.deepseekDshEnabled.title": "Режим DSH для DeepSeek",
+    "settings.fields.deepseekDshEnabled.description":
+      "Отключите, чтобы DeepSeek использовал инструменты и инструкции Anya Agent. Изменение вступит в силу со следующего сообщения.",
     "settings.fields.lspEnabled.title": "Включить LSP",
     "settings.fields.lspEnabled.description":
       "Диагностика и переход к определению при доступных серверах.",
@@ -1369,6 +1399,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
       "Wählen Sie das allgemeine Farbschema der Anwendung.",
     "settings.fields.language.title": "Sprache",
     "settings.fields.language.description": "Wählen Sie die Anzeigesprache der Oberfläche.",
+    "settings.fields.chatPageStyle.title": "Unterhaltungsstil im Hauptfenster",
+    "settings.fields.chatPageStyle.description":
+      "Wähle das Layout für Unterhaltungen im Hauptfenster.",
     "settings.fields.overlayPageStyle.title": "Unterhaltungsstil im Popup",
     "settings.fields.overlayPageStyle.description":
       "Legt das Layout für Unterhaltungen im per Tastenkürzel geöffneten Fenster fest.",
@@ -1426,6 +1459,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.toolApprovalMode.title": "Werkzeugfreigabe",
     "settings.fields.toolApprovalMode.description":
       "Ask / Auto / Always allow. Gefährliche Shells bleiben blockiert.",
+    "settings.fields.deepseekDshEnabled.title": "DSH-Modus für DeepSeek verwenden",
+    "settings.fields.deepseekDshEnabled.description":
+      "Wenn deaktiviert, verwendet DeepSeek die Tools und Prompts von Anya Agent. Änderungen gelten ab der nächsten Nachricht.",
     "settings.fields.lspEnabled.title": "LSP aktivieren",
     "settings.fields.lspEnabled.description":
       "Diagnosen und Definitionssprünge bei verfügbaren Sprachservern.",
@@ -1547,6 +1583,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.language.title": "Langue",
     "settings.fields.language.description":
       "Choisissez la langue d\u2019affichage de l\u2019interface.",
+    "settings.fields.chatPageStyle.title": "Style de conversation de la fenêtre principale",
+    "settings.fields.chatPageStyle.description":
+      "Choisissez la présentation des conversations dans la fenêtre principale.",
     "settings.fields.overlayPageStyle.title": "Style de conversation de la fenêtre contextuelle",
     "settings.fields.overlayPageStyle.description":
       "Choisissez la disposition des conversations ouvertes par raccourci clavier.",
@@ -1605,6 +1644,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.toolApprovalMode.title": "Approbation des outils",
     "settings.fields.toolApprovalMode.description":
       "Ask / Auto / Always allow. Les shells dangereux restent bloqués.",
+    "settings.fields.deepseekDshEnabled.title": "Utiliser le mode DSH pour DeepSeek",
+    "settings.fields.deepseekDshEnabled.description":
+      "Désactivez cette option pour que DeepSeek utilise les outils et les instructions d’Anya Agent. Le changement prend effet au prochain message.",
     "settings.fields.lspEnabled.title": "Activer LSP",
     "settings.fields.lspEnabled.description":
       "Diagnostics et définition si des serveurs sont disponibles.",
@@ -1724,6 +1766,8 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.colorScheme.description": "앱 전체의 색상 테마를 선택합니다.",
     "settings.fields.language.title": "언어",
     "settings.fields.language.description": "인터페이스 표시 언어를 선택합니다.",
+    "settings.fields.chatPageStyle.title": "작업대 대화 스타일",
+    "settings.fields.chatPageStyle.description": "기본 창에서 사용할 대화 레이아웃을 선택합니다.",
     "settings.fields.overlayPageStyle.title": "팝업 대화 스타일",
     "settings.fields.overlayPageStyle.description": "단축키로 여는 대화의 레이아웃을 선택합니다.",
     "settings.fields.zoom.title": "인터페이스 확대/축소",
@@ -1778,6 +1822,9 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.toolApprovalMode.title": "도구 승인",
     "settings.fields.toolApprovalMode.description":
       "Ask / Auto / Always allow. 위험한 shell은 계속 차단됩니다.",
+    "settings.fields.deepseekDshEnabled.title": "DeepSeek에서 DSH 모드 사용",
+    "settings.fields.deepseekDshEnabled.description":
+      "끄면 DeepSeek에서 Anya Agent의 도구와 프롬프트를 사용합니다. 변경 사항은 다음 메시지부터 적용됩니다.",
     "settings.fields.lspEnabled.title": "LSP 사용",
     "settings.fields.lspEnabled.description": "언어 서버가 있으면 진단과 정의 이동을 제공합니다.",
     "settings.fields.appName.title": "애플리케이션 이름",
@@ -1825,6 +1872,7 @@ const settingsFieldPaths: Record<"zh-CN" | "en-US", Partial<Record<SettingFieldI
     fontLatin: "General › English font",
     fontMono: "General › Code font",
     zoom: "General › Interface zoom",
+    chatPageStyle: "General › Workbench conversation style",
     overlayPageStyle: "General › Popup conversation style",
     externalPluginGatewayEnabled: "General › External plugin gateway",
     hardwareAccelerationEnabled: "General › Hardware acceleration",
@@ -1857,6 +1905,8 @@ const settingsFieldPaths: Record<"zh-CN" | "en-US", Partial<Record<SettingFieldI
     tavilyApiKey: "Web Search / Tavily API Key",
     toolApprovalMode: "Agent / Permission scope",
     agentWorkDisplay: "Agent / Work Display",
+    fastMode: "Agent / Fast mode",
+    deepseekDshEnabled: "Agent / DeepSeek DSH mode",
     lspEnabled: "Agent / Language Server",
     multiModelCollaboration: "Agent / Multi-model collaboration",
     minimalCoding: "Agent / Minimal coding mode",
@@ -1873,6 +1923,7 @@ const settingsFieldPaths: Record<"zh-CN" | "en-US", Partial<Record<SettingFieldI
     fontLatin: "通用设置 › 英文字体",
     fontMono: "通用设置 › 代码字体",
     zoom: "通用设置 › 界面缩放",
+    chatPageStyle: "通用设置 › 工作台对话样式",
     overlayPageStyle: "通用设置 › 弹窗对话样式",
     externalPluginGatewayEnabled: "通用设置 › 外部插件网关",
     hardwareAccelerationEnabled: "通用设置 › 硬件加速",
@@ -1905,6 +1956,8 @@ const settingsFieldPaths: Record<"zh-CN" | "en-US", Partial<Record<SettingFieldI
     tavilyApiKey: "联网搜索 / Tavily API Key",
     toolApprovalMode: "Agent / 权限范围",
     agentWorkDisplay: "Agent / 工作过程显示",
+    fastMode: "代理 / 急速模式",
+    deepseekDshEnabled: "代理 / DeepSeek 使用 DSH 模式",
     lspEnabled: "Agent / 语言服务",
     multiModelCollaboration: "Agent / 多模型协同",
     minimalCoding: "Agent / 精简编码模式",
@@ -1927,6 +1980,7 @@ const settingsFieldKeywords: Record<
     fontLatin: ["font", "english", "latin", "system", "segoe"],
     fontMono: ["font", "code", "mono", "cascadia", "consolas", "jetbrains"],
     zoom: ["zoom", "scale", "size", "font"],
+    chatPageStyle: ["workbench", "chat", "stream", "work", "layout"],
     overlayPageStyle: ["popup", "overlay", "alt", "chat", "stream", "work"],
     externalPluginGatewayEnabled: ["gateway", "IDE", "VS Code", "JetBrains", "browser"],
     hardwareAccelerationEnabled: [
@@ -1993,6 +2047,8 @@ const settingsFieldKeywords: Record<
       "alwaysAllow",
     ],
     agentWorkDisplay: ["display", "detailed", "compact", "timeline", "process", "agent", "work"],
+    fastMode: ["fast", "turbo", "急速", "极速", "token"],
+    deepseekDshEnabled: ["deepseek", "dsh", "anya agent", "harness"],
     lspEnabled: ["lsp", "diagnostics", "definition"],
     multiModelCollaboration: ["agent", "model", "collaboration", "subagent"],
     minimalCoding: ["minimal", "yagni", "reuse", "stdlib", "diff", "agent", "coding"],
@@ -2009,6 +2065,7 @@ const settingsFieldKeywords: Record<
     fontLatin: ["字体", "英文", "系统", "segoe", "font", "english"],
     fontMono: ["字体", "代码", "等宽", "cascadia", "consolas", "font", "mono", "code"],
     zoom: ["缩放", "放大", "大小", "字体", "zoom", "scale"],
+    chatPageStyle: ["工作台", "对话", "聊天", "工作", "流", "布局", "风格"],
     overlayPageStyle: ["弹窗", "对话", "聊天", "工作", "流", "Alt"],
     externalPluginGatewayEnabled: ["网关", "插件", "扩展", "上报", "VS Code", "IDEA"],
     hardwareAccelerationEnabled: ["gpu", "硬件", "加速", "渲染", "webview2", "重启"],
@@ -2063,6 +2120,8 @@ const settingsFieldKeywords: Record<
       "compact",
       "display",
     ],
+    fastMode: ["fast", "turbo", "急速", "极速", "token"],
+    deepseekDshEnabled: ["deepseek", "dsh", "anya agent", "harness", "代理", "模式"],
     lspEnabled: ["lsp", "语言服务", "diagnostics"],
     multiModelCollaboration: ["多模型", "协同", "子agent", "collaboration"],
     minimalCoding: ["精简", "编码", "yagni", "复用", "最小", "改动", "minimal"],

@@ -197,7 +197,8 @@ impl CompletionGate {
                 serde_json::from_str(&outcome.arguments).unwrap_or_default();
             if outcome.tool_name == "run_shell"
                 && outcome.success
-                && args["run_in_background"].as_bool() == Some(true)
+                && (args["run_in_background"].as_bool() == Some(true)
+                    || (args["yield_time_ms"].is_u64() && outcome.result.starts_with("job-")))
                 && !crate::core::tools::shell_jobs::background_allowed(
                     args["command"].as_str().unwrap_or(""),
                 )
@@ -210,9 +211,7 @@ impl CompletionGate {
                 "wait_for_shell" | "read_shell_output" | "stop_shell"
             ) {
                 let id = args["job_id"].as_str().unwrap_or("");
-                if outcome.result.starts_with("status: done")
-                    || (outcome.tool_name == "stop_shell" && outcome.success)
-                {
+                if outcome.result.starts_with("status: done") {
                     if let Some(arguments) = self.pending_shell_jobs.remove(id) {
                         let mut args: serde_json::Value =
                             serde_json::from_str(&arguments).unwrap_or_default();
@@ -222,7 +221,7 @@ impl CompletionGate {
                             tool_name: "run_shell".into(),
                             arguments: args.to_string(),
                             result: outcome.result.clone(),
-                            success: outcome.success,
+                            success: outcome.success && outcome.tool_name != "stop_shell",
                             user_denied: false,
                         });
                     }
@@ -246,6 +245,12 @@ impl CompletionGate {
             self.record_side_effects(tools, outcome);
         }
         for outcome in outcomes {
+            if outcome.tool_name == "generate_image"
+                && outcome.result.starts_with("Image batch: 0/")
+            {
+                // A completed batch with no output must not trigger another paid batch.
+                self.require_image = false;
+            }
             if !outcome.success {
                 continue;
             }
@@ -266,7 +271,12 @@ impl CompletionGate {
                 let scope_matches = outcome.tool_name != "run_shell"
                     || self.workspace_root.as_ref().is_none_or(|root| {
                         extract_shell_command(&outcome.arguments).is_some_and(|command| {
-                            super::post_edit_verify::check_targets_path(root, &command, path)
+                            super::post_edit_verify::check_targets_path(
+                                root,
+                                &outcome.arguments,
+                                &command,
+                                path,
+                            )
                         })
                     });
                 if scope_matches
@@ -351,12 +361,15 @@ impl CompletionGate {
         if outcome.tool_name == "complete_plan_step" && outcome.success {
             self.open_task_count = self.open_task_count.saturating_sub(1);
         }
-        if outcome.success
-            && matches!(
-                outcome.tool_name.as_str(),
-                "run_subagent" | "run_parallel_subagents" | "run_skill"
-            )
-        {
+        if matches!(
+            outcome.tool_name.as_str(),
+            "run_parallel_subagents" | "subagent"
+        ) {
+            if let Some(paths) = crate::core::tools::agent::parallel_paths(&outcome.result) {
+                self.note_subagent_mutations(paths);
+            }
+        }
+        if outcome.success && matches!(outcome.tool_name.as_str(), "run_subagent" | "run_skill") {
             let paths = crate::core::tools::agent::extract_touched_paths_from_subagent_result(
                 &outcome.result,
             );
@@ -789,7 +802,11 @@ pub(crate) fn extract_paths_from_args(arguments: &str) -> Vec<String> {
             paths.push(path.to_string());
         }
     }
-    if let Some(input) = value.get("input").and_then(|v| v.as_str()) {
+    if let Some(input) = value
+        .get("input")
+        .or_else(|| value.get("patch"))
+        .and_then(|v| v.as_str())
+    {
         for line in input.lines() {
             for marker in [
                 "*** Update File: ",

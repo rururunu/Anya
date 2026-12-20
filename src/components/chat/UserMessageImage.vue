@@ -23,6 +23,7 @@ const { resolvedSource } = useResolvedChatImageSrc(toRef(props, "source"));
   <button
     type="button"
     class="user-image-btn"
+    data-chat-image
     data-tauri-drag-region="false"
     data-no-drag
     aria-label="Preview image"

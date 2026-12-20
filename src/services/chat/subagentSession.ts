@@ -34,7 +34,7 @@ export function rootSessionId(sessionId: string): string {
 
 /** Map a tool-activity entry id (`activityId` or `activityId:index`) to a sub-agent id. */
 export function findSubagentIdForEntry(activities: ToolActivity[], entryId: string): string | null {
-  const colon = entryId.indexOf(":");
+  const colon = entryId.lastIndexOf(":");
   if (colon > 0) {
     const activityId = entryId.slice(0, colon);
     const index = Number(entryId.slice(colon + 1));
@@ -58,7 +58,7 @@ export function findSubagentIdForEntry(activities: ToolActivity[], entryId: stri
   return subagentId?.trim() || null;
 }
 
-function groupChildActivitiesBySubagentId(children: ToolActivity[]): ToolActivity[][] {
+export function groupChildActivitiesBySubagentId(children: ToolActivity[]): ToolActivity[][] {
   const groups = new Map<string, ToolActivity[]>();
   for (const child of children) {
     const key = child.subagentId ?? "default";
@@ -66,7 +66,13 @@ function groupChildActivitiesBySubagentId(children: ToolActivity[]): ToolActivit
     group.push(child);
     groups.set(key, group);
   }
-  return [...groups.values()];
+  const slots: ToolActivity[][] = [];
+  for (const [id, group] of groups) {
+    const slot = id.match(/-slot-([0-9])$/);
+    if (slot) slots[Number(slot[1])] = group;
+    else slots.push(group);
+  }
+  return slots;
 }
 
 export function resolveSubagentSessionId(

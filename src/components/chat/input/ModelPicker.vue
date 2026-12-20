@@ -1,11 +1,13 @@
 <template>
   <ul
     class="command-list model-picker-list peek-scrollbar"
+    :class="{ 'composer-model-list': searchable }"
     data-tauri-drag-region="false"
     role="listbox"
     :aria-label="ariaLabel"
   >
-    <li v-if="searchable" class="model-search-row" role="presentation">
+    <li v-if="searchable" class="model-search-row picker-sticky-head" role="presentation">
+      <Search :size="16" aria-hidden="true" />
       <input
         ref="searchInput"
         class="model-search-input"
@@ -16,6 +18,18 @@
         @keydown.stop="onSearchKeydown"
         @mousedown.stop
       />
+      <button
+        v-if="footerText"
+        class="model-refresh-button"
+        type="button"
+        :aria-label="refreshText"
+        :title="refreshText"
+        :disabled="refreshing"
+        @mousedown.prevent.stop
+        @click.stop="$emit('refresh')"
+      >
+        <RefreshCw :size="13" :class="{ spinning: refreshing }" />
+      </button>
     </li>
     <template v-if="loading && models.length === 0">
       <li class="picker-status">{{ loadingText }}</li>
@@ -116,19 +130,26 @@
                   current: isModelEntrySelected(entry.model, selectedModelId, selectedProvider),
                 }"
                 role="option"
-                :aria-selected="entry.index === selectedIndex"
+                :aria-selected="
+                  isModelEntrySelected(entry.model, selectedModelId, selectedProvider)
+                "
                 @mouseenter="$emit('hover', entry.index)"
                 @mousedown.prevent="$emit('select', entry.model)"
               >
                 <component
-                  :is="modelIcon(entry.model)"
-                  v-if="modelIcon(entry.model)"
-                  :size="13"
+                  :is="getModelPickerIcon(entry.model)"
+                  :size="15"
                   class="model-item-icon"
                   aria-hidden="true"
                 />
-                <span class="model-name">{{ getModelDisplayLabel(entry.model) }}</span>
-                <span v-if="getModelDisplaySubtitle(entry.model)" class="model-meta">
+                <span class="model-name">
+                  {{
+                    searchable
+                      ? getFullModelDisplayLabel(entry.model)
+                      : getModelDisplayLabel(entry.model)
+                  }}
+                </span>
+                <span v-if="!searchable && getModelDisplaySubtitle(entry.model)" class="model-meta">
                   {{ getModelDisplaySubtitle(entry.model) }}
                 </span>
                 <Check
@@ -179,26 +200,32 @@
       :class="{ active: selectedIndex === refreshIndex }"
       role="option"
       :aria-selected="selectedIndex === refreshIndex"
-      :aria-disabled="refreshing"
+      :aria-disabled="!footerText && refreshing"
       @mouseenter="$emit('hover', refreshIndex)"
-      @mousedown.prevent="!refreshing && $emit('refresh')"
+      @mousedown.prevent="activateFooter"
     >
-      <RefreshCw :size="12" class="refresh-icon" :class="{ spinning: refreshing }" />
-      <span class="refresh-label">{{ refreshText }}</span>
+      <RefreshCw
+        v-if="!footerText"
+        :size="12"
+        class="refresh-icon"
+        :class="{ spinning: refreshing }"
+      />
+      <span class="refresh-label">{{ footerText || refreshText }}</span>
     </li>
   </ul>
 </template>
 
 <script setup lang="ts">
 import { computed, watch, ref, onMounted } from "vue";
-import { Check, ChevronLeft, ChevronRight, RefreshCw } from "@lucide/vue";
+import { Check, ChevronLeft, ChevronRight, RefreshCw, Search } from "@lucide/vue";
 import type { ChatModelInfo } from "@/types/chat";
 import {
   DEEPSEEK_PROVIDER,
   GEMINI_PROVIDER,
   getModelDisplayLabel,
+  getFullModelDisplayLabel,
   getModelDisplaySubtitle,
-  getModelIcon,
+  getModelPickerIcon,
   getProviderHoverInfo,
   getProviderIcon,
   groupModelsByProvider,
@@ -232,6 +259,7 @@ const props = withDefaults(
     searchable?: boolean;
     query?: string;
     searchPlaceholder?: string;
+    footerText?: string;
     /** Thinking effort / tier choices for the selected model; shown as a slider under it. */
     thinkingOptions?: Array<{ id: string; label: string }>;
     thinkingSelectedId?: string;
@@ -257,12 +285,18 @@ const emit = defineEmits<{
   selectGroup: [provider: string];
   back: [];
   refresh: [];
+  footer: [];
   selectThinking: [id: string];
 }>();
 
 const settingStore = useSettingStore();
 const searchInput = ref<HTMLInputElement | null>(null);
 onMounted(() => searchInput.value?.focus({ preventScroll: true }));
+function activateFooter() {
+  if (props.footerText) emit("footer");
+  else if (!props.refreshing) emit("refresh");
+}
+
 function onSearchKeydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return;
   const count = refreshIndex.value + 1;
@@ -275,7 +309,7 @@ function onSearchKeydown(event: KeyboardEvent) {
   } else if (event.key === "Enter") {
     event.preventDefault();
     if (props.selectedIndex === refreshIndex.value) {
-      if (!props.refreshing) emit("refresh");
+      activateFooter();
     } else {
       const entry = modelRows.value[props.selectedIndex];
       if (entry) emit("select", entry.model);
@@ -287,10 +321,6 @@ type Group = ModelProviderGroup & {
   index: number;
   hasCurrent: boolean;
 };
-
-function modelIcon(model: ChatModelInfo) {
-  return getModelIcon(model);
-}
 
 function groupBrandIcon(group: Pick<ModelProviderGroup, "provider">) {
   if (group.provider === DEEPSEEK_PROVIDER || group.provider === GEMINI_PROVIDER) {
@@ -369,32 +399,65 @@ const refreshIndex = computed(() =>
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 6px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 13px;
+  border-bottom: 1px solid var(--peek-border);
   background: var(--peek-surface);
-}
-.model-search-input {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 8px 11px;
-  border: 1px solid color-mix(in srgb, var(--peek-text) 14%, transparent);
-  border-radius: 10px;
-  outline: none;
-  background: var(--peek-input-bg);
-  color: var(--peek-text);
-  font: inherit;
-  font-size: 13px;
-  line-height: 20px;
-}
-.model-search-input:focus {
-  border-color: color-mix(in srgb, var(--peek-accent) 45%, var(--peek-border));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--peek-accent) 8%, transparent);
-}
-.model-provider-heading {
-  padding: 8px 10px 4px;
-  font-size: 11px;
   color: var(--peek-muted);
-  font-weight: 600;
 }
+
+.model-search-input {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--peek-text);
+  caret-color: var(--peek-accent);
+  font: inherit;
+  font-size: 14px;
+}
+
+.model-search-input::placeholder {
+  color: var(--peek-faint);
+}
+
+.model-refresh-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -5px;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.model-refresh-button:hover {
+  background: var(--peek-list-active);
+  color: var(--peek-text);
+}
+
+.model-provider-heading {
+  padding: 10px 0 5px;
+  margin-inline: 14px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--peek-muted);
+  font-weight: 500;
+}
+
+.model-picker-row + .model-picker-row .model-provider-heading {
+  border-top: 1px solid var(--peek-border);
+  margin-top: 6px;
+}
+
 .command-list {
   --command-row-height: 32px;
   --command-list-padding: 6px;
@@ -601,6 +664,57 @@ const refreshIndex = computed(() =>
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.composer-model-list {
+  background: var(--peek-surface);
+  padding: 0;
+  scroll-padding-top: 44px;
+}
+
+.composer-model-list .model-picker-item {
+  height: auto;
+  min-height: var(--command-row-height);
+  gap: 6px;
+  margin-inline: 6px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+.composer-model-list .model-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  flex: 0 1 auto;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.composer-model-list .model-check {
+  margin-left: auto;
+  color: var(--peek-accent);
+}
+
+.composer-model-list .model-picker-item.current:not(.active) {
+  background: transparent;
+}
+
+.composer-model-list .model-picker-refresh {
+  position: relative;
+  margin: 6px;
+  padding-inline: 8px;
+  border: 0;
+  cursor: pointer;
+}
+
+.composer-model-list .model-picker-refresh::before {
+  content: "";
+  position: absolute;
+  inset: -3px 8px auto;
+  border-top: 1px solid var(--peek-border);
+}
+
+.composer-model-list .refresh-label {
+  font-size: 13px;
 }
 
 .spinning {

@@ -19,6 +19,11 @@ pub trait Tool: Send + Sync {
     fn read_only(&self) -> bool {
         false
     }
+    /// Native tools may opt into concurrent preparation of disjoint file writes.
+    /// This never grants access or changes the read-only classification.
+    fn single_write_path_key(&self) -> Option<&'static str> {
+        None
+    }
     /// When false, the tool is omitted from model-facing schemas.
     fn available(&self) -> bool {
         true

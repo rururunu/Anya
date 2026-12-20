@@ -15,7 +15,8 @@
         start-collapsed
       />
 
-      <GeneratedImageCard
+      <component
+        :is="Array.isArray(item.activity.arguments?.prompts) ? ImageBatchCard : GeneratedImageCard"
         v-else-if="isImageGenActivity(item.activity)"
         :activity="item.activity"
         @preview-image="emit('previewImage', $event)"
@@ -161,15 +162,16 @@
             :title="agent.prompt"
             @click.stop="emit('inspectSubagent', agent.id)"
           >
-            <span class="tool-activity-icon" aria-hidden="true">
-              <SubagentIcon :status="agent.status" :size="12" />
-            </span>
+            <SubagentAvatar :entry-id="agent.id" :size="18" />
             <span class="child-agent-title">{{ agent.title }}</span>
             <span v-if="agent.status === 'running'" class="tool-activity-status">
               {{ tr(settingStore.language, "running") }}
             </span>
             <span v-else-if="agent.status === 'error'" class="tool-activity-status error">
               {{ tr(settingStore.language, "failed") }}
+            </span>
+            <span v-else-if="agent.status === 'cancelled'" class="tool-activity-status">
+              {{ tr(settingStore.language, "mascotState.cancelled") }}
             </span>
             <ChevronRight :size="13" class="child-agent-open" />
           </button>
@@ -223,9 +225,11 @@
           </button>
 
           <ToolActivityList
-            v-if="childActivities(item.activity).length"
+            v-if="childActivities(item.activity).some((child) => child.kind !== 'subagent_result')"
             class="subagent-activity-list"
-            :activities="childActivities(item.activity)"
+            :activities="
+              childActivities(item.activity).filter((child) => child.kind !== 'subagent_result')
+            "
             :all-activities="activityPool"
             :show-inspect-action="showInspectAction"
             :show-subagent-details="showSubagentDetails"
@@ -241,6 +245,7 @@
 </template>
 
 <script setup lang="ts">
+import SubagentAvatar from "./SubagentAvatar.vue";
 import { computed, inject, ref, watch, type Component } from "vue";
 import {
   ChevronRight,
@@ -256,8 +261,9 @@ import {
   Workflow,
 } from "@lucide/vue";
 import Markdown from "@/components/chat/Markdown.vue";
-import SubagentIcon from "@/components/chat/SubagentIcon.vue";
+import { listSubagentEntries } from "@/services/chat/subagentPanel";
 import ShellTerminalCard from "@/components/chat/ShellTerminalCard.vue";
+import ImageBatchCard from "./ImageBatchCard.vue";
 import GeneratedImageCard from "@/components/chat/GeneratedImageCard.vue";
 import FileDiffCard from "@/components/chat/FileDiffCard.vue";
 import TaskListCard from "@/components/chat/TaskListCard.vue";
@@ -318,7 +324,7 @@ type ChildAgentRow = {
   id: string;
   title: string;
   prompt: string;
-  status: ToolActivity["status"];
+  status: ToolActivity["status"] | "cancelled";
 };
 
 const enrichedActivities = computed(() =>
@@ -422,57 +428,14 @@ function childActivities(activity: ToolActivity) {
 
 function childAgentRows(activity: ToolActivity): ChildAgentRow[] {
   if (!isSubagentTool(activity)) return [];
-  const args = activity.arguments ?? {};
-  const prompts = Array.isArray(args.tasks)
-    ? args.tasks.map((value) => {
-        if (typeof value !== "object" || value == null) return "";
-        return String((value as Record<string, unknown>).prompt ?? "").trim();
-      })
-    : [args.prompt, args.task, args.description]
-        .filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
-        .slice(0, 1)
-        .map((value) => value.trim());
-  const groups = new Map<string, ToolActivity[]>();
-  for (const child of childActivities(activity)) {
-    const key = child.subagentId ?? "default";
-    const group = groups.get(key) ?? [];
-    group.push(child);
-    groups.set(key, group);
-  }
-  const grouped = [...groups.values()];
-  const count = Math.max(prompts.length, grouped.length, 1);
-  return Array.from({ length: count }, (_, index) => {
-    const prompt = prompts[index] ?? prompts[0] ?? activity.title;
-    const children = grouped[index] ?? [];
-    const status = children.some((child) => child.status === "error")
-      ? "error"
-      : children.some((child) => child.status === "running")
-        ? "running"
-        : activity.status;
-    return {
-      id: `${activity.id}:${index}`,
-      title: shortTaskTitle(prompt, index),
-      prompt,
-      status,
-    };
-  });
-}
-
-function shortTaskTitle(prompt: string | undefined | null, index: number) {
-  const lines = (prompt ?? "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const heading = lines.find((line) => /^#{1,6}\s+/.test(line));
-  const source = heading ?? lines[0] ?? "";
-  const cleaned = source
-    .replace(/^#{1,6}\s+/, "")
-    .replace(/^(?:任务|task|assignment)\s*[:：-]\s*/i, "")
-    .replace(/[`*_~]/g, "")
-    .trim();
-  const prefix = tr(settingStore.language, "subagent.numbered", { count: index + 1 });
-  const title = cleaned ? `${prefix} · ${cleaned}` : prefix;
-  return title.length > 72 ? `${title.slice(0, 71)}...` : title;
+  return listSubagentEntries([activity, ...childActivities(activity)], settingStore.language)
+    .filter((entry) => entry.parentActivityId === activity.id)
+    .map((entry) => ({
+      id: entry.entryId,
+      title: entry.title,
+      prompt: entry.task,
+      status: entry.status,
+    }));
 }
 
 function isExpanded(activity: ToolActivity) {

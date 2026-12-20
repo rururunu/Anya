@@ -12,6 +12,6 @@
 
 ## 终端
 
-工作台右侧边栏的终端标签页打开本地 PowerShell。交互终端继承 Anya 当前 Windows 用户的权限和环境变量，可访问该用户有权使用的文件、磁盘及可执行程序。终端优先从当前会话的工作区启动。切换标签页或收起侧栏时，终端会话继续运行。Agent 在聊天中使用独立的内置 shell 工具，受当前聊天的工具审批模式约束。
+每个对话在工作台右侧边栏有自己的 PowerShell，同一个对话可以保留多个标签页。交互终端继承 Anya 当前 Windows 用户的权限和环境变量，可访问该用户有权使用的文件、磁盘及可执行程序。终端优先从当前会话的工作区启动。切换到其他审查标签或收起侧栏时，该对话的终端继续运行。Agent 在聊天中使用独立的内置 shell 工具，受当前聊天的工具审批模式约束。
 
 Rust 实现位于 `src-tauri/src/core/computer/`，终端命令位于 `src-tauri/src/commands/terminal.rs`。Windows 助手源码位于 `src-tauri/native/cua-windows/`。

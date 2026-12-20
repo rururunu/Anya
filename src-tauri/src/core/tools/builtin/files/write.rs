@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::core::tools::context::{Tool, ToolContext};
 use crate::core::tools::error::ToolError;
-use crate::core::tools::file_io::atomic_write;
+use crate::core::tools::file_io::commit_text;
 use crate::core::tools::fuzzy::apply_old_string_edit;
 use crate::core::tools::preview::{unified_diff, ChangeKind, ToolPreview};
 
@@ -48,6 +48,9 @@ fn check_overwrite_permission(
 }
 
 impl Tool for WriteFileTool {
+    fn single_write_path_key(&self) -> Option<&'static str> {
+        Some("path")
+    }
     fn name(&self) -> &str {
         "write_file"
     }
@@ -73,13 +76,18 @@ Usage:
     }
     fn execute(&self, ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         let path = args["path"].as_str().unwrap_or("");
-        let content = args["content"].as_str().unwrap_or("");
+        let content = args["content"]
+            .as_str()
+            .ok_or_else(|| ToolError::new("content is required"))?;
         let resolved = resolve_write(ctx, self.name(), path)?;
         check_overwrite_permission(&resolved, &args, path)?;
-        if let Some(parent) = resolved.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&resolved, content)?;
+        let original = match fs::read_to_string(&resolved) {
+            Ok(value) => Some(value),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        check_overwrite_permission(&resolved, &args, path)?;
+        commit_text(ctx, &resolved, original.as_deref(), content)?;
         Ok("written".into())
     }
 
@@ -109,6 +117,9 @@ Usage:
 }
 
 impl Tool for ReplaceInFileTool {
+    fn single_write_path_key(&self) -> Option<&'static str> {
+        Some("path")
+    }
     fn name(&self) -> &str {
         "replace_in_file"
     }
@@ -153,7 +164,7 @@ Usage:
                 Some(old),
             ));
         }
-        atomic_write(&resolved, &applied.updated)?;
+        commit_text(ctx, &resolved, Some(&content), &applied.updated)?;
         if applied.fuzzy {
             Ok(format!(
                 "replaced (fuzzy match, {} replacement)",
@@ -179,6 +190,9 @@ Usage:
 }
 
 impl Tool for ReplaceManyInFileTool {
+    fn single_write_path_key(&self) -> Option<&'static str> {
+        Some("path")
+    }
     fn name(&self) -> &str {
         "replace_many_in_file"
     }
@@ -227,7 +241,7 @@ Usage:
         guard_minimal_edit(self.name(), &olds, &content)?;
         let (updated, fuzzy_count) = apply_many_edits(&content, &args)?;
         let total = args["edits"].as_array().map_or(0, Vec::len);
-        atomic_write(&resolved, updated)?;
+        commit_text(ctx, &resolved, Some(&content), &updated)?;
         if fuzzy_count > 0 {
             Ok(format!(
                 "replaced ({total} total, {fuzzy_count} fuzzy match)"
@@ -322,8 +336,13 @@ impl Tool for EditNotebookCellTool {
         let cell = cells
             .get_mut(index)
             .ok_or_else(|| ToolError::new("cell index out of range"))?;
-        cell["source"] = json!(new_source.lines().collect::<Vec<_>>());
-        fs::write(&resolved, serde_json::to_string_pretty(&notebook)?)?;
+        cell["source"] = json!(new_source.split_inclusive('\n').collect::<Vec<_>>());
+        commit_text(
+            ctx,
+            &resolved,
+            Some(&raw),
+            &serde_json::to_string_pretty(&notebook)?,
+        )?;
         Ok("updated".into())
     }
 }
@@ -360,7 +379,7 @@ impl Tool for DeleteTextRangeTool {
             .map(|idx| start_idx + start.len() + idx + end.len())
             .ok_or_else(|| ToolError::new("end_anchor not found"))?;
         let updated = format!("{}{}", &content[..start_idx], &content[end_idx..]);
-        fs::write(&resolved, updated)?;
+        commit_text(ctx, &resolved, Some(&content), &updated)?;
         Ok("deleted".into())
     }
 }
@@ -391,7 +410,7 @@ impl Tool for DeleteGoSymbolTool {
             format!(r"(?ms)^func\s+(\([^)]*\)\s+)?{symbol}\b.*?(?:\n\}}|\n\)\s*\{{.*?\n\}})");
         let re = Regex::new(&pattern).map_err(|e| ToolError::new(e.to_string()))?;
         let updated = re.replace(&content, "").trim().to_string() + "\n";
-        fs::write(&resolved, updated)?;
+        commit_text(ctx, &resolved, Some(&content), &updated)?;
         Ok("deleted".into())
     }
 }
@@ -436,6 +455,41 @@ mod tests {
             Some(crate::models::settings::ToolApprovalMode::Auto),
         );
         (ctx, db)
+    }
+
+    #[test]
+    fn intervening_edit_requires_refresh_even_when_anchor_still_matches() {
+        let dir = std::env::temp_dir().join(format!("anya-version-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.txt");
+        fs::write(&path, "one\ntwo\nthree\n").unwrap();
+        let (ctx, db) = test_ctx(dir.clone());
+        let read = || {
+            super::super::ReadFileTool
+                .execute(&ctx, json!({"path":"a.txt","limit":1}))
+                .unwrap()
+        };
+        read();
+        fs::write(&path, "one\ntwo\nother\n").unwrap();
+        let edit = json!({"path":"a.txt","old_string":"two","new_string":"four"});
+        assert!(ReplaceInFileTool
+            .execute(&ctx, edit.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("changed since"));
+        assert!(WriteFileTool
+            .execute(
+                &ctx,
+                json!({"path":"a.txt","allow_overwrite":true,"content":"stale"})
+            )
+            .is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "one\ntwo\nother\n");
+        read();
+        ReplaceInFileTool.execute(&ctx, edit).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "one\nfour\nother\n");
+        drop(ctx);
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_file(db);
     }
 
     #[test]

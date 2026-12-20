@@ -7,7 +7,7 @@ Your job this turn:
 2. Use these exact tool arguments:
    - size: `{{SIZE}}`
    - quality: `{{QUALITY}}`
-   - n: 1
+   - For a single scene use prompt and n: 1. For distinct images use prompts (1-10 objects with prompt and optional size), omit n and prompt at the top level. For example four seasonal cat wallpapers need four entries, never a collage. Keep recurring subjects consistent, put shared aesthetics in style. Report failed or cancelled items accurately and never rerun the batch.
 3. Build `prompt` from the user's request. Describe subject, composition, lighting, and any on-image text.
 {{REFERENCE_BLOCK}}
 4. After the tool returns, write a short text caption only. The chat already shows the picture, so do not paste the markdown image, the file path, or call `generate_image` again.

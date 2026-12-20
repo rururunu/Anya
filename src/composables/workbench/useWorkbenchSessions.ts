@@ -123,16 +123,7 @@ export function useWorkbenchSessions(options: UseWorkbenchSessionsOptions) {
       estimatedTokens: 0,
       updatedAt: draft.updatedAt,
     }));
-    const subagentRows = subagentSessionStore.visibleRecords.map((record) => ({
-      sessionId: record.sessionId,
-      workspaceId: record.workspaceId ?? undefined,
-      preview: record.preview,
-      messageCount: 0,
-      turnCount: 0,
-      estimatedTokens: 0,
-      updatedAt: Date.now(),
-    }));
-    return [...subagentRows, ...draftOnly, ...base];
+    return [...draftOnly, ...base].filter((session) => !isSubagentSessionId(session.sessionId));
   });
 
   const draftSessionIds = computed(() => {

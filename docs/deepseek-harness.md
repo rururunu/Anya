@@ -2,7 +2,7 @@
 
 [简体中文](./deepseek-harness.zh-CN.md)
 
-DeepSeek models select an independent dsh tool registry at the Rust agent entry point. Other models retain Anya's existing registry and prompts. Each child agent selects its contract from its own resolved model. This is source code implementation; it needs no Anya plugin and does not run or package a Node harness.
+DeepSeek models use the dsh tool registry and prompts by default. With a DeepSeek model selected, hover over **DSH** in the **Thinking** popover for an explanation. Turn off that switch or **Use DSH mode for DeepSeek** under **Settings → Agent → Capabilities** to use Anya Agent's general tools and prompts starting with the next message. This setting applies across conversations. Other models keep the general agent path. Each child agent selects its path based on its resolved model. The native Rust implementation needs no Anya plugin or Node harness.
 
 Schemas, descriptions, tool guidance, section ordering and the default identity come from the local `deepseek-harness` revision recorded in [SOURCE.json](../src-tauri/prompts/dsh/SOURCE.json). Snapshots and the MIT license live in `src-tauri/prompts/dsh/`; native executors live in `src-tauri/src/core/tools/dsh/`.
 
@@ -22,7 +22,7 @@ These differences follow the current source registries and prompts; they do not 
 | ------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | Files and shell     | Anya's granular file tools, `apply_patch`, commands and task tools                     | Core `read/write/edit/glob/grep/pwsh` tools; common work remains possible without every equivalent named operation |
 | Code navigation     | Symbol, LSP, code index, Git and workspace tools                                       | Primarily search, read and shell; no corresponding dedicated tools                                                 |
-| Skills and subtasks | Skill installation/management, exploration/review/document tools and parallel subtasks | `skill` loads enabled skills, plus one `subagent` tool; no equivalent management or parallel tool                  |
+| Skills and subtasks | Skill installation/management, exploration/review/document tools and parallel subtasks | `skill` loads enabled skills, and `subagent` accepts parallel tasks via `tasks`                                    |
 | Host helpers        | Memory management, chat history operations, theme management and Companion tools       | Not part of the core contract; available plugins, MCP tools and `manage_plugin` are added separately               |
 | Plugin extensions   | Plugin prompts and before/after tool hooks                                             | Plugin/MCP tools can run, but plugin prompts and before/after hooks are not applied                                |
 | Optional policies   | Multi-model collaboration, minimal coding and Companion-origin prompts                 | These standard Agent policies are not currently injected; image mode injects its own policy                        |
@@ -54,6 +54,12 @@ This ports core tool contracts rather than running the complete official plugin 
 The native dsh tools use Anya’s shared permission policy, one-shot approval UI and audit log. Read-only cannot be elevated through a tool approval. Workspace-write prompts for unsandboxed shell calls and external paths; Full-access bypasses interactive gates. This does not reproduce the official harness OS process sandbox.
 
 Successful `read` output uses the same code cards and highlighted sidebar as native `read_file`. The sidebar uses the recorded read activity, with snapshot fallback for changed or unavailable files. See [permissions and code preview](./permissions-and-preview.md).
+
+## Parallel calls and fast mode
+
+Turning dsh off switches tools and prompts. Both paths assemble streamed calls by index and return results in order with their original `tool_call_id`. For example, given `read A`, `read B`, `edit C`, and `read D`, the runner reads A and B together, waits for the edit to finish, then reads D. Groups contain at most four calls per agent. Independent `write` and `edit` calls can overlap while version checks and locks protect file commits. Shell commands and `apply_patch` run separately.
+
+[Fast mode](./fast-mode.md) is a separate setting. It encourages batching independent calls. The model decides how many calls to return.
 
 ## Requests and diagnostics
 

@@ -103,9 +103,9 @@
         </button>
       </div>
       <div class="titlebar-conversation" data-tauri-drag-region>
-        <div class="titlebar-message-mode">
-          <ChatPageStyleSwitch />
-        </div>
+        <span class="titlebar-session-context" :title="sessionContextLabel" data-tauri-drag-region>
+          {{ sessionContextLabel }}
+        </span>
         <div class="titlebar-conversation-center" data-tauri-drag-region>
           <div
             v-if="hasConversationMessages || viewingSubagent || pluginMainView"
@@ -645,47 +645,15 @@
                 @focusin="onComposerFocus"
                 @focusout="focusedComposerEditor = null"
               >
-                <div
+                <StagedQueue
+                  :key="activeSessionId"
                   v-if="stagedMessages.length && settingStore.chatPageStyle !== 'stream'"
-                  class="staged-wrap peek-scrollbar"
-                  data-tauri-drag-region="false"
-                >
-                  <div class="staged-list">
-                    <div
-                      v-for="(message, index) in stagedMessages"
-                      :key="`${index}-${message}`"
-                      class="staged-item"
-                    >
-                      <span class="staged-item-text">{{ message }}</span>
-                      <span class="staged-item-actions">
-                        <button
-                          type="button"
-                          class="staged-btn staged-btn-guide"
-                          :title="labels.guideOneHint"
-                          @click="guideStaged(index)"
-                        >
-                          <CornerDownLeft :size="13" />
-                        </button>
-                        <button
-                          type="button"
-                          class="staged-btn"
-                          :title="labels.editStaged"
-                          @click="startStagedEdit(index)"
-                        >
-                          <Pencil :size="13" />
-                        </button>
-                        <button
-                          type="button"
-                          class="staged-btn staged-btn-danger"
-                          :title="labels.removeStaged"
-                          @click="removeStaged(index)"
-                        >
-                          <Trash2 :size="13" />
-                        </button>
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                  class="staged-wrap"
+                  :messages="stagedMessages"
+                  @guide="guideStaged"
+                  @edit="startStagedEdit"
+                  @remove="removeStaged"
+                />
                 <PluginSlotOutlet
                   class="plugin-composer-slot"
                   anchor-id="composer.accessory"
@@ -764,11 +732,14 @@
                       <TooltipTrigger as-child>
                         <button
                           type="button"
-                          :class="{ active: reviewView === view.id }"
+                          :class="{
+                            active: reviewView === view.id,
+                            'agents-tab': view.id === 'subagents',
+                          }"
                           :aria-label="view.label"
                           @click="selectReviewView(view.id)"
                         >
-                          <component :is="view.icon" :size="14" />
+                          <component :is="view.icon" :size="view.id === 'subagents' ? 17 : 14" />
                         </button>
                       </TooltipTrigger>
                       <TooltipContent side="bottom" :side-offset="6">
@@ -793,6 +764,15 @@
                   </div>
                 </TooltipProvider>
               </header>
+              <SubagentRuns
+                v-if="!activeSchedule && reviewOpen && reviewView === 'subagents'"
+                :key="activeSessionId"
+                v-model="selectedRun"
+                :messages="messages"
+                @review-file="openReviewFile"
+                @review="selectReviewView('diff')"
+                @preview-image="previewImage"
+              />
               <CodeDiffSidebar
                 v-show="!activeSchedule && reviewView === 'diff'"
                 embedded
@@ -984,7 +964,6 @@ import {
   Archive,
   CircleAlert,
   ChevronRight,
-  CornerDownLeft,
   Ellipsis,
   Folder,
   FolderOpen,
@@ -1010,13 +989,15 @@ import ChatInputBar from "@/components/chat/ChatInputBar.vue";
 import CodeDiffSidebar from "@/components/chat/CodeDiffSidebar.vue";
 import ImageLightbox from "@/components/chat/ImageLightbox.vue";
 import MessageList from "@/components/chat/MessageList.vue";
-import ChatPageStyleSwitch from "@/components/chat/ChatPageStyleSwitch.vue";
+import StagedQueue from "@/components/chat/StagedQueue.vue";
+
 import MascotFace from "@/components/icons/MascotFace.vue";
 import { MASCOT_ACTIVITY_LABEL_KEYS, MASCOT_STATE_LABEL_KEYS } from "@/services/chat/mascotState";
 import SidebarProfileButton from "@/components/workbench/SidebarProfileButton.vue";
 import SidebarUpdateButton from "@/components/workbench/SidebarUpdateButton.vue";
 import WorkbenchUpdateDialog from "@/components/workbench/WorkbenchUpdateDialog.vue";
 import SubagentConversationPanel from "@/components/chat/SubagentConversationPanel.vue";
+import SubagentRuns from "@/components/chat/SubagentRuns.vue";
 import WorkbenchSessionList from "@/components/workbench/WorkbenchSessionList.vue";
 import NavCollapse from "@/components/workbench/NavCollapse.vue";
 import WorkbenchSearchPalette from "@/components/workbench/WorkbenchSearchPalette.vue";
@@ -1049,7 +1030,11 @@ import { useWorkbenchLifecycle } from "@/composables/workbench/useWorkbenchLifec
 import { storeToRefs } from "pinia";
 import { tr } from "@/services/i18n";
 import { formatSessionPreview } from "@/services/chat/sessionPreview";
-import { isSubagentSessionId, rootSessionId } from "@/services/chat/subagentSession";
+import {
+  isScheduledSessionId,
+  isSubagentSessionId,
+  rootSessionId,
+} from "@/services/chat/subagentSession";
 import { useChatStore } from "@/stores/chat";
 import { useChatSessionsStore } from "@/stores/chatSessions";
 import { useSubagentSessionStore } from "@/stores/subagentSessions";
@@ -1342,6 +1327,7 @@ const {
   searchLabels,
   shortcutLabels,
   shortcutHelpItems,
+  activeWorkspaceName,
   emptyConversationPrompt,
 } = useWorkbenchLabels({
   shortcuts: computed(() => settingStore.workbenchShortcuts),
@@ -1400,6 +1386,7 @@ const {
   openReviewFile,
   toggleReviewSidebar,
   openAgentReview,
+  selectedRun,
   previewImage,
   closeImageLightbox,
 } = useWorkbenchReview({
@@ -1470,6 +1457,12 @@ const {
 });
 
 const activeSchedule = computed(() => tasksBySession.value.get(activeSessionId.value));
+const sessionContextLabel = computed(() => {
+  if (activeSchedule.value || isScheduledSessionId(rootSessionId(activeSessionId.value))) {
+    return scheduleLabel.value;
+  }
+  return activeWorkspaceName.value || navigationLabels.value.quickAsk;
+});
 const terminalVisible = computed(
   () => reviewOpen.value && reviewView.value === "terminal" && !activeSchedule.value,
 );
@@ -2223,7 +2216,8 @@ watch(activeSessionId, () => {
   border-bottom: 1px solid color-mix(in srgb, var(--peek-border) 30%, transparent);
 }
 
-.workbench.has-custom-bg .composer-wrap :deep(.input-bar) {
+.workbench.has-custom-bg .composer-wrap :deep(.input-bar),
+.workbench.has-custom-bg .composer-wrap :deep(.staged-queue) {
   background: color-mix(
     in srgb,
     var(--peek-composer-fill, var(--peek-surface)) 90%,
@@ -2900,8 +2894,16 @@ button {
   gap: 6px;
   padding-inline: 16px 8px;
 }
-.titlebar-message-mode {
+.titlebar-session-context {
   justify-self: start;
+  min-width: 0;
+  max-width: min(22vw, 240px);
+  overflow: hidden;
+  color: var(--peek-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .titlebar-conversation-center {
   min-width: 0;
@@ -3264,89 +3266,9 @@ button {
 }
 .staged-wrap {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% - 1px);
+  inset-inline: min(14px, 4%);
+  bottom: calc(100% - 6px);
   z-index: 1;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 0;
-  pointer-events: none;
-}
-.staged-list {
-  pointer-events: auto;
-  box-sizing: border-box;
-  width: min(calc(100% - 32px), 720px);
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  max-height: 184px;
-  overflow-y: auto;
-  padding: 6px 8px 0;
-  border: 1px solid color-mix(in srgb, var(--peek-accent) 20%, transparent);
-  border-bottom: 0;
-  border-radius: 10px 10px 0 0;
-  background: color-mix(in srgb, var(--peek-surface) 97%, transparent);
-  box-shadow: 0 -2px 8px color-mix(in srgb, #000 6%, transparent);
-}
-.staged-item {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 5px 4px 5px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--peek-border) 42%, transparent);
-  background: transparent;
-}
-.staged-item:last-child {
-  border-bottom: 0;
-}
-.staged-item-text {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  color: var(--peek-text);
-  font-size: 12px;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.staged-item-actions {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding-top: 0;
-}
-.staged-btn {
-  flex: none;
-  width: 24px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: var(--peek-radius-sm);
-  background: transparent;
-  color: var(--peek-muted);
-  cursor: pointer;
-}
-.staged-btn:hover {
-  background: color-mix(in srgb, var(--peek-text) 9%, transparent);
-  color: var(--peek-text);
-}
-.staged-btn-guide {
-  color: var(--peek-accent);
-}
-.staged-btn-guide:hover {
-  background: color-mix(in srgb, var(--peek-accent) 15%, transparent);
-}
-.staged-btn-danger:hover {
-  background: color-mix(in srgb, var(--peek-danger) 13%, transparent);
-  color: var(--peek-danger);
 }
 .conversation-pane.empty-conversation .workbench-messages {
   visibility: hidden;
@@ -3638,6 +3560,10 @@ button {
 .review-tabs button:hover {
   color: var(--peek-text);
   background: var(--peek-hover-bg);
+}
+.review-tabs button.agents-tab.active {
+  color: var(--peek-accent);
+  background: color-mix(in srgb, var(--peek-accent) 12%, transparent);
 }
 .review-tabs button.active {
   color: var(--peek-active-fg);

@@ -15,7 +15,7 @@
         :language="language"
         :show-reasoning-summary="isFirstReasoningSegment(segmentIndex)"
         :show-narration-summary="true"
-        :all-activities="visibleActivities"
+        :all-activities="activityPool"
         :collapsible="
           !isCompact && segment.type === 'process' && processSegmentCollapsible(segment)
         "
@@ -41,8 +41,8 @@
         @toggle="handleFoldToggle"
       >
         <summary class="agent-work-fold-summary" :class="{ pinned: foldOpen }">
-          <ChevronRight class="agent-work-fold-chevron" :class="{ open: foldOpen }" :size="12" />
           <span class="agent-work-fold-label">{{ foldLabel }}</span>
+          <ChevronRight class="agent-work-fold-chevron" :class="{ open: foldOpen }" :size="12" />
           <span v-if="foldMeta && !(streaming && isCompact)" class="agent-work-fold-meta">
             {{ foldMeta }}
           </span>
@@ -58,7 +58,7 @@
             :show-reasoning-summary="isCompact"
             :show-narration-summary="isCompact"
             :hide-text-preview="isCompact"
-            :all-activities="visibleActivities"
+            :all-activities="activityPool"
             :collapsible="
               !isCompact && segment.type === 'process' && processSegmentCollapsible(segment)
             "
@@ -82,7 +82,7 @@
         :language="language"
         :show-reasoning-summary="true"
         :show-narration-summary="false"
-        :all-activities="visibleActivities"
+        :all-activities="activityPool"
         :collapsible="false"
         :process-open="false"
         headline=""
@@ -103,7 +103,7 @@
         :language="language"
         :show-reasoning-summary="true"
         :show-narration-summary="true"
-        :all-activities="visibleActivities"
+        :all-activities="activityPool"
         :collapsible="false"
         :process-open="false"
         headline=""
@@ -124,6 +124,7 @@ import AgentWorkSegment, { type WorkSegment } from "@/components/chat/AgentWorkS
 import type { ChatMessage, ToolActivity } from "@/types/chat";
 import type { AgentWorkDisplay, AppLanguage } from "@/types/setting";
 import { askUserAnswersForActivity, isAskUserTool } from "@/services/chat/askUserAnswer";
+import { subagentActivitiesForMessage } from "@/services/chat/subagentPanel";
 import { SUBAGENT_TOOLS } from "@/services/chat/subagentTools";
 import {
   liveToolLabel,
@@ -189,8 +190,9 @@ const waitingForAskUser = computed(
         askUserAnswersForActivity(activity, props.message.askUserAnswer).length === 0,
     ) ?? false,
 );
+const activityPool = computed(() => subagentActivitiesForMessage(props.message));
 const recordedActivities = computed(() =>
-  (props.message.toolActivities ?? []).filter((activity) => !activity.parentActivityId),
+  activityPool.value.filter((activity) => !activity.parentActivityId),
 );
 const visibleActivities = computed(() =>
   recordedActivities.value.filter(
@@ -840,7 +842,7 @@ watch(
   min-height: 28px;
   margin: 2px 0;
   cursor: pointer;
-  padding: 4px 10px;
+  padding: 4px 0;
   border-radius: 6px;
   font-family: var(--peek-font-sans);
   font-size: var(--peek-font-sm, 12px);
@@ -855,12 +857,39 @@ watch(
    viewport instead of letting it scroll away with the rest of the body. */
 .agent-work-fold-summary.pinned {
   position: sticky;
-  top: var(--code-block-sticky-top, 0);
+  top: var(--fold-sticky-top, 0px);
   z-index: 3;
-  background: var(--peek-bg);
-  margin: 0;
-  padding: 6px 10px;
-  border-radius: 6px;
+  container-type: scroll-state;
+  --fold-surface: var(--peek-list-bg, var(--peek-surface));
+}
+
+/* Keep the timeline behind an opaque surface, including the rounded corners. */
+.agent-work-fold-summary.pinned::before,
+.agent-work-fold-summary.pinned::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+
+.agent-work-fold-summary.pinned::before {
+  z-index: -2;
+  inset: calc(-1 * var(--fold-cover-height, 0px)) 0 -8px;
+  background: linear-gradient(to bottom, var(--fold-surface) calc(100% - 8px), transparent);
+}
+
+.agent-work-fold-summary.pinned::after {
+  z-index: -1;
+  inset: 0 -6px;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--peek-text) 4%, var(--fold-surface));
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--peek-text) 7%, transparent);
+}
+
+@container not scroll-state(stuck: top) {
+  .agent-work-fold-summary.pinned::before,
+  .agent-work-fold-summary.pinned::after {
+    content: none;
+  }
 }
 
 .agent-work-fold-summary::-webkit-details-marker {
@@ -901,8 +930,7 @@ watch(
 
 .agent-work-fold-body.compact {
   margin-inline-start: 12px;
-  padding-inline-start: 14px;
-  border-inline-start: 1px solid var(--peek-faint);
+  padding-inline-start: 15px;
 }
 
 .agent-work.has-running-subagent .agent-work-fold-summary {

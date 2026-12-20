@@ -187,6 +187,9 @@ impl ConversationManager {
             .find(|item| item.id == message_id)?;
         let activities = message.tool_activities.get_or_insert_with(Vec::new);
         if let Some(existing) = activities.iter_mut().find(|item| item.id == activity.id) {
+            if existing.status != "running" && activity.status == "running" {
+                return Some(message.clone());
+            }
             *existing = activity;
         } else {
             // Anchor the tool card at the point it actually started, right
@@ -205,8 +208,9 @@ impl ConversationManager {
                 id: format!("{}-tool-{}", message_id, activity.id),
                 tool_activity_id: activity.id.clone(),
             };
+            let is_run_result = activity.kind == "subagent_result";
             activities.push(activity);
-            if !already_on_timeline {
+            if !already_on_timeline && !is_run_result {
                 message
                     .work_timeline
                     .get_or_insert_with(Vec::new)

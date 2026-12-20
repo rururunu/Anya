@@ -90,7 +90,7 @@ Usage:
     fn execute(&self, ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         let patch = patch_arg(&args)?;
         let plan = plan_patch(ctx, &patch)?;
-        execute_plan(&plan)?;
+        execute_plan(ctx, &plan)?;
         let summary = plan
             .ops
             .iter()
@@ -264,8 +264,35 @@ fn apply_op(op: &PlannedOp) -> Result<(), ToolError> {
     }
 }
 
-fn execute_plan(plan: &PatchPlan) -> Result<(), ToolError> {
+fn execute_plan(ctx: &ToolContext, plan: &PatchPlan) -> Result<(), ToolError> {
+    use crate::core::tools::file_io::{check_version, observations, version};
+    let mut store = observations()
+        .lock()
+        .map_err(|_| ToolError::new("Observation lock failed"))?;
+    let scope = crate::core::tools::agent::scope::current(ctx);
+    if let Some(scope) = scope {
+        for op in &plan.ops {
+            scope.check(&op.absolute)?;
+            if let Some(target) = &op.move_absolute {
+                scope.check(target)?;
+            }
+        }
+    }
     let snapshots = snapshot_plan_files(plan)?;
+    // Preflight every path before the first mutation, including move targets.
+    for op in &plan.ops {
+        check_version(
+            &store,
+            ctx,
+            &op.absolute,
+            op.old_text.as_deref(),
+            snapshots[&op.absolute].as_deref(),
+        )?;
+        if let Some(target) = &op.move_absolute {
+            check_version(&store, ctx, target, None, snapshots[target].as_deref())?;
+        }
+    }
+    ctx.ensure_not_cancelled()?;
     for op in &plan.ops {
         if let Err(error) = apply_op(op) {
             return match restore_plan_files(&snapshots) {
@@ -275,6 +302,20 @@ fn execute_plan(plan: &PatchPlan) -> Result<(), ToolError> {
                 ))),
             };
         }
+    }
+    for op in &plan.ops {
+        let target = op.move_absolute.as_ref().unwrap_or(&op.absolute);
+        if let Some(scope) = scope {
+            scope.record(&op.absolute);
+            scope.record(target);
+        }
+        if op.move_absolute.is_some() {
+            store.insert((ctx.session_id.clone(), op.absolute.clone()), None);
+        }
+        store.insert(
+            (ctx.session_id.clone(), target.clone()),
+            op.new_text.as_deref().map(|s| version(s.as_bytes())),
+        );
     }
     Ok(())
 }
@@ -729,7 +770,10 @@ mod tests {
             ],
         };
 
-        assert!(execute_plan(&plan).is_err());
+        let (ctx, db) = make_ctx(root.clone());
+        assert!(execute_plan(&ctx, &plan).is_err());
+        drop(ctx);
+        let _ = fs::remove_file(db);
         assert!(!blocker.exists());
         assert!(!child.exists());
         let _ = fs::remove_dir_all(root);

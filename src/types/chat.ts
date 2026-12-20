@@ -625,6 +625,7 @@ export interface ToolActivityEvent {
 }
 
 export interface ToolActivity {
+  cancelled?: boolean;
   id: string;
   /** Child agent identity, when this tool was executed by a sub-agent. */
   subagentId?: string;

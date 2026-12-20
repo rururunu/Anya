@@ -24,6 +24,7 @@ const API_URL: &str = "https://api.deepseek.com/chat/completions";
 pub struct DeepSeekProvider {
     app: tauri::AppHandle,
     provider_id: String,
+    dsh: bool,
     resolve_api_key: Arc<dyn Fn() -> String + Send + Sync>,
     resolve_model: Arc<dyn Fn() -> String + Send + Sync>,
     resolve_effort: Arc<dyn Fn() -> ReasoningEffort + Send + Sync>,
@@ -42,6 +43,7 @@ impl DeepSeekProvider {
     pub fn new(
         app: tauri::AppHandle,
         provider_id: String,
+        dsh: bool,
         resolve_api_key: Arc<dyn Fn() -> String + Send + Sync>,
         resolve_model: Arc<dyn Fn() -> String + Send + Sync>,
         resolve_effort: Arc<dyn Fn() -> ReasoningEffort + Send + Sync>,
@@ -54,6 +56,7 @@ impl DeepSeekProvider {
         Self {
             app,
             provider_id,
+            dsh,
             resolve_api_key,
             resolve_model,
             resolve_effort,
@@ -138,7 +141,7 @@ impl AIProvider for DeepSeekProvider {
     }
 
     fn uses_dsh_tools(&self) -> bool {
-        crate::core::ai::registry::looks_like_deepseek_model(&(self.resolve_model)())
+        self.dsh
     }
 
     fn supports_official_session_title(&self) -> bool {
@@ -200,7 +203,7 @@ impl DeepSeekProvider {
                 self.effort()
             },
         );
-        if self.uses_dsh_tools() {
+        if crate::core::ai::registry::looks_like_deepseek_model(&primary_model) {
             let task_class = if request.request_id.starts_with("title-") {
                 "title"
             } else if request.request_id.starts_with("compact-") {
@@ -213,7 +216,7 @@ impl DeepSeekProvider {
             crate::core::chat::telemetry::record_provider_metrics(&serde_json::json!({
                 "kind":"reasoning_policy", "model":primary_model, "task_class":task_class,
                 "configured_effort":self.effort(), "selected_effort":effort,
-                "policy_mode":if configured_policy { "configured" } else { "adaptive" },
+                "policy_mode":if configured_policy || !self.dsh { "configured" } else { "adaptive" },
                 "policy_version":1, "thinking_suppressed":request.suppress_thinking,
                 "timestamp":chrono::Utc::now().to_rfc3339()
             }));

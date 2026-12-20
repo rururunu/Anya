@@ -29,6 +29,7 @@ use super::agent_loop::types::{estimate_request_tokens, non_empty, now_millis};
 pub struct AgentRunner {
     provider: Arc<dyn AIProvider>,
     tools: Arc<ToolManager>,
+    fast_mode: bool,
     max_steps: u32,
     max_turn_tokens: usize,
     tool_output_max_chars: usize,
@@ -40,10 +41,16 @@ impl AgentRunner {
         Self {
             provider,
             tools,
+            fast_mode: false,
             max_steps: DEFAULT_MAX_STEPS,
             max_turn_tokens: DEFAULT_MAX_TURN_TOKENS,
             tool_output_max_chars: TOOL_OUTPUT_MAX_CHARS,
         }
+    }
+
+    pub fn with_fast_mode(mut self, enabled: bool) -> Self {
+        self.fast_mode = enabled;
+        self
     }
 
     /// Override the per-turn token budget used for soft truncation.
@@ -69,6 +76,7 @@ impl AgentRunner {
         Self {
             provider,
             tools,
+            fast_mode: false,
             max_steps,
             max_turn_tokens,
             tool_output_max_chars,
@@ -100,6 +108,7 @@ impl AgentRunner {
             let adapted = Self {
                 provider: Arc::clone(&self.provider),
                 tools: Arc::new(self.tools.dsh_contract()),
+                fast_mode: self.fast_mode,
                 max_steps: self.max_steps,
                 max_turn_tokens: self.max_turn_tokens,
                 tool_output_max_chars: self.tool_output_max_chars,
@@ -178,6 +187,7 @@ impl AgentRunner {
                 request.messages.insert(2, catalog);
             }
         }
+        let scoped_writer = crate::core::tools::agent::scope::current(&tool_ctx).is_some();
         let mut steps = 0u32;
         let mut context_recoveries = 0u32;
         let mut failure_breaker = FailureBreaker::new();
@@ -242,6 +252,8 @@ impl AgentRunner {
             let permission_mode = crate::core::tools::tool_approval::shared_tool_approval_store()
                 .mode_for_session(tool_ctx.root_session_id());
             let policy = match permission_mode {
+                _ if scoped_writer && permission_mode != crate::models::settings::ToolApprovalMode::Ask =>
+                    "Scoped file edits only. Use the assigned writable_paths. Parent handles all shell commands and verification.",
                 crate::models::settings::ToolApprovalMode::Ask => "Read-only: filesystem mutations and arbitrary shell execution are denied. Reading and session bookkeeping are allowed. User approval cannot elevate this mode; the user must switch permission mode.",
                 crate::models::settings::ToolApprovalMode::Auto => "Workspace-write: native file tools can modify the workspace. External paths retain their permission gate. Shell commands run without OS filesystem isolation and require separate approval for each invocation. Grants apply only once.",
                 crate::models::settings::ToolApprovalMode::AlwaysAllow => "Full-access: tools can operate outside the workspace without interactive approval. Explicit tool safety rules still apply.",
@@ -413,7 +425,9 @@ impl AgentRunner {
             used_tokens += estimate_tokens(&content) + estimate_tokens(&reasoning);
 
             if tool_calls.is_empty() {
-                if self.tools.is_dsh() {
+                // Scoped workers hand off checks to the parent once all siblings finish.
+                // Running a project command here would bypass the scoped file toolset.
+                if self.tools.is_dsh() || scoped_writer {
                     match think_guard.on_no_tools(&content, finish_reason.as_deref()) {
                         NoToolAction::Finish => {
                             let _ = tx
@@ -464,12 +478,13 @@ impl AgentRunner {
                     break;
                 }
                 let pending = std::mem::take(&mut tool_executor.verification);
+                let max_chars = self.tool_output_max_chars;
                 let mut verify_ctx = tool_ctx.clone();
                 let report = tauri::async_runtime::spawn_blocking(move || {
                     let mut combined = VerificationReport::default();
                     for (root, mut queue) in pending {
                         verify_ctx.workspace_root = root;
-                        let report = queue.run_pending(&verify_ctx);
+                        let report = queue.run_pending(&verify_ctx, max_chars);
                         combined.outcomes.extend(report.outcomes);
                         combined.verified_paths.extend(report.verified_paths);
                     }
@@ -607,17 +622,9 @@ impl AgentRunner {
             };
             request.messages.push(assistant);
 
-            let parallel = tool_executor.should_run_parallel(&tool_calls);
-
-            let outcomes = if parallel {
-                tool_executor
-                    .execute_tools_parallel(&tool_calls, &tool_ctx, &cancelled)
-                    .await?
-            } else {
-                tool_executor
-                    .execute_tools_serial(&tool_calls, &base_tool_ctx, &cancelled)
-                    .await?
-            };
+            let outcomes = tool_executor
+                .execute_batch(&tool_calls, &base_tool_ctx, &cancelled)
+                .await?;
 
             let mut user_denied = false;
             completion_gate.record_tool_outcomes(&self.tools, &outcomes);
@@ -773,7 +780,10 @@ impl AgentRunner {
             }
             let (turn_tx, turn_rx) = mpsc::channel(64);
             let provider = Arc::clone(&self.provider);
-            let turn_request = request.clone();
+            let mut turn_request = request.clone();
+            if self.fast_mode {
+                super::agent_loop::fast::prepare(&mut turn_request.messages);
+            }
             let provider_task =
                 tauri::async_runtime::spawn(
                     async move { provider.stream(turn_request, turn_tx).await },
@@ -827,6 +837,7 @@ impl AgentRunner {
         tool_ctx: ToolContext,
         prompt: String,
         read_only: bool,
+        name: Option<&str>,
     ) -> Result<String, ToolError> {
         let mut tool_ctx = tool_ctx;
         tool_ctx.provider = Some(Arc::clone(&provider));
@@ -836,7 +847,7 @@ impl AgentRunner {
         let (tx, mut rx) = mpsc::channel::<StreamEvent>(64);
         let cancelled = Arc::clone(&tool_ctx.cancelled);
         let soft_queue = Arc::new(Mutex::new(VecDeque::new()));
-        let request = ChatRequest {
+        let mut request = ChatRequest {
             request_id: format!("sub-{}", now_millis()),
             session_id: tool_ctx.session_id.clone(),
             messages: vec![ChatMessage {
@@ -863,6 +874,20 @@ impl AgentRunner {
             suppress_thinking: false,
             session_title: false,
         };
+
+        let mut identity = request.messages[0].clone();
+        identity.id = format!("identity-{}", request.request_id);
+        identity.role = Role::System;
+        let base = if runner.tools.is_dsh() {
+            crate::core::tools::dsh::IDENTITY.trim()
+        } else {
+            ""
+        };
+        identity.content = format!("{base}\nYou are Anya's delegated specialist. Work independently on your assigned task. Report findings, evidence and unresolved issues to the parent agent.");
+        if let Some(name) = name {
+            identity.content.push_str(&format!(" Your display name is \"{name}\"."));
+        }
+        request.messages.insert(0, identity);
 
         // Spawn a background task to receive from rx concurrently to avoid channel deadlocks.
         let answer = Arc::new(tokio::sync::Mutex::new((
@@ -937,16 +962,20 @@ impl AgentRunner {
             }
         });
 
-        Box::pin(runner.run(request, tool_ctx, tx, cancelled, soft_queue))
-            .await
-            .map_err(|error| ToolError::new(error.to_string()))?;
-
-        // Wait for the receiver task to finish draining
-        let _ = rx_task.await;
+        let outcome = Box::pin(runner.run(request, tool_ctx, tx, cancelled.clone(), soft_queue)).await;
+        let drained = rx_task.await;
+        if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(ToolError::cancelled());
+        }
+        outcome.map_err(|error| ToolError::new(error.to_string()))?;
+        drained.map_err(|error| ToolError::new(error.to_string()))?;
 
         let (final_answer, finish_reason) = answer.lock().await.clone();
         if finish_reason.as_deref() == Some("tool_failure_breaker") {
             return Err(ToolError::new(final_answer));
+        }
+        if final_answer.trim().is_empty() {
+            return Err(ToolError::new("Subagent ended without a reply"));
         }
         Ok(final_answer)
     }

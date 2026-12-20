@@ -599,6 +599,12 @@ function onToggle(id: string) {
       tavilyApiKey: tavilyApiKeyDraft.value.trim(),
     });
   }
+  if (id === "fastMode") {
+    void settingStore.update({ fastMode: !settingStore.fastMode });
+  }
+  if (id === "deepseekDshEnabled") {
+    void settingStore.update({ deepseekDshEnabled: !settingStore.deepseekDshEnabled });
+  }
   if (id === "lspEnabled") {
     void settingStore.update({ lspEnabled: !settingStore.lspEnabled });
   }

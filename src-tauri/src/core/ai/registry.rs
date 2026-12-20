@@ -92,6 +92,10 @@ pub(crate) fn looks_like_deepseek_model(model: &str) -> bool {
     model.trim().to_ascii_lowercase().contains("deepseek")
 }
 
+pub(crate) fn use_dsh_tools(settings: &AppSettings, model: &str) -> bool {
+    settings.deepseek_dsh_enabled && looks_like_deepseek_model(model)
+}
+
 /// Whether this model can be POSTed to a dedicated endpoint (custom provider
 /// or DeepSeek). MiniMax on an aggregator is served via Anthropic
 /// Messages, not by falling through to official DeepSeek.
@@ -151,6 +155,11 @@ pub(crate) fn resolve_provider_for_selection(
 ) -> Arc<dyn AIProvider> {
     let model = model.trim().to_string();
     let provider_hint = provider_hint.trim().to_string();
+    // Keep the prompt, tool registry and continuation rounds on the same route.
+    let dsh = use_dsh_tools(
+        &settings_store::get_settings(&app).unwrap_or_default(),
+        &model,
+    );
 
     let resolve_api_key = {
         let app = app.clone();
@@ -258,6 +267,7 @@ pub(crate) fn resolve_provider_for_selection(
     Arc::new(DeepSeekProvider::new(
         app.clone(),
         provider_hint.clone(),
+        dsh,
         resolve_api_key,
         resolve_model,
         resolve_effort,
@@ -273,6 +283,18 @@ pub(crate) fn resolve_provider_for_selection(
 mod tests {
     use super::{custom_provider_for_selection, provider_model_is_disabled};
     use crate::models::settings::{AppSettings, CustomProviderConfig};
+
+    #[test]
+    fn deepseek_dsh_route_requires_both_model_and_setting() {
+        let mut settings = AppSettings::default();
+        assert!(super::use_dsh_tools(&settings, "deepseek-flash"));
+        assert!(super::use_dsh_tools(&settings, "vendor/DeepSeek-V4-Pro"));
+        assert!(!super::use_dsh_tools(&settings, "gpt-4o"));
+        settings.deepseek_dsh_enabled = false;
+        assert!(!super::use_dsh_tools(&settings, "deepseek-flash"));
+        assert!(!super::use_dsh_tools(&settings, "vendor/DeepSeek-V4-Pro"));
+        assert!(!super::use_dsh_tools(&settings, "gpt-4o"));
+    }
 
     fn provider(id: &str, api_key: &str) -> CustomProviderConfig {
         CustomProviderConfig {

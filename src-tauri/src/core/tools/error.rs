@@ -3,6 +3,9 @@ use thiserror::Error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCategory {
+    Authentication,
+    RateLimited,
+    FileChanged,
     MissingPath,
     PatchConflict,
     InvalidArguments,
@@ -14,6 +17,17 @@ pub enum ErrorCategory {
 impl ErrorCategory {
     pub fn classify(message: &str) -> Self {
         let text = message.to_lowercase();
+        if text.contains("rate limited (429)") || text.contains("http 429") {
+            return Self::RateLimited;
+        }
+        if text.contains("authentication failed (401)") || text.contains("http 401") {
+            return Self::Authentication;
+        }
+        if text.contains("file changed since")
+            || text.contains("file changed after the edit preview")
+        {
+            return Self::FileChanged;
+        }
         if [
             "permission denied",
             "access denied",
@@ -80,6 +94,9 @@ impl ErrorCategory {
 
     pub fn guidance(self) -> &'static str {
         match self {
+            Self::Authentication => "Check the selected provider credentials before retrying.",
+            Self::RateLimited => "Wait for the indicated cooldown before using this provider again.",
+            Self::FileChanged => "Read the latest version and reapply only the intended changes.",
             Self::MissingPath => "Locate the actual path with list_folder/find_files before retrying.",
             Self::PatchConflict => "Read the current target range and reconstruct the patch from exact text; do not overwrite the file.",
             Self::InvalidArguments => "Inspect the tool schema and correct the indicated fields before retrying.",
@@ -97,6 +114,8 @@ pub struct ToolError {
     terminal: bool,
     cancelled: bool,
     user_rejected: bool,
+    kind: Option<ErrorCategory>,
+    pub retry_after_secs: Option<u64>,
 }
 
 impl ToolError {
@@ -105,6 +124,8 @@ impl ToolError {
             message: message.into(),
             terminal: false,
             cancelled: false,
+            kind: None,
+            retry_after_secs: None,
             user_rejected: false,
         }
     }
@@ -114,6 +135,8 @@ impl ToolError {
             message: message.into(),
             terminal: true,
             cancelled: false,
+            kind: None,
+            retry_after_secs: None,
             user_rejected: true,
         }
     }
@@ -124,6 +147,8 @@ impl ToolError {
             message: message.into(),
             terminal: true,
             cancelled: false,
+            kind: None,
+            retry_after_secs: None,
             user_rejected: false,
         }
     }
@@ -137,6 +162,8 @@ impl ToolError {
             message: "tool execution cancelled".to_string(),
             terminal: false,
             cancelled: true,
+            kind: None,
+            retry_after_secs: None,
             user_rejected: false,
         }
     }
@@ -149,7 +176,22 @@ impl ToolError {
         self.cancelled
     }
 
+    pub fn classified(
+        message: impl Into<String>,
+        kind: ErrorCategory,
+        retry_after_secs: Option<u64>,
+    ) -> Self {
+        Self {
+            kind: Some(kind),
+            retry_after_secs,
+            ..Self::new(message)
+        }
+    }
+
     pub fn category(&self) -> ErrorCategory {
+        if let Some(kind) = self.kind {
+            return kind;
+        }
         if self.terminal {
             ErrorCategory::Permission
         } else {

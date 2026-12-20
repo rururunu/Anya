@@ -4,6 +4,7 @@
  * when new specialized agents are registered.
  */
 export const SUBAGENT_TOOL_NAMES = [
+  "subagent",
   "run_subagent",
   "run_parallel_subagents",
   "run_skill",

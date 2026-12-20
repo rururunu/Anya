@@ -10,6 +10,7 @@ use crate::runtime::tool::ToolError;
 pub struct SerperProvider {
     api_key: String,
     client: Client,
+    status: crate::runtime::web_status::WebStatus,
 }
 
 impl SerperProvider {
@@ -24,7 +25,11 @@ impl SerperProvider {
             .user_agent("Anya-Runtime/3")
             .build()
             .map_err(|error| ToolError::new(error.to_string()))?;
-        Ok(Self { api_key, client })
+        Ok(Self {
+            api_key,
+            client,
+            status: Default::default(),
+        })
     }
 }
 
@@ -62,6 +67,7 @@ impl SearchProvider for SerperProvider {
     }
 
     fn search(&self, query: &SearchQuery) -> Result<Vec<SearchResult>, ToolError> {
+        self.status.check("Serper")?;
         let max_results = query.max_results.clamp(1, 20);
         let mut body = json!({
             "q": query.query,
@@ -80,8 +86,8 @@ impl SearchProvider for SerperProvider {
             .header("Content-Type", "application/json")
             .json(&body)
             .send()
-            .and_then(reqwest::blocking::Response::error_for_status)
             .map_err(|error| ToolError::new(format!("Serper request failed: {error}")))?;
+        let response = self.status.response("Serper", response)?;
         let payload: SerperResponse = response
             .json()
             .map_err(|error| ToolError::new(format!("invalid Serper response: {error}")))?;

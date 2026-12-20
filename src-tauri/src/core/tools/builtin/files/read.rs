@@ -1,7 +1,7 @@
 //! File read and search builtin tools.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 use glob::Pattern;
@@ -89,37 +89,110 @@ impl Tool for ReadFileTool {
                 }),
             );
         }
-        let size = fs::metadata(&resolved)?.len();
-        if probe_binary(&resolved)? {
+        use crate::core::tools::file_io::observations;
+        use sha2::{Digest, Sha256};
+        let key = (ctx.session_id.clone(), resolved.clone());
+        let file = match fs::File::open(&resolved) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                observations()
+                    .lock()
+                    .map_err(|_| ToolError::new("Observation lock failed"))?
+                    .insert(key, None);
+                return Err(e.into());
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
+            return Err(ToolError::new("read_file requires a regular file"));
+        }
+        let size = metadata.len();
+        let mut reader = BufReader::with_capacity(64 * 1024, file);
+        if reader
+            .fill_buf()?
+            .iter()
+            .take(BINARY_PROBE_BYTES)
+            .any(|b| *b == 0)
+        {
             return Ok(format!(
                 "[file] {path} size={}\nThis file looks binary (NUL in the first {BINARY_PROBE_BYTES} bytes). Do not dump it with read_file or shell cat. Parse it with a format-aware script and print a compact summary.\n",
                 format_bytes(size)
             ));
         }
         shrink_window_for_large_file(&mut window, size);
-        let file = fs::File::open(&resolved)?;
-        let reader = BufReader::new(file);
+        // Keep initial previews of huge dumps cheap. A previously observed file
+        // must refresh its digest even when it grows past the preview threshold.
+        let observed = size <= 8 * 1024 * 1024
+            || observations()
+                .lock()
+                .map_err(|_| ToolError::new("Observation lock failed"))?
+                .contains_key(&key);
+        let mut digest = Sha256::new();
         let mut body = String::new();
-        let mut used_bytes = 0usize;
         let mut last_seen = 0usize;
         let mut truncated = false;
-        for (idx, line) in reader.lines().enumerate() {
+        let mut line = Vec::new();
+        loop {
             ctx.ensure_not_cancelled()?;
-            last_seen = idx + 1;
-            if last_seen < window.offset {
-                continue;
+            let chunk = reader.fill_buf()?;
+            if chunk.is_empty() && line.is_empty() {
+                break;
             }
-            if last_seen >= window.offset + window.limit {
+            if !chunk.is_empty() {
+                let count = chunk
+                    .iter()
+                    .position(|b| *b == b'\n')
+                    .map_or(chunk.len(), |n| n + 1);
+                let complete = chunk[count - 1] == b'\n';
+                if observed {
+                    digest.update(&chunk[..count]);
+                }
+                // One minified line can be much larger than the whole preview.
+                let keep = count.min((MAX_LINE_CHARS * 4 + 4).saturating_sub(line.len()));
+                line.extend_from_slice(&chunk[..keep]);
+                reader.consume(count);
+                if !complete {
+                    continue;
+                }
+            }
+            last_seen += 1;
+            if last_seen >= window.offset.saturating_add(window.limit) {
                 truncated = true;
                 break;
             }
-            let row = format_numbered_line(last_seen, &line?);
-            if used_bytes + row.len() > MAX_READ_CONTENT_BYTES && !body.is_empty() {
-                truncated = true;
-                break;
+            if last_seen >= window.offset {
+                let text = match std::str::from_utf8(&line) {
+                    Ok(s) => s,
+                    Err(e) if e.error_len().is_none() && line.len() == MAX_LINE_CHARS * 4 + 4 => {
+                        std::str::from_utf8(&line[..e.valid_up_to()]).unwrap_or_default()
+                    }
+                    Err(_) => return Err(ToolError::new("read_file requires UTF-8 text")),
+                };
+                let row = format_numbered_line(last_seen, text.trim_end_matches(['\r', '\n']));
+                if body.len() + row.len() > MAX_READ_CONTENT_BYTES && !body.is_empty() {
+                    truncated = true;
+                    break;
+                }
+                body.push_str(&row);
             }
-            body.push_str(&row);
-            used_bytes += row.len();
+            line.clear();
+        }
+        if observed {
+            loop {
+                ctx.ensure_not_cancelled()?;
+                let remaining = reader.fill_buf()?;
+                if remaining.is_empty() {
+                    break;
+                }
+                digest.update(remaining);
+                let count = remaining.len();
+                reader.consume(count);
+            }
+            observations()
+                .lock()
+                .map_err(|_| ToolError::new("Observation lock failed"))?
+                .insert(key, Some(digest.finalize().to_vec()));
         }
         Ok(format_read_result(
             path,
@@ -202,13 +275,6 @@ fn shrink_window_for_large_file(window: &mut LineWindow, size: u64) {
     }
 }
 
-fn probe_binary(path: &Path) -> Result<bool, ToolError> {
-    let mut file = fs::File::open(path)?;
-    let mut buf = vec![0u8; BINARY_PROBE_BYTES];
-    let n = file.read(&mut buf)?;
-    Ok(buf[..n].contains(&0))
-}
-
 fn looks_like_dump(path: &Path, size: u64) -> bool {
     if size >= 2 * 1024 * 1024 {
         return true;
@@ -252,7 +318,7 @@ fn clamp_line(line: &str) -> String {
         return line.to_string();
     }
     let head: String = line.chars().take(MAX_LINE_CHARS).collect();
-    format!("{head}…[{} chars truncated]", count - MAX_LINE_CHARS)
+    format!("{head}…[additional chars truncated]")
 }
 
 fn format_numbered_line(line_no: usize, line: &str) -> String {
@@ -280,7 +346,7 @@ fn window_footer(
         .to_string();
     }
     if truncated {
-        let next = window.offset.saturating_add(window.limit);
+        let next = last_seen;
         return format!("… more lines follow; pass offset={next} to continue\n");
     }
     String::new()
@@ -807,6 +873,31 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_file(db);
+    }
+
+    #[test]
+    fn read_file_refreshes_version_after_growth() {
+        let root = std::env::temp_dir().join(format!("anya-grown-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let (ctx, db) = make_ctx(root.clone());
+        let path = root.join("growing.txt");
+        let read = || {
+            ReadFileTool
+                .execute(&ctx, json!({"path":"growing.txt","limit":1}))
+                .unwrap()
+        };
+        fs::write(&path, "small").unwrap();
+        read();
+        let large = format!("first\n{}", "x".repeat(8 * 1024 * 1024));
+        fs::write(&path, &large).unwrap();
+        let commit =
+            || crate::core::tools::file_io::commit_text(&ctx, &path, Some(&large), "updated");
+        assert!(commit().is_err());
+        assert!(read().contains("first"));
+        commit().unwrap();
+        drop(ctx);
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_file(db);
     }
 
     #[test]

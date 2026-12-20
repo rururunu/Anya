@@ -1,6 +1,75 @@
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use super::{context::ToolContext, error::ToolError};
+use sha2::{Digest, Sha256};
+
+pub(crate) type Observations = HashMap<(String, PathBuf), Option<Vec<u8>>>;
+pub(crate) fn observations() -> &'static Mutex<Observations> {
+    static STORE: OnceLock<Mutex<Observations>> = OnceLock::new();
+    STORE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+pub(crate) fn clear_session(session_id: &str) {
+    let child_prefix = format!("{session_id}-sub-");
+    if let Ok(mut store) = observations().lock() {
+        store
+            .retain(|(session, _), _| session != session_id && !session.starts_with(&child_prefix));
+    }
+}
+pub(crate) fn version(bytes: &[u8]) -> Vec<u8> {
+    Sha256::digest(bytes).to_vec()
+}
+
+pub(crate) fn check_version(
+    store: &Observations,
+    ctx: &ToolContext,
+    path: &Path,
+    before: Option<&str>,
+    current: Option<&[u8]>,
+) -> Result<(), ToolError> {
+    let key = (ctx.session_id.clone(), path.to_owned());
+    if before.map(str::as_bytes) != current
+        || store
+            .get(&key)
+            .is_some_and(|known| *known != current.map(version))
+    {
+        return Err(ToolError::new("File changed since last read. Read the latest version before editing. No changes written."));
+    }
+    Ok(())
+}
+
+// Allow first-time anchored edits and explicit overwrites in ordinary mode.
+pub(crate) fn commit_text(
+    ctx: &ToolContext,
+    path: &Path,
+    before: Option<&str>,
+    after: &str,
+) -> Result<(), ToolError> {
+    let digest = version(after.as_bytes());
+    let mut store = observations()
+        .lock()
+        .map_err(|_| ToolError::new("Observation lock failed"))?;
+    let current = match fs::read(path) {
+        Ok(data) => Some(data),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    check_version(&store, ctx, path, before, current.as_deref())?;
+    ctx.ensure_not_cancelled()?;
+    let scope = super::agent::scope::current(ctx);
+    if let Some(scope) = scope {
+        scope.check(path)?;
+    }
+    atomic_write(path, after)?;
+    if let Some(scope) = scope {
+        scope.record(path);
+    }
+    store.insert((ctx.session_id.clone(), path.to_owned()), Some(digest));
+    Ok(())
+}
 
 pub fn atomic_write(path: &Path, content: impl AsRef<[u8]>) -> io::Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));

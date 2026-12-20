@@ -192,6 +192,7 @@ export function useWorkbenchLabels(options: UseWorkbenchLabelsOptions) {
     searchLabels,
     shortcutLabels,
     shortcutHelpItems,
+    activeWorkspaceName,
     emptyConversationPrompt,
   };
 }

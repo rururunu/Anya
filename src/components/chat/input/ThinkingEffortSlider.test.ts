@@ -10,21 +10,27 @@ const options = [
 ];
 
 describe("capsule thinking slider", () => {
-  it("displays the model's actual levels and supports direct label selection and keyboard steps", async () => {
+  it("shows the current level, previews hovered ticks and supports keyboard steps", async () => {
     const wrapper = mount(ThinkingEffortSlider, {
       props: { options, selectedId: "medium", title: "思考强度" },
     });
-    expect(wrapper.get(".thinking-slider-heading").text()).toBe("思考强度");
-    expect(wrapper.findAll(".thinking-slider-labels span").map((item) => item.text())).toEqual([
-      "低",
-      "中",
-      "高",
-    ]);
-    await wrapper.findAll(".thinking-slider-labels span")[2].trigger("click");
-    await wrapper.trigger("keydown", { key: "ArrowLeft" });
+    const hit = wrapper.get('[role="slider"]');
+    expect(hit.attributes("aria-label")).toBe("思考强度");
+    expect(wrapper.get(".thinking-level").text()).toBe("中");
+    expect(wrapper.findAll(".thinking-slider-stop")).toHaveLength(3);
+    wrapper.get(".thinking-slider-positions").element.getBoundingClientRect = () =>
+      ({ left: 30, width: 180 }) as DOMRect;
+    await hit.trigger("pointermove", { pointerType: "mouse", clientX: 210 });
+    expect(wrapper.get(".thinking-level").text()).toBe("高");
+    expect(hit.attributes("aria-valuetext")).toBe("中");
+    expect(wrapper.emitted("select")).toBeUndefined();
+    await hit.trigger("pointerleave");
+    expect(wrapper.get(".thinking-level").text()).toBe("中");
+    await hit.trigger("keydown", { key: "End" });
+    await wrapper.get('[role="slider"]').trigger("keydown", { key: "ArrowLeft" });
     expect(wrapper.emitted("select")).toEqual([["high"], ["low"]]);
     await wrapper.setProps({ selectedId: "high" });
-    await wrapper.trigger("keydown", { key: "ArrowRight" });
+    await wrapper.get('[role="slider"]').trigger("keydown", { key: "ArrowRight" });
     expect(wrapper.emitted("select")).toHaveLength(2);
     wrapper.unmount();
   });

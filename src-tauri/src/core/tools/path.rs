@@ -69,6 +69,20 @@ pub fn resolve_tool_path(
         ));
     }
 
+    if access == PathAccess::Write {
+        if let Some(scope) = super::agent::scope::current(ctx) {
+            if Path::new(raw)
+                .components()
+                .any(|c| c == Component::ParentDir)
+            {
+                return Err(ToolError::policy_denied(
+                    "Parent traversal is not allowed in a scoped write",
+                ));
+            }
+            scope.check(&normalized)?;
+        }
+    }
+
     // Workspace-local paths do not need a path-permission prompt.
     // Mutating tools are already gated by tool_approval (ask / auto / alwaysAllow).
     // Asking again here produced a second, redundant "询问" UI for writes.

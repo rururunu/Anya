@@ -35,7 +35,7 @@
             :title="entry.title"
             @click="activeId = entry.id"
           >
-            <SubagentIcon :status="entry.status" :size="15" />
+            <SubagentAvatar :entry-id="entry.id" :size="18" />
             <span>{{ entry.title }}</span>
           </button>
           <button
@@ -59,7 +59,7 @@
       >
         <header class="subagent-panel-header">
           <div class="subagent-identity">
-            <SubagentIcon :status="activeEntry.status" :size="14" />
+            <SubagentAvatar :entry-id="activeEntry.id" :size="22" />
             <strong :title="activeEntry.title">{{ activeEntry.title }}</strong>
             <span class="agent-status" :class="activeEntry.status">
               {{ statusLabel(activeEntry.status) }}
@@ -104,7 +104,11 @@
           </section>
           <Markdown v-if="activeEntry.message.content" :content="activeEntry.message.content" />
           <p
-            v-if="!activeEntry.children.length && !activeEntry.message.content"
+            v-if="
+              activeEntry.status === 'running' &&
+              !activeEntry.children.length &&
+              !activeEntry.message.content
+            "
             class="agent-waiting"
           >
             {{ waitingLabel }}
@@ -118,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+import SubagentAvatar from "./SubagentAvatar.vue";
 import { computed, ref, watch } from "vue";
 import { ChevronRight, X } from "@lucide/vue";
 import AgentWorkDetails from "@/components/chat/AgentWorkDetails.vue";
@@ -125,18 +130,12 @@ import Markdown from "@/components/chat/Markdown.vue";
 import SubagentIcon from "@/components/chat/SubagentIcon.vue";
 import { useSettingStore } from "@/stores/setting";
 import { tr } from "@/services/i18n";
-import type { ChatMessage, MessageStatus, ToolActivity } from "@/types/chat";
-
-type AgentStatus = "running" | "done" | "error";
-type AgentEntry = {
-  id: string;
-  title: string;
-  task: string;
-  status: AgentStatus;
-  model?: string;
-  children: ToolActivity[];
-  message: ChatMessage;
-};
+import {
+  listSubagentEntries,
+  buildSubagentViewMessage,
+  type SubagentPanelEntry,
+} from "@/services/chat/subagentPanel";
+import type { ToolActivity } from "@/types/chat";
 
 const props = withDefaults(
   defineProps<{
@@ -161,33 +160,19 @@ const closeTabLabel = computed(() => tr(settingStore.language, "subagent.closeTa
 const taskDetailsLabel = computed(() => tr(settingStore.language, "subagent.taskDetails"));
 const modelLabel = computed(() => tr(settingStore.language, "subagent.model"));
 
-const agentEntries = computed<AgentEntry[]>(() => {
-  const entries: AgentEntry[] = [];
-  for (const parent of props.activities) {
-    const labels = taskLabels(parent);
-    const groups = childGroups(parent.id);
-    const models = taskModels(parent);
-    const count = Math.max(1, labels.length, groups.length);
-    for (let index = 0; index < count; index += 1) {
-      const id = `${parent.id}:${index}`;
-      const children = groups[index] ?? [];
-      const status = normalizeStatus(parent.status);
-      const task = labels[index] ?? labels[0] ?? fallbackTask(parent);
-      const title = shortTaskTitle(task, entries.length);
-      const model = models[index] ?? models[0];
-      entries.push({
-        id,
-        title,
-        task,
-        status,
-        model,
-        children,
-        message: makeAgentMessage(id, index, parent, children, status),
-      });
-    }
-  }
+const agentEntries = computed(() => {
   const opened = new Set(props.openedEntryIds);
-  return entries.filter((entry) => opened.has(entry.id));
+  return listSubagentEntries(props.allActivities, settingStore.language).flatMap((entry) => {
+    const parent = props.activities.find((item) => item.id === entry.parentActivityId);
+    if (!parent || !opened.has(entry.entryId)) return [];
+    return [
+      {
+        ...entry,
+        id: entry.entryId,
+        message: buildSubagentViewMessage(entry, parent, props.allActivities),
+      },
+    ];
+  });
 });
 
 const activeEntry = computed(
@@ -214,91 +199,6 @@ watch(
   { immediate: true },
 );
 
-function makeAgentMessage(
-  id: string,
-  taskIndex: number,
-  parent: ToolActivity,
-  children: ToolActivity[],
-  status: AgentStatus,
-): ChatMessage {
-  const childIds = new Set(children.map((activity) => activity.id));
-  const scopedActivities = props.allActivities
-    .filter(
-      (activity) =>
-        childIds.has(activity.id) ||
-        children.some((child) => activity.parentActivityId === child.id),
-    )
-    .map((activity) =>
-      childIds.has(activity.id) ? { ...activity, parentActivityId: undefined } : activity,
-    );
-  return {
-    id: `subagent-${id}`,
-    sessionId: "subagent",
-    role: "assistant",
-    content: status === "running" ? "" : completionFor(parent, taskIndex),
-    toolActivities: scopedActivities,
-    status: messageStatus(status),
-    timestamp: 0,
-  };
-}
-
-function completionFor(parent: ToolActivity, taskIndex: number) {
-  const result = parent.result?.trim() ?? "";
-  if (parent.toolName !== "run_parallel_subagents" || !result) return result;
-  const sections = result.split(/^### Task \d+\s*$/gm);
-  return sections[taskIndex + 1]?.trim() ?? "";
-}
-
-function taskLabels(activity: ToolActivity) {
-  const args = activity.arguments ?? {};
-  if (Array.isArray(args.tasks)) {
-    return args.tasks
-      .map((value) =>
-        typeof value === "object" && value != null
-          ? String((value as Record<string, unknown>).prompt ?? "").trim()
-          : "",
-      )
-      .filter(Boolean);
-  }
-  for (const value of [args.description, args.task, args.prompt]) {
-    if (typeof value === "string" && value.trim()) return [value.trim()];
-  }
-  return activity.detail?.trim() ? [activity.detail.trim()] : [];
-}
-
-function taskModels(activity: ToolActivity) {
-  const args = activity.arguments ?? {};
-  if (Array.isArray(args.tasks)) {
-    return args.tasks.map((value) =>
-      typeof value === "object" && value != null
-        ? String((value as Record<string, unknown>).model ?? "").trim() || undefined
-        : undefined,
-    );
-  }
-  return typeof args.model === "string" && args.model.trim() ? [args.model.trim()] : [];
-}
-
-function fallbackTask(activity: ToolActivity) {
-  return activity.title || tr(settingStore.language, "subagent.executeTask");
-}
-
-function shortTaskTitle(prompt: string | undefined | null, index: number) {
-  const lines = (prompt ?? "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const heading = lines.find((line) => /^#{1,6}\s+/.test(line));
-  const source = heading ?? lines[0] ?? "";
-  const cleaned = source
-    .replace(/^#{1,6}\s+/, "")
-    .replace(/^(?:\u4efb\u52a1|task|assignment)\s*[:\uff1a-]\s*/i, "")
-    .replace(/[`*_~]/g, "")
-    .trim();
-  const prefix = `${tr(settingStore.language, "subagent.title")} ${index + 1}`;
-  const title = cleaned ? `${prefix} \u00b7 ${cleaned}` : prefix;
-  return title.length > 72 ? `${title.slice(0, 71)}...` : title;
-}
-
 function scrollTabs(event: WheelEvent) {
   const tabs = tabsRef.value;
   if (!tabs || tabs.scrollWidth <= tabs.clientWidth) return;
@@ -317,27 +217,8 @@ function toggleTaskDetails(entryId: string) {
   openTaskDetails.value = next;
 }
 
-function childGroups(parentActivityId: string) {
-  const groups = new Map<string, ToolActivity[]>();
-  for (const activity of props.allActivities) {
-    if (activity.parentActivityId !== parentActivityId) continue;
-    const key = activity.subagentId ?? "default";
-    const group = groups.get(key) ?? [];
-    group.push(activity);
-    groups.set(key, group);
-  }
-  return [...groups.values()];
-}
-
-function normalizeStatus(status: ToolActivity["status"]): AgentStatus {
-  return status === "error" ? "error" : status === "running" ? "running" : "done";
-}
-
-function messageStatus(status: AgentStatus): MessageStatus {
-  return status === "running" ? "streaming" : status === "error" ? "error" : "done";
-}
-
-function statusLabel(status: AgentStatus) {
+function statusLabel(status: SubagentPanelEntry["status"]) {
+  if (status === "cancelled") return tr(settingStore.language, "mascotState.cancelled");
   if (status === "running") return tr(settingStore.language, "subagent.running");
   if (status === "error") return tr(settingStore.language, "subagent.failed");
   return tr(settingStore.language, "subagent.done");

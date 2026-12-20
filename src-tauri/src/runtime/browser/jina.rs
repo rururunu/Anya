@@ -12,6 +12,7 @@ pub struct JinaReaderProvider {
     base_url: String,
     api_key: Option<String>,
     client: Client,
+    status: crate::runtime::web_status::WebStatus,
 }
 
 impl JinaReaderProvider {
@@ -29,6 +30,7 @@ impl JinaReaderProvider {
             base_url: base_url.into().trim_end_matches('/').into(),
             api_key,
             client,
+            status: Default::default(),
         })
     }
 }
@@ -71,15 +73,24 @@ impl BrowserProvider for JinaReaderProvider {
 
     fn read(&self, value: &str) -> Result<BrowserDocument, ToolError> {
         let url = validate_public_url(value)?;
+        self.status.check("Jina Reader")?;
         let mut request = self.client.get(format!("{}/{}", self.base_url, url));
         if let Some(api_key) = &self.api_key {
             request = request.bearer_auth(api_key);
         }
-        let markdown = request
+        let response = request
             .header("Accept", "text/markdown")
             .send()
-            .and_then(reqwest::blocking::Response::error_for_status)
-            .and_then(reqwest::blocking::Response::text)
+            .map_err(|error| {
+                ToolError::new(format!(
+                    "Jina Reader request failed: {}",
+                    error.without_url()
+                ))
+            })?;
+        let markdown = self
+            .status
+            .response("Jina Reader", response)?
+            .text()
             .map_err(|error| ToolError::new(format!("Jina Reader request failed: {error}")))?;
         let truncated = markdown.chars().count() > MAX_MARKDOWN_CHARS;
         Ok(BrowserDocument {

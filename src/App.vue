@@ -13,6 +13,7 @@
       </Suspense>
     </RouterView>
   </AppErrorBoundary>
+  <ChatImageMenu />
   <AppTooltipLayer />
 </template>
 
@@ -20,6 +21,7 @@
 import { RouterView } from "vue-router";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import AppErrorBoundary from "@/components/AppErrorBoundary.vue";
+import ChatImageMenu from "@/components/chat/ChatImageMenu.vue";
 import AppTooltipLayer from "@/components/ui/AppTooltipLayer.vue";
 
 const windowLabel = getCurrentWebviewWindow().label;

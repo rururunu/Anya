@@ -1,3 +1,5 @@
+pub(crate) mod scope;
+
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -11,8 +13,8 @@ use crate::core::tools::error::ToolError;
 use crate::core::tools::registry::ToolRegistry;
 
 const SUBAGENT_PROMPT: &str = include_str!("../../../../prompts/subagent.md");
-/// Hard cap on concurrent parallel sub-agents.
-const MAX_PARALLEL_SUBAGENTS: usize = 3;
+/// Per-call limit shared by the ordinary and DSH tools.
+pub(crate) const MAX_PARALLEL_SUBAGENTS: usize = 10;
 /// Parent-facing return budget; longer results spill to a workspace sidecar file.
 const SUBAGENT_RETURN_MAX_CHARS: usize = 6_000;
 
@@ -43,13 +45,31 @@ pub fn is_async_runtime_tool(name: &str) -> bool {
 
 /// Prefer awaiting on the current Tokio runtime (no nested `block_on` from `spawn_blocking`).
 /// Sync tools still reach this via [`block_on_tool_future`] for skills / legacy callers.
+pub(crate) fn agent_name_schema() -> Value {
+    json!({
+        "type": "string",
+        "description": "Choose a distinct, short name in the user's language for this agent based on its assignment. Use only letters, numbers, spaces, hyphens or underscores.",
+        "minLength": 1,
+        "maxLength": 24
+    })
+}
+
+// Only a short display label may enter the child's system message.
+fn agent_name(args: &Value) -> Option<&str> {
+    let name = args.get("name")?.as_str()?.trim();
+    (!name.is_empty()
+        && name.chars().count() <= 24
+        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')))
+        .then_some(name)
+}
+
 pub async fn run_subagent(
     ctx: &ToolContext,
     prompt: &str,
     read_only: bool,
     model: Option<&str>,
 ) -> Result<String, ToolError> {
-    run_subagent_with_scope(ctx, prompt, read_only, model, None).await
+    run_subagent_with_scope(ctx, prompt, read_only, model, None, None).await
 }
 
 async fn run_subagent_with_scope(
@@ -58,6 +78,7 @@ async fn run_subagent_with_scope(
     read_only: bool,
     model: Option<&str>,
     in_scope_paths: Option<&[String]>,
+    name: Option<&str>,
 ) -> Result<String, ToolError> {
     if !ctx.can_spawn_subagent() {
         return Err(ToolError::new("subagent depth limit reached"));
@@ -71,17 +92,70 @@ async fn run_subagent_with_scope(
     let mut prompt_context = ctx.clone();
     prompt_context.provider = Some(Arc::clone(&provider));
     let full_prompt = build_subagent_prompt(&prompt_context, prompt, in_scope_paths);
-    execute_child(
+    let result = execute_child(
         provider,
         ctx.provider.clone(),
         registry,
-        child,
+        child.clone(),
         full_prompt,
         prompt,
         read_only,
         ctx.subagent_id.clone(),
+        name,
     )
-    .await
+    .await;
+    finish_run(&child, 0, result)
+}
+
+// A child can finish before its siblings, without any tool calls, or after a
+// recoverable tool failure. Persist its own outcome alongside the parent turn.
+fn finish_run(
+    child: &ToolContext,
+    slot: usize,
+    result: Result<String, ToolError>,
+) -> Result<String, ToolError> {
+    let Some(parent) = &child.parent_activity_id else {
+        return result;
+    };
+    let result = child.ensure_not_cancelled().and(result);
+    let (state, body) = match &result {
+        Ok(answer) => ("done", answer.clone()),
+        Err(error) if error.is_cancelled() => ("cancelled", error.to_string()),
+        Err(error) => ("error", error.to_string()),
+    };
+    let session_id = child.root_session_id().to_owned();
+    let message_id = child.assistant_message_id.clone();
+    let activity = crate::core::runtime::ToolActivity {
+        id: format!("{parent}:run:{slot}"),
+        subagent_id: child.subagent_id.clone(),
+        parent_activity_id: Some(parent.clone()),
+        tool_name: "subagent_result".into(),
+        title: "Subagent result".into(),
+        kind: "subagent_result".into(),
+        arguments: Some(json!({"slot": slot, "state": state})),
+        detail: None,
+        result: Some(body.clone()),
+        preview: None,
+        status: if result.is_ok() { "done" } else { "error" }.into(),
+        success: result.is_ok(),
+    };
+    child.conversation.upsert_tool_activity(&session_id, &message_id, activity.clone());
+    child.event_bus.emit(BusEvent::ToolFinished {
+        session_id,
+        message_id,
+        activity_id: activity.id,
+        subagent_id: activity.subagent_id,
+        parent_activity_id: activity.parent_activity_id,
+        tool_name: activity.tool_name,
+        title: activity.title,
+        kind: activity.kind,
+        detail: None,
+        arguments: activity.arguments.unwrap_or_default(),
+        result: body,
+        preview: None,
+        success: activity.success,
+    });
+    result
 }
 
 pub fn run_subagent_sync(
@@ -89,16 +163,7 @@ pub fn run_subagent_sync(
     prompt: &str,
     read_only: bool,
 ) -> Result<String, ToolError> {
-    run_subagent_sync_with_model(ctx, prompt, read_only, None)
-}
-
-fn run_subagent_sync_with_model(
-    ctx: &ToolContext,
-    prompt: &str,
-    read_only: bool,
-    model: Option<&str>,
-) -> Result<String, ToolError> {
-    block_on_tool_future(run_subagent(ctx, prompt, read_only, model))
+    block_on_tool_future(run_subagent(ctx, prompt, read_only, None))
 }
 
 fn model_token(args: &Value) -> Option<String> {
@@ -178,6 +243,8 @@ pub async fn run_parallel_subagents(
         )));
     }
 
+    let scopes = scope::WriteScope::plan(ctx, &tasks)?;
+    let has_writers = scopes.iter().any(Option::is_some);
     let registry = ctx
         .registry
         .clone()
@@ -185,7 +252,7 @@ pub async fn run_parallel_subagents(
 
     let mut jobs = Vec::with_capacity(tasks.len());
     let parent_subagent_id = ctx.subagent_id.clone();
-    for (idx, task) in tasks.into_iter().enumerate() {
+    for (idx, (task, scope)) in tasks.into_iter().zip(scopes).enumerate() {
         if !ctx.can_spawn_subagent() {
             return Err(ToolError::new("subagent depth limit reached"));
         }
@@ -199,11 +266,18 @@ pub async fn run_parallel_subagents(
                     .filter_map(|v| v.as_str().map(str::to_string))
                     .collect::<Vec<_>>()
             });
-        let child = ctx.child_subagent(&prompt);
+        let mut child = ctx.child_subagent(&prompt);
+        if let Some(id) = &mut child.subagent_id {
+            id.push_str(&format!("-slot-{idx}"));
+        }
         // Keep the real resolve error — do not collapse to "runtime unavailable".
         let provider = resolve_subagent_provider(ctx, model.as_deref());
         let fallback = ctx.provider.clone();
-        let registry = Arc::clone(&registry);
+        let registry = match &scope {
+            Some(scope) => Arc::new(registry.scoped_writer(Arc::clone(scope))),
+            None => Arc::clone(&registry),
+        };
+        child.registry = Some(Arc::clone(&registry));
         let parent_subagent_id = parent_subagent_id.clone();
         let handoff_ctx = ctx.clone();
         // Concurrent shared-gateway backends (e.g. Console Go) can 500 when hit
@@ -214,32 +288,46 @@ pub async fn run_parallel_subagents(
             if !stagger.is_zero() {
                 tokio::time::sleep(stagger).await;
             }
-            let result = match provider {
+            let result = match child.ensure_not_cancelled().and(provider) {
                 Ok(provider) => {
-                    let full = build_subagent_prompt(&handoff_ctx, &prompt, in_scope.as_deref());
+                    let mut full = build_subagent_prompt(&handoff_ctx, &prompt, in_scope.as_deref());
+                    if let Some(scope) = &scope {
+                        full.push_str("\n\n");
+                        full.push_str(&scope.instruction());
+                    }
                     execute_child(
                         provider,
                         fallback,
                         registry,
-                        child,
+                        child.clone(),
                         full,
                         &prompt,
-                        true,
+                        scope.is_none(),
                         parent_subagent_id,
+                        agent_name(&task),
                     )
                     .await
                 }
                 Err(error) => Err(error),
             };
-            (idx, result)
+            let touched = scope.map(|scope| scope.touched()).unwrap_or_default();
+            (idx, finish_run(&child, idx, result), touched)
         });
     }
 
     let mut ordered = join_all(jobs).await;
-    ordered.sort_by_key(|(idx, _)| *idx);
+    ordered.sort_by_key(|(idx, _, _)| *idx);
 
+    ctx.ensure_not_cancelled()?;
+    let all_failed = ordered.iter().all(|(_, result, _)| result.is_err());
     let mut formatted = Vec::new();
-    for (idx, result) in ordered {
+    if has_writers {
+        let touched: std::collections::BTreeSet<_> =
+            ordered.iter().flat_map(|(_, _, paths)| paths).collect();
+        formatted.push(format!("{}{}\nVerify these files after integration. Failed tasks may have written partial changes.",
+            PARALLEL_PATHS, json!(touched)));
+    }
+    for (idx, result, _) in ordered {
         match result {
             Ok(body) => formatted.push(format!("### Task {}\n{body}", idx + 1)),
             Err(error) => formatted.push(format!(
@@ -249,7 +337,11 @@ pub async fn run_parallel_subagents(
             )),
         }
     }
-    Ok(formatted.join("\n\n"))
+    let report = formatted.join("\n\n");
+    if all_failed {
+        return Err(ToolError::new(report));
+    }
+    Ok(report)
 }
 
 async fn execute_child(
@@ -261,6 +353,7 @@ async fn execute_child(
     description: &str,
     read_only: bool,
     parent_subagent_id: Option<String>,
+    name: Option<&str>,
 ) -> Result<String, ToolError> {
     let dsh_parent = child
         .provider
@@ -268,7 +361,8 @@ async fn execute_child(
         .is_some_and(|provider| provider.uses_dsh_tools());
     // Request-level recovery retains completed tools; restarting a writable dsh
     // child would lose that boundary and could apply the same mutation twice.
-    let can_restart_child = read_only || !(dsh_parent || provider.uses_dsh_tools());
+    let can_restart_child = read_only
+        || (registry.write_scope.is_none() && !(dsh_parent || provider.uses_dsh_tools()));
     let subagent_id = child
         .subagent_id
         .clone()
@@ -291,6 +385,7 @@ async fn execute_child(
         child.clone(),
         full_prompt.clone(),
         read_only,
+        name,
     )
     .await;
     // The per-request HTTP retry already absorbs isolated 429/500s, but a
@@ -298,25 +393,31 @@ async fn execute_child(
     // every attempt within that short window. Give the whole child one more
     // independent run after backing off, before accepting the failure.
     if can_restart_child
+        && !child.is_cancelled()
         && result
             .as_ref()
             .err()
             .is_some_and(is_transient_provider_error)
     {
         tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
-        result = AgentRunner::run_subagent(
-            Arc::clone(&provider),
-            Arc::clone(&registry),
-            child.clone(),
-            full_prompt.clone(),
-            read_only,
-        )
-        .await;
+        result = if child.is_cancelled() {
+            Err(ToolError::cancelled())
+        } else {
+            AgentRunner::run_subagent(
+                Arc::clone(&provider),
+                Arc::clone(&registry),
+                child.clone(),
+                full_prompt.clone(),
+                read_only,
+                name,
+            )
+            .await
+        };
     }
-    if can_restart_child && result.as_ref().err().is_some_and(is_unservable_model_error) {
+    if can_restart_child && !child.is_cancelled() && result.as_ref().err().is_some_and(is_unservable_model_error) {
         if let Some(fallback) = fallback {
             result =
-                AgentRunner::run_subagent(fallback, registry, child, full_prompt, read_only).await;
+                AgentRunner::run_subagent(fallback, registry, child, full_prompt, read_only, name).await;
         }
     }
 
@@ -463,8 +564,20 @@ fn normalize_subagent_markdown(answer: &str) -> String {
     body
 }
 
+const PARALLEL_PATHS: &str = "[Parallel files written] ";
+
+/// Batch metadata comes from successful file commits, including partially failed batches.
+pub(crate) fn parallel_paths(body: &str) -> Option<Vec<String>> {
+    let line = body.lines().next()?;
+    let line = line.strip_prefix("tool error: ").unwrap_or(line);
+    serde_json::from_str(line.strip_prefix(PARALLEL_PATHS)?).ok()
+}
+
 /// Paths listed under `### Touched paths` in a sub-agent return body.
 pub fn extract_touched_paths_from_subagent_result(body: &str) -> Vec<String> {
+    if let Some(paths) = parallel_paths(body) {
+        return paths;
+    }
     let mut paths = Vec::new();
     let mut in_section = false;
     for line in body.lines() {
@@ -535,6 +648,7 @@ pub async fn execute_async_tool(
                 read_only,
                 model.as_deref(),
                 in_scope.as_deref(),
+                agent_name(&args),
             )
             .await
         }
@@ -633,13 +747,15 @@ impl Tool for RunSubagentTool {
 Usage:
 - Delegate bounded work that benefits from isolation; keep tightly coupled edits on the parent.
 - Set read_only=true for research, exploration, review, or verification.
-- Prefer run_subagents_parallel when up to 3 independent read-only tasks can run concurrently."
+- Give each child a short, distinct name based on its assignment.
+- Prefer run_parallel_subagents when up to 10 independent tasks can run concurrently. Assign scoped_write only to disjoint implementation work."
     }
     fn parameters_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
                 "description": { "type": "string" },
+                "name": agent_name_schema(),
                 "prompt": { "type": "string" },
                 "model": { "type": "string", "description": "Coordinator-selected exact model ID. Required by policy when multi-model collaboration is enabled; otherwise optional." },
                 "read_only": { "type": "boolean", "default": false, "description": "Restrict the child agent to read-only tools" },
@@ -656,7 +772,9 @@ Usage:
         let prompt = args["prompt"].as_str().unwrap_or("");
         let read_only = args["read_only"].as_bool().unwrap_or(false);
         let model = model_token(&args);
-        run_subagent_sync_with_model(ctx, prompt, read_only, model.as_deref())
+        block_on_tool_future(run_subagent_with_scope(
+            ctx, prompt, read_only, model.as_deref(), None, agent_name(&args),
+        ))
     }
 }
 
@@ -667,30 +785,18 @@ impl Tool for RunParallelSubagentsTool {
         "run_parallel_subagents"
     }
     fn description(&self) -> &str {
-        "Run up to 3 independent bounded read-only tasks concurrently when parallelism helps. Use for independent research/review slices; keep sequential or write-heavy work on the parent or run_subagent. Failures surface per-task with Conclusion/Evidence."
+        "Run up to 10 independent tasks concurrently. Default read_only. Give each implementer mode=scoped_write and non-overlapping writable_paths. Keep shared files, integration and final tests on the parent. Check for partial edits on failure."
     }
     fn parameters_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "tasks": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "prompt": { "type": "string" },
-                            "model": { "type": "string", "description": "Coordinator-selected exact model ID for this task. Required by policy when multi-model collaboration is enabled; otherwise optional." }
-                        },
-                        "required": ["prompt"]
-                    }
-                }
+                "tasks": scope::tasks_schema(true)
             },
             "required": ["tasks"]
         })
     }
-    fn read_only(&self) -> bool {
-        true
-    }
+    // A batch may write. Keep separate batches serial, and never retry one as a read.
     fn execute(&self, ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         let tasks = args["tasks"].as_array().cloned().unwrap_or_default();
         block_on_tool_future(run_parallel_subagents(ctx, tasks))
@@ -722,8 +828,16 @@ mod tests {
         async fn stream(
             &self,
             _request: ChatRequest,
-            _tx: mpsc::Sender<StreamEvent>,
+            tx: mpsc::Sender<StreamEvent>,
         ) -> Result<(), ProviderError> {
+            tx.send(StreamEvent::TurnComplete {
+                content: "Finished test assignment".into(),
+                reasoning: None,
+                tool_calls: vec![],
+                finish_reason: Some("stop".into()),
+            })
+            .await
+            .unwrap();
             Ok(())
         }
     }
@@ -756,6 +870,25 @@ mod tests {
             cancelled: Arc::new(AtomicBool::new(false)),
         };
         (ctx, db_path)
+    }
+
+    #[tokio::test]
+    async fn ordinary_parallel_batch_accepts_ten_and_rejects_eleven() {
+        let (ctx, db_path) = test_ctx(Some(Arc::new(StubProvider)));
+        let schema = RunParallelSubagentsTool.parameters_schema();
+        assert_eq!(schema["properties"]["tasks"]["maxItems"], 10);
+        assert!(RunParallelSubagentsTool.description().contains("up to 10"));
+        assert!(RunSubagentTool.description().contains("up to 10"));
+        let task = json!({"prompt": "Inspect one independent module"});
+        let error = run_parallel_subagents(&ctx, vec![task.clone(); 11])
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("limit is 10; got 11"));
+        let result = run_parallel_subagents(&ctx, vec![task; 10]).await.unwrap();
+        assert_eq!(result.matches("Finished test assignment").count(), 10);
+        assert!(result.contains("### Task 10"));
+        drop(ctx);
+        let _ = std::fs::remove_file(db_path);
     }
 
     #[test]

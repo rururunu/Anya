@@ -257,6 +257,9 @@ fn build_title(tool_name: &str, args: &Value) -> String {
         "share_to_companion" => "Share file".into(),
         "share_preview_url" => "Share preview URL".into(),
         "generate_image" => {
+            if let Some(items) = args["prompts"].as_array() {
+                return format!("Generate {} images",items.len());
+            }
             let prompt = truncate(args["prompt"].as_str().unwrap_or("").trim(), 80);
             if prompt.is_empty() {
                 "Generate image".into()

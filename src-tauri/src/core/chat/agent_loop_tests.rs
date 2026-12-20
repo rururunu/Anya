@@ -290,7 +290,7 @@ async fn transient_retry_is_bounded_and_only_applies_to_reads() {
         let (ctx, db) = make_ctx(tools.registry());
         let mut executor = super::agent_loop::tools::ToolExecutor::new(tools, 12_000);
         let result = executor
-            .execute_tools_serial(&[tool_call("retry", "flaky_tool")], &ctx, &ctx.cancelled)
+            .execute_batch(&[tool_call("retry", "flaky_tool")], &ctx, &ctx.cancelled)
             .await
             .unwrap();
         assert_eq!(
@@ -302,15 +302,19 @@ async fn transient_retry_is_bounded_and_only_applies_to_reads() {
         executor.set_allowed_tools(Vec::<String>::new());
         let calls = [tool_call("hidden", "flaky_tool")];
         let serial = executor
-            .execute_tools_serial(&calls, &ctx, &ctx.cancelled)
+            .execute_batch(&calls, &ctx, &ctx.cancelled)
             .await
             .unwrap();
         let parallel = executor
-            .execute_tools_parallel(&calls, &ctx, &ctx.cancelled)
+            .execute_batch(
+                &[tool_call("one", "flaky_tool"), tool_call("two", "flaky_tool")],
+                &ctx,
+                &ctx.cancelled,
+            )
             .await
             .unwrap();
         assert!(!serial[0].success);
-        assert!(!parallel[0].success);
+        assert!(parallel.iter().all(|item| !item.success));
         assert_eq!(attempts.load(Ordering::SeqCst), previous_attempts);
         drop(ctx);
         let _ = std::fs::remove_file(db);
@@ -1162,6 +1166,150 @@ async fn cancellation_during_tool_stops_before_next_provider_turn() {
     assert!(matches!(result, Err(ProviderError::Cancelled)));
     assert_eq!(provider.scripts.lock().unwrap().len(), 1);
     let _ = std::fs::remove_file(db);
+}
+
+#[tokio::test]
+async fn mixed_batch_bounds_concurrency_and_preserves_barriers() {
+    use super::agent_loop::tools::{ToolExecutor, MAX_PARALLEL_TOOLS};
+    let peak = Arc::new(AtomicUsize::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::new(AtomicUsize::new(0));
+    let mut registry = ToolRegistry::new();
+    for (name, read_only) in [("scan", true), ("boundary", false)] {
+        registry.register(Arc::new(CountingTool {
+            name,
+            read_only,
+            counter: counter.clone(),
+            parallel_peak: peak.clone(),
+            active: active.clone(),
+            payload: name.into(),
+        }));
+    }
+    let tools = Arc::new(ToolManager::new(registry));
+    let (ctx, db) = make_ctx(tools.registry());
+    let mut executor = ToolExecutor::new(tools, 12000);
+    let mut calls: Vec<_> = (0..9).map(|i| tool_call(&i.to_string(), "scan")).collect();
+    calls.insert(2, tool_call("stop", "boundary"));
+    assert_eq!(executor.group_len(&calls, &ctx), 2);
+    assert_eq!(executor.group_len(&calls[2..], &ctx), 1);
+    assert_eq!(executor.group_len(&calls[3..], &ctx), MAX_PARALLEL_TOOLS);
+    let started = std::time::Instant::now();
+    let mut serial = Vec::new();
+    for call in &calls {
+        serial.extend(
+            executor
+                .execute_batch(std::slice::from_ref(call), &ctx, &ctx.cancelled)
+                .await
+                .unwrap(),
+        );
+    }
+    let baseline = started.elapsed();
+    assert_eq!(peak.swap(0, Ordering::SeqCst), 1);
+    assert_eq!(counter.swap(0, Ordering::SeqCst), calls.len());
+    let started = std::time::Instant::now();
+    let results = executor
+        .execute_batch(&calls, &ctx, &ctx.cancelled)
+        .await
+        .unwrap();
+    let observed = peak.load(Ordering::SeqCst);
+    eprintln!(
+        "mixed batch: serial={baseline:?}, grouped={:?}, peak={observed}",
+        started.elapsed()
+    );
+    assert!(results
+        .iter()
+        .map(|o| (&o.result, o.success))
+        .eq(serial.iter().map(|o| (&o.result, o.success))));
+    assert!((2..=MAX_PARALLEL_TOOLS).contains(&observed));
+    assert_eq!(counter.load(Ordering::SeqCst), calls.len());
+    assert!(results
+        .iter()
+        .map(|o| &o.call_id)
+        .eq(calls.iter().map(|c| &c.id)));
+    ctx.cancelled.store(true, Ordering::Relaxed);
+    assert!(executor
+        .execute_batch(&calls, &ctx, &ctx.cancelled)
+        .await
+        .is_err());
+    assert_eq!(counter.load(Ordering::SeqCst), calls.len());
+    drop(ctx);
+    let _ = std::fs::remove_file(db);
+}
+
+#[tokio::test]
+async fn mixed_batch_native_writes_and_readback_in_both_modes() {
+    use super::agent_loop::tools::ToolExecutor;
+    use serde_json::json;
+    for dsh in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let (mut ctx, db) = make_ctx(Arc::new(ToolRegistry::new()));
+        ctx.workspace_root = root.path().to_owned();
+        let tools = Arc::new(ToolManager::new(crate::core::tools::default_registry(
+            ctx.conversation.clone(),
+            ctx.event_bus.clone(),
+        )));
+        let tools = if dsh {
+            Arc::new(tools.dsh_contract())
+        } else {
+            tools
+        };
+        ctx.registry = Some(tools.registry());
+        let mut executor = ToolExecutor::new(tools, 12000);
+        let (write, read, key) = if dsh {
+            ("write", "read", "file_path")
+        } else {
+            ("write_file", "read_file", "path")
+        };
+        let put = |id: &str, path: &str| {
+            tool_call_args(
+                id,
+                write,
+                &json!({(key):path, "content":format!("payload-{id}")}).to_string(),
+            )
+        };
+        let get = |id: &str, path: &str| tool_call_args(id, read, &json!({(key):path}).to_string());
+        let calls = [
+            put("a", "a.txt"),
+            put("b", "b.txt"),
+            get("c", "a.txt"),
+            get("d", "b.txt"),
+        ];
+        assert_eq!(executor.group_len(&calls, &ctx), 2);
+        assert_eq!(executor.group_len(&calls[2..], &ctx), 2);
+        for path in ["./a.txt", "a.txt/child", "../x", ".git/test", " .//a.txt "] {
+            assert_eq!(
+                executor.group_len(&[calls[0].clone(), put("x", path)], &ctx),
+                1
+            );
+        }
+        #[cfg(windows)]
+        assert_eq!(
+            executor.group_len(&[calls[0].clone(), put("x", "A.TXT")], &ctx),
+            1
+        );
+        for name in ["run_shell", "bash", "pwsh", "apply_patch", "unknown"] {
+            assert_eq!(
+                executor.group_len(&[tool_call("x", name), calls[0].clone()], &ctx),
+                1
+            );
+        }
+        let results = executor
+            .execute_batch(&calls, &ctx, &ctx.cancelled)
+            .await
+            .unwrap();
+        for outcome in &results {
+            assert!(
+                outcome.success,
+                "dsh={dsh} {}: {}",
+                outcome.tool_name, outcome.result
+            );
+        }
+        assert_eq!(results.len(), 4);
+        assert!(results[2].result.contains("payload-a"));
+        assert!(results[3].result.contains("payload-b"));
+        drop(ctx);
+        let _ = std::fs::remove_file(db);
+    }
 }
 
 #[tokio::test]

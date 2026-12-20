@@ -90,6 +90,31 @@ mod tests {
     }
 
     #[test]
+    fn yielded_job_is_owned_and_stopped_without_cancelling_turn() {
+        let (ctx, _) = test_context();
+        let store = ShellJobStore::new();
+        let id = store
+            .spawn_background(
+                "Start-Sleep -Seconds 8".into(),
+                None,
+                ctx.cancelled.clone(),
+                Some(ctx.clone()),
+            )
+            .unwrap();
+        assert_eq!(store.yield_or_finish(&ctx, &id, 0).unwrap(), id);
+        let mut other = ctx.clone();
+        other.session_id.push_str("-other");
+        assert!(store.read_page(&other, &id, None, None, None).is_err());
+        assert!(store.kill(&other, &id).is_err());
+        let stopped = store.kill(&ctx, &id).unwrap();
+        assert!(stopped.starts_with("status: done\nexit_code: Some(-1)"));
+        let status = store.yield_or_finish(&ctx, &id, 5000).unwrap();
+        assert!(status.starts_with("exit_code: -1"), "{status}");
+        assert!(!ctx.is_cancelled());
+        assert!(store.read_page(&ctx, &id, None, None, None).is_err());
+    }
+
+    #[test]
     fn background_job_is_registered_before_waiter_runs() {
         let store = ShellJobStore::new();
         let id = store
@@ -139,6 +164,7 @@ mod tests {
 
     #[test]
     fn background_output_is_readable_before_process_exits() {
+        let (context, _db_path) = test_context();
         let store = ShellJobStore::new();
         let id = store
             .spawn_background(
@@ -151,7 +177,9 @@ mod tests {
 
         let deadline = Instant::now() + Duration::from_secs(3);
         let running = loop {
-            let status = store.read_output_limited(&id, None, None).expect("read");
+            let status = store
+                .read_page(&context, &id, None, None, None)
+                .expect("read");
             if status.contains("first") {
                 break status;
             }
@@ -162,7 +190,9 @@ mod tests {
 
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
-            let status = store.read_output_limited(&id, None, None).expect("read");
+            let status = store
+                .read_page(&context, &id, None, None, None)
+                .expect("read");
             if status.contains("status: done") {
                 assert!(status.contains("first"));
                 assert!(status.contains("second"));
@@ -454,7 +484,9 @@ mod tests {
         let (context, db_path) = test_context();
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
-            let status = store.read_output_limited(&id, None, None).expect("read");
+            let status = store
+                .read_page(&context, &id, None, None, None)
+                .expect("read");
             if status.contains("status: done") {
                 assert!(status.contains("done"), "missing final output: {status}");
                 assert!(

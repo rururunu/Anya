@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use futures_util::future::join_all;
+use futures_util::{stream, StreamExt};
 
 use crate::core::ai::provider::ProviderError;
 use crate::core::chat::limits::truncate_tool_output;
@@ -18,9 +18,9 @@ use tracing::Instrument;
 use super::post_edit_verify::VerificationQueue;
 use super::types::{now_millis, StartedTool, ToolOutcome};
 
-/// Runs tool calls for one step, either serially (default, needed when any
-/// call is non-read-only) or in parallel (only when every call in the batch
-/// is read-only), and turns each dispatch into a [`ToolOutcome`].
+pub(crate) const MAX_PARALLEL_TOOLS: usize = 4;
+
+/// Execute contiguous groups in request order. Never move a read across a write.
 pub struct ToolExecutor {
     tools: Arc<ToolManager>,
     tool_output_max_chars: usize,
@@ -60,154 +60,180 @@ impl ToolExecutor {
         Ok(())
     }
 
-    /// Parallel execution is only safe when every call in the batch is
-    /// read-only; a single mutating call forces the serial path so ordering
-    /// and side effects stay predictable.
-    pub fn should_run_parallel(&self, tool_calls: &[ToolCallPayload]) -> bool {
-        tool_calls.len() > 1
-            && tool_calls
-                .iter()
-                .all(|call| self.tools.is_read_only(&call.name))
+    pub(crate) fn group_len(&self, calls: &[ToolCallPayload], ctx: &ToolContext) -> usize {
+        use crate::core::tools::{agent::scope, tool_approval::shared_tool_approval_store};
+        use crate::models::settings::ToolApprovalMode;
+
+        if calls.len() < 2 {
+            return calls.len();
+        }
+        let candidates = calls.iter().take(MAX_PARALLEL_TOOLS);
+        let reads = candidates
+            .clone()
+            .take_while(|call| self.tools.is_read_only(&call.name))
+            .count();
+        if reads > 0 {
+            return reads;
+        }
+
+        // Hooks can rewrite destinations or depend on the preceding write.
+        let registry = self.tools.registry();
+        let mut paths = Vec::new();
+        for call in candidates {
+            let Some(key) = registry
+                .get(&call.name)
+                .and_then(|tool| tool.single_write_path_key())
+            else {
+                break;
+            };
+            if paths.is_empty()
+                && (shared_tool_approval_store().mode_for_session(ctx.root_session_id())
+                    == ToolApprovalMode::Ask
+                    || (!self.tools.is_dsh()
+                        && scope::current(ctx).is_none()
+                        && crate::core::plugins::shared_runtime().has_agent_hooks()))
+            {
+                break;
+            }
+            let Some(target) = serde_json::from_str::<serde_json::Value>(&call.arguments)
+                .ok()
+                .and_then(|args| {
+                    scope::independent_target(&ctx.workspace_root, args[key].as_str()?, &paths)
+                })
+            else {
+                break;
+            };
+            paths.push(target);
+        }
+        paths.len().max(1)
     }
 
-    pub async fn execute_tools_serial(
+    pub async fn execute_batch(
         &mut self,
-        tool_calls: &[ToolCallPayload],
-        tool_ctx: &ToolContext,
+        mut calls: &[ToolCallPayload],
+        base: &ToolContext,
         cancelled: &Arc<AtomicBool>,
     ) -> Result<Vec<ToolOutcome>, ProviderError> {
-        let mut outcomes = Vec::with_capacity(tool_calls.len());
-        for call in tool_calls {
-            if cancelled.load(Ordering::Relaxed) {
+        let started = std::time::Instant::now();
+        let mut outcomes = Vec::with_capacity(calls.len());
+        let mut groups = 0;
+        let peak = AtomicUsize::new(0);
+        while !calls.is_empty() {
+            if cancelled.load(Ordering::Relaxed) || base.is_cancelled() {
                 return Err(ProviderError::cancelled());
             }
-            let effective = crate::core::tools::dsh::worktree::context(tool_ctx)
+            // A preceding call may have switched worktrees.
+            let ctx = crate::core::tools::dsh::worktree::context(base)
                 .map_err(|error| ProviderError::message(error.to_string()))?;
-            let outcome = self.execute_one_tool(call, &effective).await?;
+            let (group, remaining) = calls.split_at(self.group_len(calls, &ctx));
+            let results = self.execute_group(group, &ctx, cancelled, &peak).await?;
             self.verification
-                .entry(effective.workspace_root.clone())
+                .entry(ctx.workspace_root.clone())
                 .or_default()
-                .record(std::slice::from_ref(&outcome), &effective.workspace_root);
-            outcomes.push(outcome);
+                .record(&results, &ctx.workspace_root);
+            outcomes.extend(results);
+            calls = remaining;
+            groups += 1;
         }
+        tracing::info!(target: "peek.tool", calls = outcomes.len(), groups, peak_in_flight = peak.load(Ordering::Relaxed),
+            dsh = self.tools.is_dsh(), elapsed_ms = started.elapsed().as_millis() as u64,
+            "tool batch finished");
         Ok(outcomes)
     }
 
-    pub async fn execute_tools_parallel(
-        &mut self,
+    async fn execute_group(
+        &self,
         tool_calls: &[ToolCallPayload],
         tool_ctx: &ToolContext,
         cancelled: &Arc<AtomicBool>,
+        peak: &AtomicUsize,
     ) -> Result<Vec<ToolOutcome>, ProviderError> {
-        if cancelled.load(Ordering::Relaxed) {
-            return Err(ProviderError::cancelled());
-        }
-
         // Emit "running" UI events on the agent task before dispatching workers.
         let prepared: Vec<_> = tool_calls
             .iter()
             .map(|call| self.begin_tool_activity(call, tool_ctx))
             .collect();
 
-        let jobs = prepared.into_iter().map(|started| {
-            let tools = Arc::clone(&self.tools);
-            let mut execution_context = tool_ctx.clone();
-            execution_context.parent_activity_id = Some(started.activity_id.clone());
-            let tool_name = started.tool_name.clone();
-            let hooked = self.ensure_available(&started.tool_name).and_then(|()| {
-                if self.tools.is_dsh() {
-                    Ok(started.args.clone())
-                } else {
-                    crate::core::plugins::before_tool(&started.tool_name, started.args.clone())
+        let active = &AtomicUsize::new(0);
+        let mut width = tool_calls.len();
+        let jobs: Vec<_> = prepared
+            .into_iter()
+            .map(|started| {
+                let tools = Arc::clone(&self.tools);
+                let mut execution_context = tool_ctx.clone();
+                execution_context.parent_activity_id = Some(started.activity_id.clone());
+                let tool_name = started.tool_name.clone();
+                let hooked = self.ensure_available(&started.tool_name).and_then(|()| {
+                    if self.tools.is_dsh()
+                        || crate::core::tools::agent::scope::current(tool_ctx).is_some()
+                    {
+                        Ok(started.args.clone())
+                    } else {
+                        crate::core::plugins::before_tool(&started.tool_name, started.args.clone())
+                    }
+                });
+                // A plugin could have become active since planning.
+                if width > 1
+                    && !tools.is_read_only(&tool_name)
+                    && hooked.as_ref().is_ok_and(|args| args != &started.args)
+                {
+                    width = 1;
                 }
-            });
-            let max_chars = self.tool_output_max_chars;
-            async move {
-                let tool_args = match hooked {
-                    Ok(args) => args,
-                    Err(error) => return (started, Err(error), max_chars),
-                };
-                let span = tracing::info_span!(
-                    target: "peek.tool",
-                    "tool_dispatch",
-                    tool = %tool_name,
-                    call_id = %started.call_id,
-                    session_id = %execution_context.session_id,
-                );
-                tracing::debug!(parent: &span, "tool start");
-                let execution =
-                    dispatch_with_read_retry(&tools, &execution_context, &tool_name, tool_args)
-                        .instrument(span.clone())
-                        .await;
-                tracing::debug!(parent: &span, success = execution.is_ok(), "tool done");
-                (started, execution, max_chars)
-            }
-        });
 
-        let finished = join_all(jobs).await;
-        if cancelled.load(Ordering::Relaxed) {
-            return Err(ProviderError::cancelled());
-        }
+                async move {
+                    let tool_args = match hooked {
+                        Ok(args) => args,
+                        Err(error) => return (started, Err(error), std::time::Instant::now()),
+                    };
+                    let span = tracing::info_span!(
+                        target: "peek.tool",
+                        "tool_dispatch",
+                        tool = %tool_name,
+                        call_id = %started.call_id,
+                        session_id = %execution_context.session_id,
+                    );
+                    tracing::debug!(parent: &span, "tool start");
+                    if cancelled.load(Ordering::Relaxed) || execution_context.is_cancelled() {
+                        return (
+                            started,
+                            Err(ToolError::cancelled()),
+                            std::time::Instant::now(),
+                        );
+                    }
+                    let in_flight = active.fetch_add(1, Ordering::Relaxed) + 1;
+                    peak.fetch_max(in_flight, Ordering::Relaxed);
+                    let execution =
+                        dispatch_with_read_retry(&tools, &execution_context, &tool_name, tool_args)
+                            .instrument(span.clone())
+                            .await;
+                    active.fetch_sub(1, Ordering::Relaxed);
+                    tracing::debug!(parent: &span, success = execution.is_ok(), "tool done");
+                    (started, execution, std::time::Instant::now())
+                }
+            })
+            .collect();
+
+        // Complete out of order, but publish outcomes in the model’s original order.
+        let finished: Vec<_> = stream::iter(jobs).buffered(width).collect().await;
         let mut outcomes = Vec::with_capacity(finished.len());
-        for (started, execution, max_chars) in finished {
-            outcomes.push(self.finish_tool_activity(started, execution, tool_ctx, max_chars));
-        }
-        self.verification
-            .entry(tool_ctx.workspace_root.clone())
-            .or_default()
-            .record(&outcomes, &tool_ctx.workspace_root);
-        Ok(outcomes)
-    }
-
-    async fn execute_one_tool(
-        &self,
-        call: &ToolCallPayload,
-        tool_ctx: &ToolContext,
-    ) -> Result<ToolOutcome, ProviderError> {
-        let span = tracing::info_span!(
-            target: "peek.tool",
-            "tool_dispatch",
-            tool = %call.name,
-            call_id = %call.id,
-            session_id = %tool_ctx.session_id,
-        );
-        tracing::debug!(parent: &span, "tool start");
-
-        let started = self.begin_tool_activity(call, tool_ctx);
-        let tools = Arc::clone(&self.tools);
-        let mut execution_context = tool_ctx.clone();
-        execution_context.parent_activity_id = Some(started.activity_id.clone());
-        let tool_name = started.tool_name.clone();
-        let tool_args = match self.ensure_available(&started.tool_name).and_then(|()| {
-            if self.tools.is_dsh() {
-                Ok(started.args.clone())
-            } else {
-                crate::core::plugins::before_tool(&started.tool_name, started.args.clone())
-            }
-        }) {
-            Ok(args) => args,
-            Err(error) => {
-                return Ok(self.finish_tool_activity(
-                    started,
-                    Err(error),
-                    tool_ctx,
-                    self.tool_output_max_chars,
-                ));
-            }
-        };
-        let execution = dispatch_with_read_retry(&tools, &execution_context, &tool_name, tool_args)
-            .instrument(span.clone())
-            .await;
-        tracing::debug!(parent: &span, success = execution.is_ok(), "tool done");
-        if tool_ctx.is_cancelled()
-            || execution
+        let mut aborted = cancelled.load(Ordering::Relaxed) || tool_ctx.is_cancelled();
+        for (started, execution, finished_at) in finished {
+            aborted |= execution
                 .as_ref()
                 .err()
-                .is_some_and(ToolError::is_cancelled)
-        {
+                .is_some_and(ToolError::is_cancelled);
+            outcomes.push(self.finish_tool_activity(
+                started,
+                execution,
+                tool_ctx,
+                self.tool_output_max_chars,
+                finished_at,
+            ));
+        }
+        if aborted {
             return Err(ProviderError::cancelled());
         }
-        Ok(self.finish_tool_activity(started, execution, tool_ctx, self.tool_output_max_chars))
+        Ok(outcomes)
     }
 
     fn begin_tool_activity(&self, call: &ToolCallPayload, tool_ctx: &ToolContext) -> StartedTool {
@@ -252,6 +278,7 @@ impl ToolExecutor {
                 preview: tool_preview.clone(),
             });
         StartedTool {
+            started_at: std::time::Instant::now(),
             call_id: call.id.clone(),
             tool_name: call.name.clone(),
             activity_id,
@@ -267,11 +294,13 @@ impl ToolExecutor {
         execution: Result<String, ToolError>,
         tool_ctx: &ToolContext,
         max_chars: usize,
+        finished_at: std::time::Instant,
     ) -> ToolOutcome {
         let user_denied = execution
             .as_ref()
             .err()
             .is_some_and(ToolError::is_user_denied);
+        let category = execution.as_ref().err().map(ToolError::category);
         let (raw_result, success) = match execution {
             Ok(value) => {
                 let success = !matches!(started.tool_name.as_str(), "pwsh" | "bash" | "job_output")
@@ -291,6 +320,9 @@ impl ToolExecutor {
                         "wait_for_shell" | "read_shell_output"
                     ) && value.starts_with("status: done")
                         && !super::post_edit_verify::shell_exit_code_ok(&value));
+                let success = success
+                    && !(started.tool_name == "generate_image"
+                        && value.starts_with("Image batch: 0/"));
                 (value, success)
             }
             Err(error) => (
@@ -298,13 +330,40 @@ impl ToolExecutor {
                     "tool error: {error}\n[Recovery] {}",
                     serde_json::json!({
                         "category":error.category(), "retryable": error.category() == crate::core::tools::error::ErrorCategory::Transient,
-                        "next_action":error.category().guidance()
+                        "next_action":error.category().guidance(), "retry_after_secs":error.retry_after_secs
                     })
                 ),
                 false,
             ),
         };
-        let mut result = preserve_tool_output(&tool_ctx.workspace_root, &raw_result, max_chars);
+        let shell = matches!(
+            started.tool_name.as_str(),
+            "run_shell" | "read_shell_output" | "wait_for_shell" | "pwsh" | "bash" | "job_output"
+        );
+        let mut result =
+            preserve_tool_output(&tool_ctx.workspace_root, &raw_result, max_chars, shell);
+        // A long batch report can exceed the preview budget before its first newline.
+        // Keep the authoritative file list intact for parent verification and replay.
+        if matches!(
+            started.tool_name.as_str(),
+            "run_parallel_subagents" | "subagent"
+        ) && crate::core::tools::agent::parallel_paths(&raw_result).is_some()
+            && crate::core::tools::agent::parallel_paths(&result).is_none()
+        {
+            result.insert_str(
+                0,
+                &format!("{}\n", raw_result.lines().next().unwrap_or_default()),
+            );
+        }
+        tracing::info!(
+            target: "peek.tool", tool = %started.tool_name,
+            mode = if self.tools.is_dsh() { "dsh" } else { "anya" },
+            duration_ms = finished_at.duration_since(started.started_at).as_millis() as u64,
+            success, error_category = ?category,
+            output_bytes = raw_result.len(), returned_bytes = result.len(),
+            truncated = raw_result.chars().count() > max_chars,
+            "tool completed"
+        );
         if self.tools.is_dsh() {
             result = result.replace(
                 "; read_file for omitted evidence.",
@@ -313,7 +372,9 @@ impl ToolExecutor {
         }
         // Keep delivery metadata complete for cards and restart replay, even
         // when the model-facing tool output is clipped or spilled.
-        let activity_result = if started.tool_name == "present" && success {
+        let activity_result = if (started.tool_name == "present" && success)
+            || started.tool_name == "generate_image"
+        {
             raw_result.clone()
         } else {
             result.clone()
@@ -356,7 +417,7 @@ impl ToolExecutor {
                 result: activity_result,
                 success,
             });
-        if !self.tools.is_dsh() {
+        if !self.tools.is_dsh() && crate::core::tools::agent::scope::current(tool_ctx).is_none() {
             crate::core::plugins::after_tool(&started.tool_name, success, &result);
         }
         ToolOutcome {
@@ -391,13 +452,72 @@ async fn dispatch_with_read_retry(
     tools.dispatch_async(ctx, name, args).await
 }
 
+/// Preserve actionable diagnostics that head/tail truncation would discard.
+fn diagnostic_lines(raw: &str, budget: usize) -> String {
+    let mut out = String::new();
+    let mut seen = HashSet::new();
+    for line in raw.lines() {
+        let line = line.trim();
+        let lower = line
+            .chars()
+            .take(256)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if ![
+            "error:",
+            "error[",
+            "error ts",
+            "failed ",
+            "fail ",
+            "panic",
+            "exception:",
+            "traceback ",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+            || !seen.insert(line)
+        {
+            continue;
+        }
+        if out.is_empty() {
+            out.push_str("\n[Selected diagnostic lines from command output]\n");
+        }
+        out.extend(line.chars().take(300));
+        out.push('\n');
+        if seen.len() >= 10 || out.chars().count() >= budget {
+            break;
+        }
+    }
+    out.chars().take(budget).collect()
+}
+
+#[test]
+fn diagnostics_are_bounded_and_deduplicated() {
+    let value = diagnostic_lines(
+        "building\nerror[E004]: missing\nerror[E004]: missing\nerror TS1234: mismatch",
+        200,
+    );
+    assert_eq!(value.matches("missing").count(), 1);
+    assert!(value.contains("TS1234"));
+    assert!(!value.contains("building"));
+}
+
 /// Keep the complete result addressable after context truncation. Never build
 /// artifact paths from model-controlled tool names, session IDs or arguments.
-fn preserve_tool_output(workspace: &std::path::Path, raw: &str, max_chars: usize) -> String {
-    let preview = truncate_tool_output(raw, max_chars);
+pub(super) fn preserve_tool_output(
+    workspace: &std::path::Path,
+    raw: &str,
+    max_chars: usize,
+    shell: bool,
+) -> String {
     if raw.chars().count() <= max_chars {
-        return preview;
+        return raw.to_owned();
     }
+    let highlights = if shell && max_chars >= 2000 {
+        diagnostic_lines(raw, max_chars / 4)
+    } else {
+        String::new()
+    };
     let save = || -> std::io::Result<String> {
         let root = workspace.canonicalize()?;
         let dir = root.join(".anya").join("tool-results");
@@ -418,18 +538,41 @@ fn preserve_tool_output(workspace: &std::path::Path, raw: &str, max_chars: usize
         std::fs::write(root.join(&relative), raw)?;
         Ok(relative)
     };
-    match save() {
-        Ok(path) => {
-            let reference = format!("\n[Full tool output saved: {path}; read_file for omitted evidence.]");
-            format!("{}{}", truncate_tool_output(raw, max_chars.saturating_sub(reference.chars().count())), reference)
+    let reference = match save() {
+        Ok(path) => format!("\n[Full tool output saved: {path}; read_file for omitted evidence.]"),
+        Err(_) => "\n[Could not save full tool output. Rerun with a narrower query.]".to_owned(),
+    };
+    let budget =
+        max_chars.saturating_sub(reference.chars().count() + highlights.chars().count() + 48);
+    let mut preview = truncate_tool_output(raw, budget);
+    if !highlights.is_empty() {
+        // Retain both the initial status header and terminal exit line.
+        if let Some(index) = preview.find("\n\u{2026}[truncated ") {
+            preview.insert_str(index, &highlights);
         }
-        Err(error) => format!("{preview}\n[Could not save full tool output: {error}; rerun with a narrower query if omitted evidence is needed.]"),
     }
+    preview.push_str(&reference);
+    preview
 }
 
 #[cfg(test)]
 mod output_tests {
     use super::*;
+    #[test]
+    fn long_shell_log_retains_diagnostics_and_status() {
+        let root = std::env::temp_dir().join(format!("anya-log-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let filler = "x".repeat(5000);
+        let raw = format!("start\n{filler}\nerror[E123]: critical\n{filler}\n[exit code: 0]");
+        let result = preserve_tool_output(&root, &raw, 2000, true);
+        assert!(result.starts_with("start"));
+        assert!(result.contains("error[E123]: critical"));
+        assert!(result.contains("[exit code: 0]\n[Full tool output saved:"));
+        assert!(result.chars().count() <= 2000);
+        assert!(super::super::post_edit_verify::dsh_exit_ok(&result));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn truncated_output_has_a_retrievable_complete_artifact() {
         let root = std::env::temp_dir().join(format!("anya-output-{}", uuid::Uuid::new_v4()));
@@ -439,7 +582,7 @@ mod output_tests {
             + "CRITICAL MIDDLE EVIDENCE"
             + &"y".repeat(1000)
             + "TAIL";
-        let result = preserve_tool_output(&root, &raw, 100);
+        let result = preserve_tool_output(&root, &raw, 100, false);
         assert!(result.contains("Full tool output saved:"));
         let path = std::fs::read_dir(root.join(".anya/tool-results"))
             .unwrap()

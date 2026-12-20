@@ -35,6 +35,7 @@ pub struct ImageGenRequest {
     pub quality: String,
     pub n: u8,
     pub reference_images: Vec<Vec<u8>>,
+    pub mask: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -59,6 +60,7 @@ impl Default for ImageGenRequest {
             quality: "auto".into(),
             n: 1,
             reference_images: Vec::new(),
+            mask: None,
         }
     }
 }
@@ -369,6 +371,14 @@ fn generate_one_blocking(
     settings: &AppSettings,
     request: &ImageGenRequest,
 ) -> Result<Vec<GeneratedImage>, String> {
+    generate_one_cancellable(settings,request,&||false)
+}
+
+pub(crate) fn generate_one_cancellable(
+    settings: &AppSettings,
+    request: &ImageGenRequest,
+    cancelled:&dyn Fn()->bool,
+) -> Result<Vec<GeneratedImage>, String> {
     let model = if request.model.trim().is_empty() {
         DEFAULT_IMAGE_MODEL.to_string()
     } else {
@@ -390,6 +400,7 @@ fn generate_one_blocking(
             std::thread::sleep(Duration::from_millis(delay_ms));
         }
         for (model_idx, active_model) in candidate_models.iter().enumerate() {
+            if cancelled() { return Err("Cancelled".into()); }
             let send_result = if request.reference_images.is_empty() {
                 client
                     .post(&endpoint.url)
@@ -541,6 +552,13 @@ fn build_images_edits_form(
             .mime_str(mime)
             .map_err(|error| format!("invalid reference image: {error}"))?;
         form = form.part(field, part);
+    }
+    if let Some(mask) = &request.mask {
+        let part = reqwest::blocking::multipart::Part::bytes(mask.clone())
+            .file_name("mask.png")
+            .mime_str("image/png")
+            .map_err(|error| error.to_string())?;
+        form = form.part("mask", part);
     }
     Ok(form)
 }

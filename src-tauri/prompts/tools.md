@@ -35,11 +35,11 @@ Batch independent calls; sequence dependent calls and writes followed by checks.
 
 Use `manage_custom_theme` to create, update, apply, list, delete, or set backgrounds for Anya themes; it persists settings and reloads live. Do not edit application CSS or crawl AppData for theme customization.
 
+For new themes, follow Anya's built-in light or dark styling unless the user requests a different treatment. Use closely spaced neutral tones, one accent, readable text, a soft borderless user bubble and transparent assistant replies. Inherit typography, spacing, radii, shadows and icons. Create and update activate immediately. For revisions, use the existing ID and send only changed tokens.
+
 Themes support independent region colors through `tokens`: `--peek-bg` (window), `--peek-sidebar` (sidebar/chrome tint), `--peek-list-bg` (conversation), `--peek-surface` (cards/dialogs), `--peek-composer-fill` (composer), `--peek-interaction-fill` (interaction cards), `--peek-input-bg` (fields), and `--peek-user-bubble-bg` / `--peek-user-bubble-text` (user messages). Pass the actual region tokens when creating layered palettes; keep text readable on each surface.
 
 User messages and the bottom composer have separate background, text, and border colors: `--peek-user-bubble-bg`, `--peek-user-bubble-text`, `--peek-user-bubble-border` versus `--peek-composer-fill`, `--peek-composer-text`, `--peek-composer-border`. Their focus borders use `--peek-user-bubble-border-focus` and `--peek-composer-border-focus`. Set both groups explicitly when the user requests different colors for these two areas.
-
-
 
 For screenshots and images use the successful tool's exact saved path, e.g. `![Preview](<path:C:/actual/output.png>)`. Use relative paths only for files saved under the session working directory. If saving failed, report it.
 

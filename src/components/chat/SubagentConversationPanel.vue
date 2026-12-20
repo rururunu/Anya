@@ -2,7 +2,7 @@
   <div class="subagent-conversation">
     <header class="subagent-conversation-header">
       <div class="subagent-identity">
-        <SubagentIcon :status="entry?.status ?? 'running'" :size="15" />
+        <SubagentAvatar v-if="entry" :entry-id="entry.entryId" :size="22" />
         <div class="subagent-identity-copy">
           <strong :title="entry?.title">{{ entry?.title }}</strong>
           <span v-if="entry?.model" class="subagent-model">{{ entry.model }}</span>
@@ -46,11 +46,12 @@
 </template>
 
 <script setup lang="ts">
+import SubagentAvatar from "./SubagentAvatar.vue";
 import { computed, watchEffect } from "vue";
 import AgentWorkDetails from "@/components/chat/AgentWorkDetails.vue";
 import Markdown from "@/components/chat/Markdown.vue";
-import SubagentIcon from "@/components/chat/SubagentIcon.vue";
 import {
+  subagentActivitiesForMessage,
   buildSubagentViewMessage,
   entryIdFromPanelSession,
   findSubagentEntry,
@@ -77,9 +78,7 @@ const entryId = computed(() => {
   return record.value?.entryId ?? entryIdFromPanelSession(props.sessionId) ?? "";
 });
 
-const parentActivities = computed(() =>
-  props.parentMessages.flatMap((message) => message.toolActivities ?? []),
-);
+const parentActivities = computed(() => props.parentMessages.flatMap(subagentActivitiesForMessage));
 
 const entry = computed(() => {
   if (!entryId.value) return null;
@@ -98,6 +97,7 @@ const viewMessage = computed(() => {
 
 const statusLabel = computed(() => {
   const status = entry.value?.status ?? "running";
+  if (status === "cancelled") return tr(props.language, "mascotState.cancelled");
   if (status === "running") return tr(props.language, "subagent.running");
   if (status === "error") return tr(props.language, "subagent.failed");
   return tr(props.language, "subagent.done");

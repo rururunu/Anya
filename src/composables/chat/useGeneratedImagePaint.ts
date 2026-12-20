@@ -3,7 +3,7 @@
  * Keeps canvas/pointer math out of the SFC so the card stays presentation-focused.
  */
 
-import { computed, nextTick, ref, type Ref } from "vue";
+import { computed, getCurrentScope, nextTick, onScopeDispose, ref, type Ref } from "vue";
 import type { NormalizedStroke } from "@/services/chat/imageEditReference";
 import { hasUsableStrokes } from "@/services/chat/imageEditReference";
 
@@ -71,6 +71,15 @@ export function useGeneratedImagePaint(options: UseGeneratedImagePaintOptions = 
   let activeStroke: NormalizedStroke | null = null;
   let imageEl: HTMLImageElement | null = null;
   let paintCanvasEl: HTMLCanvasElement | null = null;
+  let observer: ResizeObserver | undefined;
+
+  function detachStage() {
+    observer?.disconnect();
+    observer = undefined;
+    imageEl = null;
+    paintCanvasEl = null;
+  }
+  if (getCurrentScope()) onScopeDispose(detachStage);
 
   async function startSelect(source: string) {
     selectingSource.value = source;
@@ -78,8 +87,7 @@ export function useGeneratedImagePaint(options: UseGeneratedImagePaintOptions = 
     activeStroke = null;
     pointerId = null;
     await nextTick();
-    const stage = customStageRef?.value ?? document.querySelector(STAGE_SELECTOR);
-    if (stage instanceof HTMLElement) bindStage(stage);
+    refreshPaintCanvas();
   }
 
   function cancelSelect() {
@@ -87,8 +95,7 @@ export function useGeneratedImagePaint(options: UseGeneratedImagePaintOptions = 
     strokes.value = [];
     activeStroke = null;
     pointerId = null;
-    imageEl = null;
-    paintCanvasEl = null;
+    detachStage();
   }
 
   function clearStrokes() {
@@ -101,8 +108,15 @@ export function useGeneratedImagePaint(options: UseGeneratedImagePaintOptions = 
     const img = stage.querySelector("img");
     const canvas = stage.querySelector("canvas");
     if (!(img instanceof HTMLImageElement) || !(canvas instanceof HTMLCanvasElement)) return;
-    imageEl = img;
-    paintCanvasEl = canvas;
+    if (imageEl !== img || paintCanvasEl !== canvas) {
+      detachStage();
+      imageEl = img;
+      paintCanvasEl = canvas;
+      if (typeof ResizeObserver !== "undefined") {
+        observer = new ResizeObserver(syncPaintCanvas);
+        observer.observe(img);
+      }
+    }
     syncPaintCanvas();
   }
 
@@ -123,8 +137,7 @@ export function useGeneratedImagePaint(options: UseGeneratedImagePaintOptions = 
       canvas.width = width;
       canvas.height = height;
     }
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
+    // CSS tracks the image during the expand transition. Only resize the bitmap here.
     redrawPaintCanvas();
   }
 
@@ -248,7 +261,7 @@ export function useGeneratedImagePaint(options: UseGeneratedImagePaintOptions = 
   }
 
   function refreshPaintCanvas() {
-    const stage = customStageRef?.value ?? document.querySelector(STAGE_SELECTOR);
+    const stage = customStageRef ? customStageRef.value : document.querySelector(STAGE_SELECTOR);
     if (stage instanceof HTMLElement) bindStage(stage);
   }
 

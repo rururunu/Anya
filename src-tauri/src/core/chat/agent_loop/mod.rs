@@ -18,7 +18,9 @@
 //! - [`tools`]: serial/parallel tool dispatch and tool-activity UI events.
 
 pub mod challenge;
+pub(crate) mod review;
 pub mod failure;
+pub(crate) mod fast;
 pub mod mid_turn_compact;
 pub mod post_edit_verify;
 pub mod soft_inject;

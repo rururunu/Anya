@@ -60,10 +60,27 @@ pub struct EvalMetrics {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub token_usage_reported: bool,
+    pub usage_calls: usize,
+    pub cache_usage_calls: usize,
+    pub cached_input_tokens: u64,
     pub tool_calls: usize,
     pub failed_tool_calls: usize,
     pub repeated_tool_calls: usize,
     pub user_interventions: usize,
+}
+
+fn cached_input(usage: &Value, input: u64) -> Option<u64> {
+    // Some compatible endpoints emit zero in one field and the count in the other.
+    let hit = usage["prompt_cache_hit_tokens"]
+        .as_u64()
+        .max(usage["prompt_tokens_details"]["cached_tokens"].as_u64());
+    let miss = usage["prompt_cache_miss_tokens"].as_u64();
+    match (hit, miss) {
+        (Some(h), Some(m)) if input.checked_sub(h) != Some(m) => None,
+        (Some(h), _) => (h <= input).then_some(h),
+        (None, Some(m)) => input.checked_sub(m),
+        _ => None,
+    }
 }
 
 pub struct LiveProvider {
@@ -159,6 +176,7 @@ impl AIProvider for LiveProvider {
     ) -> Result<(), ProviderError> {
         if let Ok(mut metrics) = self.metrics.lock() {
             metrics.model_calls += 1;
+            metrics.token_usage_reported = false;
         }
         let response = self
             .client
@@ -179,9 +197,19 @@ impl AIProvider for LiveProvider {
             .await
             .map_err(|_| ProviderError::message("invalid evaluation provider JSON"))?;
         if let Ok(mut metrics) = self.metrics.lock() {
-            metrics.token_usage_reported |= value["usage"].is_object();
-            metrics.input_tokens += value["usage"]["prompt_tokens"].as_u64().unwrap_or(0);
-            metrics.output_tokens += value["usage"]["completion_tokens"].as_u64().unwrap_or(0);
+            if let (Some(input), Some(output)) = (
+                value["usage"]["prompt_tokens"].as_u64(),
+                value["usage"]["completion_tokens"].as_u64(),
+            ) {
+                if let Some(hit) = cached_input(&value["usage"], input) {
+                    metrics.cache_usage_calls += 1;
+                    metrics.cached_input_tokens += hit;
+                }
+                metrics.usage_calls += 1;
+                metrics.input_tokens += input;
+                metrics.output_tokens += output;
+                metrics.token_usage_reported = metrics.usage_calls == metrics.model_calls;
+            }
         }
         tx.send(parse_completion(&value)?)
             .await
@@ -193,6 +221,34 @@ impl AIProvider for LiveProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cache_usage_distinguishes_zero_unknown_and_inconsistent_counts() {
+        assert_eq!(cached_input(&json!({}), 10), None);
+        assert_eq!(
+            cached_input(&json!({"prompt_cache_hit_tokens":0}), 10),
+            Some(0)
+        );
+        assert_eq!(
+            cached_input(&json!({"prompt_cache_miss_tokens":3}), 10),
+            Some(7)
+        );
+        assert_eq!(
+            cached_input(&json!({"prompt_tokens_details":{"cached_tokens":6}}), 10),
+            Some(6)
+        );
+        assert_eq!(
+            cached_input(&json!({"prompt_cache_hit_tokens":11}), 10),
+            None
+        );
+        assert_eq!(
+            cached_input(
+                &json!({"prompt_cache_hit_tokens":7,"prompt_cache_miss_tokens":4}),
+                10
+            ),
+            None
+        );
+    }
+
     #[test]
     fn parses_real_tool_calls_and_rejects_malformed_responses() {
         let event = parse_completion(&json!({"choices":[{"message":{"content":null,"tool_calls":[{"id":"1","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]})).unwrap();
@@ -264,7 +320,7 @@ mod tests {
                     }
                     _ => json!({"content":"Created and read back answer.txt."}),
                 };
-                let body = json!({"choices":[{"message":message,"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":7}}).to_string();
+                let body = json!({"choices":[{"message":message,"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":7,"prompt_cache_hit_tokens":8}}).to_string();
                 write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
             }
         });
@@ -293,6 +349,8 @@ mod tests {
         assert_eq!(metrics.model_calls, 3);
         assert_eq!(metrics.tool_calls, 2);
         assert_eq!(metrics.input_tokens, 33);
+        assert_eq!(metrics.cache_usage_calls, 3);
+        assert_eq!(metrics.cached_input_tokens, 24);
         assert_eq!(metrics.output_tokens, 21);
         std::fs::remove_dir_all(root).unwrap();
     }

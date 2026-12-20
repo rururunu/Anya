@@ -1,3 +1,4 @@
+import { Bot } from "@lucide/vue";
 import type { Component } from "vue";
 import ClaudeIcon from "@/components/icons/ClaudeIcon.vue";
 import DeepSeekIcon from "@/components/icons/DeepSeekIcon.vue";
@@ -263,7 +264,22 @@ export function formatModelDisplayName(
   return id;
 }
 
-/** Primary label for model pickers and the chat input badge. */
+type ModelIdentity = Pick<ChatModelInfo, "id" | "provider" | "displayName">;
+
+export function getFullModelDisplayLabel(model: ModelIdentity): string {
+  const name = model.displayName?.trim();
+  const short = formatModelDisplayName(model.id, model.provider);
+  if (!name || (short !== model.id && name.toLowerCase() === short.toLowerCase())) {
+    return model.id.trim();
+  }
+  return name;
+}
+
+export function getModelPickerIcon(model: ModelIdentity): Component {
+  return getModelIcon(model) ?? getProviderIcon(model.provider) ?? Bot;
+}
+
+/** Compact label for surfaces with limited space. */
 export function getModelDisplayLabel(
   model: Pick<ChatModelInfo, "id" | "provider" | "displayName">,
 ): string {

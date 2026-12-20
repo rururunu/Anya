@@ -3,7 +3,7 @@
 mod chat_history;
 mod discovery;
 mod files;
-mod image_gen;
+pub(crate) mod image_gen;
 mod memory_tools;
 mod misc;
 mod plugin;
@@ -46,6 +46,7 @@ pub fn register_all(
     }
 
     reg!(ReadFileTool);
+    reg!(crate::core::chat::ReviewChanges);
     reg!(crate::core::tools::present::PresentTool);
     reg!(discovery::SearchToolsTool);
     reg!(ListFolderTool);

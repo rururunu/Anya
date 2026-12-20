@@ -8,13 +8,14 @@
 
 Product home: [../README.md](../README.md)
 
-Appearance customization: [Theme editor](./themes.md).
+Appearance customization: [Custom themes](./themes.md).
 
 These pages are the maintainer map — start at the root README for the product story, then open the guide that matches your task.
 
 | Document                                                       | Audience                      | When to open it                                                                                                                    |
 | -------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | [Architecture overview](./architecture-overview.md)            | Contributors                  | Layers, process topology, chat composer and overlay, theme image storage, updates, Companion gateway, persistence, module map      |
+| [Fast mode](./fast-mode.md)                                    | Users / contributors          | The lightning switch, request rewrite, and parallel tool dispatch                                                                  |
 | [Plugin system](./plugin-system.md)                            | Plugin authors / contributors | Tech choices, motivation, architecture, runtime flow, contract primitives, dev tutorial, API reference                             |
 | [Computer use](./computer-use.md)                              | Contributors / users          | Built-in Windows desktop control through the DeepSeek helper, plus the workbench PowerShell terminal                               |
 | [Office workflows](./office.md)                                | Users / contributors          | Saved-file skills, bundled JavaScript runtime, packaging and validation limits                                                     |

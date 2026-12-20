@@ -12,7 +12,7 @@ to locate code paths and reason about change impact.
 |             |                                                    |
 | ----------- | -------------------------------------------------- |
 | **Product** | Anya — Hand your work & questions to Anya anytime. |
-| **Version** | v0.3.1                                             |
+| **Version** | v0.3.7                                             |
 | **Runtime** | Tauri 2 (WebView2 + Rust)                          |
 | **UI**      | Vue 3 · Vite · Pinia · TypeScript                  |
 | **Domain**  | Rust (`src-tauri/src`)                             |
@@ -418,7 +418,7 @@ sequenceDiagram
       SM->>CM: append_work_timeline_text
       SM-->>FE: chat-delta / chat-reasoning / chat-status
       opt tool_calls non-empty
-        R->>T: execute serial or parallel
+        R->>T: execute ordered groups of up to four calls
         T->>CM: upsert_tool_activity (+ timeline Tool)
         T-->>FE: tool-started / tool-finished
         R->>R: append tool results to messages
@@ -473,7 +473,7 @@ commands/chat.rs::chat
           → AgentRunner::run
               → agent_loop::collect_stream_turn
               → AIProvider::stream
-              → agent_loop::tools::{execute_serial, execute_parallel}
+              → agent_loop::tools::ToolExecutor::execute_batch
               → agent_loop::{challenge, mid_turn_compact, post_edit_verify, soft_inject, failure}
 ```
 
@@ -517,6 +517,12 @@ stateDiagram-v2
 Tool schemas for the turn are **frozen on the first provider step** (`AgentRunner`
 keeps the initial `focused_schemas` `Arc`). Rebuilding `tools` mid-turn would
 invalidate provider prefix caches (especially DeepSeek disk cache).
+
+### Fast mode and tool execution
+
+The main runner reads the global setting at startup. Before each provider call or retry, `agent_loop::fast::prepare` edits only the outgoing copy. It keeps the first full tool result and replaces subsequent identical results of at least 512 bytes with numbered references. Conversation history, call IDs, and result order stay intact. Switching modes changes the system prompt and can reduce prefix reuse.
+
+Both tool paths use `ToolExecutor::execute_batch`. Each group contains up to four consecutive reads or independent native single-file writes. The runner resolves the worktree again for each group and keeps authorization checks and commit locks. See [Fast mode](./fast-mode.md).
 
 ### Agent and the image tag
 

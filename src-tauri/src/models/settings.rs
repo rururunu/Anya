@@ -485,6 +485,11 @@ pub struct AppSettings {
     pub chat_page_style: ChatPageStyle,
     #[serde(default)]
     pub overlay_page_style: ChatPageStyle,
+    #[serde(default)]
+    pub fast_mode: bool,
+    /// Use the dsh prompt and tools for DeepSeek models.
+    #[serde(default = "default_true")]
+    pub deepseek_dsh_enabled: bool,
     /// Allow the main agent to delegate work to user-selected models.
     #[serde(default)]
     pub multi_model_collaboration: bool,
@@ -675,6 +680,8 @@ pub struct AppSettingsPatch {
     pub agent_work_display: Option<AgentWorkDisplay>,
     pub chat_page_style: Option<ChatPageStyle>,
     pub overlay_page_style: Option<ChatPageStyle>,
+    pub fast_mode: Option<bool>,
+    pub deepseek_dsh_enabled: Option<bool>,
     pub multi_model_collaboration: Option<bool>,
     pub collaboration_models: Option<Vec<String>>,
     pub minimal_coding: Option<bool>,
@@ -752,6 +759,8 @@ impl Default for AppSettings {
             agent_work_display: AgentWorkDisplay::default(),
             chat_page_style: ChatPageStyle::default(),
             overlay_page_style: ChatPageStyle::Chat,
+            fast_mode: false,
+            deepseek_dsh_enabled: true,
             multi_model_collaboration: false,
             collaboration_models: Vec::new(),
             minimal_coding: false,
@@ -962,6 +971,10 @@ impl AppSettings {
             agent_work_display: patch.agent_work_display.unwrap_or(self.agent_work_display),
             chat_page_style: patch.chat_page_style.unwrap_or(self.chat_page_style),
             overlay_page_style: patch.overlay_page_style.unwrap_or(self.overlay_page_style),
+            fast_mode: patch.fast_mode.unwrap_or(self.fast_mode),
+            deepseek_dsh_enabled: patch
+                .deepseek_dsh_enabled
+                .unwrap_or(self.deepseek_dsh_enabled),
             multi_model_collaboration: patch
                 .multi_model_collaboration
                 .unwrap_or(self.multi_model_collaboration),
@@ -1077,6 +1090,21 @@ mod tests {
     }
 
     #[test]
+    fn deepseek_dsh_defaults_on_and_survives_settings_updates() {
+        let settings = AppSettings::default();
+        assert!(settings.deepseek_dsh_enabled);
+        let patch =
+            serde_json::from_value(serde_json::json!({"deepseekDshEnabled": false})).unwrap();
+        let saved = serde_json::to_value(settings.merge(patch)).unwrap();
+        assert_eq!(saved["deepseekDshEnabled"], false);
+        let loaded: AppSettings = serde_json::from_value(saved).unwrap();
+        assert!(!loaded.merge(Default::default()).deepseek_dsh_enabled);
+        let patch =
+            serde_json::from_value(serde_json::json!({"deepseekDshEnabled": true})).unwrap();
+        assert!(loaded.merge(patch).deepseek_dsh_enabled);
+    }
+
+    #[test]
     fn legacy_settings_default_to_hiding_reasoning() {
         let settings: AppSettings = serde_json::from_value(serde_json::json!({
             "colorScheme": "blue-black",
@@ -1091,6 +1119,7 @@ mod tests {
         assert!(!settings.show_cache_hit);
         assert!(!settings.show_token_budget);
         assert!(settings.continue_thinking_after_tools);
+        assert!(settings.deepseek_dsh_enabled);
         assert!(!settings.multi_model_collaboration);
         assert!(settings.collaboration_models.is_empty());
         assert!(!settings.minimal_coding);

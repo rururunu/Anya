@@ -130,13 +130,6 @@ function getContrastRatio(
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** Advisory only: never changes the author's palette. Unknown CSS colors are skipped. */
-export function themeColorContrast(foreground: string, background: string): number | null {
-  const fg = parseRgbColor(foreground);
-  const bg = parseRgbColor(background);
-  return fg && bg ? getContrastRatio(fg, bg) : null;
-}
-
 /** Mix two rgb colors with a weight for c1 (0..1). */
 function mixColors(
   c1: { r: number; g: number; b: number },
@@ -154,144 +147,65 @@ export function harmonizeCustomTheme(theme: CustomThemeConfig): Record<string, s
   const isDark = theme.mode === "dark";
   const tokens: Record<string, string> = { ...theme.tokens };
 
-  // 1. Resolve base background
-  const bgRaw = tokens["--peek-bg"] || (isDark ? "#141414" : "#f8f8f8");
-  tokens["--peek-bg"] = bgRaw;
-  const bgRgb =
-    parseRgbColor(bgRaw) || (isDark ? { r: 20, g: 20, b: 20 } : { r: 248, g: 248, b: 248 });
-
-  // 2. Resolve surfaces & sidebar
-  if (!tokens["--peek-sidebar"]) {
-    tokens["--peek-sidebar"] = isDark
-      ? mixColors(bgRgb, { r: 0, g: 0, b: 0 }, 0.85)
-      : mixColors(bgRgb, { r: 235, g: 235, b: 235 }, 0.9);
-  }
-  if (!tokens["--peek-surface"]) {
-    tokens["--peek-surface"] = isDark
-      ? mixColors(bgRgb, { r: 255, g: 255, b: 255 }, 0.88)
+  // Leave typography, geometry, shadows and state colors to themes.css.
+  const base = isDark ? "#151516" : "#f8f8f9";
+  tokens["--peek-bg"] ||= base;
+  const bg = parseRgbColor(tokens["--peek-bg"]) ?? parseRgbColor(base)!;
+  const white = { r: 255, g: 255, b: 255 };
+  const black = { r: 0, g: 0, b: 0 };
+  tokens["--peek-sidebar"] ||= theme.tokens?.["--peek-bg"]
+    ? mixColors(bg, black, isDark ? 0.72 : 0.972)
+    : isDark
+      ? "#0f0f10"
+      : "#f1f1f2";
+  tokens["--peek-surface"] ||= theme.tokens?.["--peek-bg"]
+    ? mixColors(bg, white, isDark ? 0.965 : 0.35)
+    : isDark
+      ? "#1d1d1f"
       : "#ffffff";
-  }
+  tokens["--peek-list-bg"] ||= tokens["--peek-surface"];
+  const list = parseRgbColor(tokens["--peek-list-bg"]) ?? bg;
+  tokens["--peek-composer-fill"] ||= isDark
+    ? mixColors(list, white, 0.982)
+    : tokens["--peek-list-bg"];
+  tokens["--peek-interaction-fill"] ||= tokens["--peek-composer-fill"];
+  tokens["--peek-input-bg"] ||= isDark
+    ? mixColors(list, white, 0.964)
+    : tokens["--peek-composer-fill"];
+  tokens["--peek-user-bubble-bg"] ||= isDark
+    ? mixColors(list, white, 0.937)
+    : mixColors(list, black, 0.934);
 
-  const surfaceRgb = parseRgbColor(tokens["--peek-surface"]) || bgRgb;
-
-  // 3. Resolve list and composer fill (prevents stark white patches in dark mode)
-  if (!tokens["--peek-list-bg"]) {
-    tokens["--peek-list-bg"] = isDark ? tokens["--peek-surface"] : "#ffffff";
+  // Only choose a contrasting foreground when the author omitted it.
+  function foreground(background: string, preferred: string) {
+    const color = parseRgbColor(background);
+    const text = parseRgbColor(preferred);
+    if (!color || !text || getContrastRatio(text, color) >= 4.5) return preferred;
+    return getContrastRatio(black, color) > getContrastRatio(white, color) ? "#000000" : "#ffffff";
   }
-  if (!tokens["--peek-composer-fill"]) {
-    tokens["--peek-composer-fill"] = isDark ? tokens["--peek-surface"] : tokens["--peek-list-bg"];
-  }
-  if (!tokens["--peek-interaction-fill"]) {
-    tokens["--peek-interaction-fill"] = tokens["--peek-composer-fill"];
-  }
-  if (!tokens["--peek-input-bg"]) {
-    tokens["--peek-input-bg"] = isDark ? tokens["--peek-surface"] : "#ffffff";
-  }
-  if (!tokens["--peek-user-bubble-bg"]) {
-    tokens["--peek-user-bubble-bg"] = isDark
-      ? mixColors(surfaceRgb, { r: 255, g: 255, b: 255 }, 0.85)
-      : "#ececec";
-  }
-
-  // 4. Fill missing colors only. Explicit author choices must survive unchanged.
-  const textRaw = tokens["--peek-text"];
-  if (!textRaw) {
-    tokens["--peek-text"] = isDark ? "#f1f5f9" : "#0f172a";
-  }
-
-  const mutedRaw = tokens["--peek-muted"];
-  if (!mutedRaw) {
-    tokens["--peek-muted"] = isDark ? "#94a3b8" : "#64748b";
-  }
-  if (!tokens["--peek-faint"]) {
-    tokens["--peek-faint"] = isDark ? "#64748b" : "#94a3b8";
-  }
-  if (!tokens["--peek-placeholder"]) {
-    tokens["--peek-placeholder"] = tokens["--peek-faint"];
-  }
-  if (!tokens["--peek-danger"]) {
-    tokens["--peek-danger"] = isDark ? "#e85d5d" : "#c42b1c";
-  }
-  if (!tokens["--peek-warning"]) {
-    tokens["--peek-warning"] = isDark ? "#d4a017" : "#8a6500";
-  }
-  if (!tokens["--peek-success"]) {
-    tokens["--peek-success"] = isDark ? "#5dba83" : "#18794e";
-  }
-  if (!tokens["--peek-info"]) {
-    tokens["--peek-info"] = isDark ? "#6cb6ff" : "#006ab1";
-  }
-  if (!tokens["--peek-shadow"]) {
-    tokens["--peek-shadow"] = isDark ? "rgb(0 0 0 / 48%)" : "rgb(0 0 0 / 18%)";
-  }
-
-  // User bubble text contrast
-  const bubbleBgRgb = parseRgbColor(tokens["--peek-user-bubble-bg"]) || surfaceRgb;
-  const bubbleLuminance = getRelativeLuminance(bubbleBgRgb.r, bubbleBgRgb.g, bubbleBgRgb.b);
-  if (!tokens["--peek-user-bubble-text"]) {
-    tokens["--peek-user-bubble-text"] = bubbleLuminance < 0.45 ? "#f8fafc" : "#0f172a";
-  }
-  if (!tokens["--peek-composer-text"]) {
-    const composerRgb = parseRgbColor(tokens["--peek-composer-fill"]) || surfaceRgb;
-    const luminance = getRelativeLuminance(composerRgb.r, composerRgb.g, composerRgb.b);
-    tokens["--peek-composer-text"] = luminance < 0.45 ? "#f8fafc" : "#0f172a";
-  }
-
-  // 5. Accent & Action Buttons
-  const accentRaw = tokens["--peek-accent"] || (isDark ? "#38bdf8" : "#2563eb");
-  tokens["--peek-accent"] = accentRaw;
-  const accentRgb =
-    parseRgbColor(accentRaw) || (isDark ? { r: 56, g: 189, b: 248 } : { r: 37, g: 99, b: 235 });
-  const accentLuminance = getRelativeLuminance(accentRgb.r, accentRgb.g, accentRgb.b);
-
-  if (!tokens["--peek-accent-fg"]) {
-    tokens["--peek-accent-fg"] = accentLuminance > 0.45 ? "#09090b" : "#ffffff";
-  }
+  tokens["--peek-text"] ||= foreground(tokens["--peek-list-bg"], isDark ? "#e8e8e8" : "#242424");
+  tokens["--peek-icon"] ||= theme.tokens?.["--peek-text"] || (isDark ? "#e0e0e0" : "#242424");
+  tokens["--peek-composer-text"] ||= foreground(
+    tokens["--peek-composer-fill"],
+    tokens["--peek-text"],
+  );
+  tokens["--peek-user-bubble-text"] ||= foreground(
+    tokens["--peek-user-bubble-bg"],
+    theme.tokens?.["--peek-text"] || (isDark ? "#f0f0f0" : "#1a1a1a"),
+  );
+  tokens["--peek-accent"] ||= isDark ? "#f5f5f5" : "#111111";
+  tokens["--peek-accent-fg"] ||= foreground(
+    tokens["--peek-accent"],
+    isDark ? "#151516" : "#ffffff",
+  );
+  tokens["--peek-focus"] ||= tokens["--peek-accent"];
   tokens["--peek-send-active-bg"] ||= tokens["--peek-accent"];
-  tokens["--peek-send-active-fg"] ||= tokens["--peek-accent-fg"];
+  tokens["--peek-send-active-fg"] ||= foreground(
+    tokens["--peek-send-active-bg"],
+    tokens["--peek-accent-fg"],
+  );
   tokens["--peek-primary-foreground"] ||= tokens["--peek-accent-fg"];
 
-  if (!tokens["--peek-send-bg"]) {
-    tokens["--peek-send-bg"] = isDark
-      ? mixColors(surfaceRgb, { r: 255, g: 255, b: 255 }, 0.88)
-      : "#e5e5e5";
-  }
-  if (!tokens["--peek-send-fg"]) {
-    tokens["--peek-send-fg"] = isDark ? "#d1d5db" : "#4b5563";
-  }
-  if (!tokens["--peek-row-active"]) {
-    tokens["--peek-row-active"] = isDark
-      ? mixColors(surfaceRgb, accentRgb, 0.82)
-      : mixColors({ r: 255, g: 255, b: 255 }, accentRgb, 0.88);
-  }
-
-  // 6. Icon Customization Tokens
-  if (!tokens["--peek-icon"]) {
-    tokens["--peek-icon"] = isDark ? "#e2e8f0" : "#334155";
-  }
-  if (!tokens["--peek-icon-muted"]) {
-    tokens["--peek-icon-muted"] = tokens["--peek-muted"];
-  }
-  if (!tokens["--peek-icon-accent"]) {
-    tokens["--peek-icon-accent"] = tokens["--peek-accent"];
-  }
-  if (!tokens["--peek-icon-glow"]) {
-    tokens["--peek-icon-glow"] = "none";
-  }
-
-  // 7. Borders & Composer
-  if (!tokens["--peek-border"]) {
-    tokens["--peek-border"] = isDark ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.14)";
-  }
-  if (!tokens["--peek-strong-border"]) {
-    tokens["--peek-strong-border"] = isDark ? "rgba(255, 255, 255, 0.18)" : "rgba(0, 0, 0, 0.22)";
-  }
-  if (!tokens["--peek-user-bubble-border"]) {
-    tokens["--peek-user-bubble-border"] = tokens["--peek-border"];
-  }
-  if (!tokens["--peek-user-bubble-shadow"]) {
-    tokens["--peek-user-bubble-shadow"] = "none";
-  }
   const hasAssistantCard =
     (tokens["--peek-assistant-bg"] && tokens["--peek-assistant-bg"] !== "transparent") ||
     (tokens["--peek-assistant-border"] && tokens["--peek-assistant-border"] !== "transparent") ||
@@ -301,29 +215,6 @@ export function harmonizeCustomTheme(theme: CustomThemeConfig): Record<string, s
   if (hasAssistantCard && !tokens["--chat-reply-inset"]) {
     tokens["--chat-reply-inset"] = "0px";
   }
-  if (!tokens["--peek-composer-border"]) {
-    tokens["--peek-composer-border"] = isDark
-      ? "color-mix(in srgb, var(--peek-text) 12%, transparent)"
-      : "color-mix(in srgb, var(--peek-text) 9%, transparent)";
-  }
-  if (!tokens["--peek-composer-border-focus"]) {
-    tokens["--peek-composer-border-focus"] = tokens["--peek-composer-border"];
-  }
-  if (!tokens["--peek-composer-shadow"]) {
-    tokens["--peek-composer-shadow"] = "none";
-  }
-  if (!tokens["--peek-composer-shadow-focus"]) {
-    tokens["--peek-composer-shadow-focus"] = "none";
-  }
-  if (!tokens["--workbench-glass-fill"]) {
-    tokens["--workbench-glass-fill"] =
-      `color-mix(in srgb, ${tokens["--peek-sidebar"]} var(--workbench-glass-opacity, 82%), transparent)`;
-  }
-  if (!tokens["--workbench-glass-fill-covering"]) {
-    tokens["--workbench-glass-fill-covering"] =
-      `color-mix(in srgb, ${tokens["--peek-sidebar"]} 98%, transparent)`;
-  }
-
   return tokens;
 }
 

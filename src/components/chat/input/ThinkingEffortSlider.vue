@@ -4,22 +4,29 @@
     :class="inline ? 'inline' : 'command-list'"
     :style="sliderStyle"
     data-tauri-drag-region="false"
-    role="slider"
-    :aria-label="title"
-    :aria-valuemin="0"
-    :aria-valuemax="maxIndex"
-    :aria-valuenow="index"
-    :aria-valuetext="currentLabel"
-    tabindex="0"
-    @keydown="onKeydown"
     @wheel="onWheel"
   >
     <span v-if="inline" class="thinking-slider-title">{{ title }}</span>
-    <div v-else class="thinking-slider-heading">{{ title }}</div>
+    <div v-else class="thinking-slider-heading">
+      <strong class="thinking-level">{{ previewLabel }}</strong>
+      <div v-if="$slots.headingAction" class="thinking-action">
+        <slot name="headingAction" />
+      </div>
+      <slot name="model" />
+    </div>
     <div
       class="thinking-slider-hit"
+      role="slider"
+      :aria-label="title"
+      :aria-valuemin="0"
+      :aria-valuemax="maxIndex"
+      :aria-valuenow="index"
+      :aria-valuetext="currentLabel"
+      tabindex="0"
+      @keydown="onKeydown"
       @pointerdown.stop.prevent="onPointerDown"
       @pointermove="onPointerMove"
+      @pointerleave="hoverIndex = null"
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
     >
@@ -30,23 +37,12 @@
             v-for="(_, tickIndex) in options"
             :key="tickIndex"
             class="thinking-slider-stop"
-            :class="{ reached: tickIndex <= index }"
+            :class="{ reached: tickIndex <= index, preview: hoverIndex === tickIndex }"
             :style="{ left: tickLeft(tickIndex) }"
           />
           <div class="thinking-slider-thumb" :class="{ dragging }" />
         </div>
       </div>
-    </div>
-    <div v-if="!inline" class="thinking-slider-labels">
-      <span
-        v-for="(option, optionIndex) in options"
-        :key="option.id"
-        :class="{ selected: optionIndex === index }"
-        @mousedown.prevent
-        @click="selectIndex(optionIndex)"
-      >
-        {{ option.label }}
-      </span>
     </div>
     <span v-if="inline" class="thinking-slider-value">{{ currentLabel }}</span>
   </div>
@@ -72,6 +68,7 @@ const emit = defineEmits<{
 
 const dragging = ref(false);
 const dragIndex = ref(0);
+const hoverIndex = ref<number | null>(null);
 
 const index = computed(() => {
   if (dragging.value) return dragIndex.value;
@@ -83,10 +80,15 @@ const maxIndex = computed(() => Math.max(props.options.length - 1, 0));
 
 const currentLabel = computed(() => props.options[index.value]?.label ?? "");
 
+const previewLabel = computed(() =>
+  hoverIndex.value === null || dragging.value
+    ? currentLabel.value
+    : (props.options[hoverIndex.value]?.label ?? currentLabel.value),
+);
+
 const sliderStyle = computed(() => ({
   "--index": String(index.value),
   "--max": String(Math.max(maxIndex.value, 1)),
-  "--count": String(Math.max(props.options.length, 1)),
 }));
 
 function tickLeft(tickIndex: number) {
@@ -120,16 +122,19 @@ function onPointerDown(event: PointerEvent) {
   if (event.button !== 0) {
     return;
   }
+  hoverIndex.value = null;
   dragIndex.value = indexFromClientX(event);
   dragging.value = true;
-  (event.currentTarget as HTMLElement)
-    .closest<HTMLElement>(".thinking-effort-panel")
-    ?.focus({ preventScroll: true });
-  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  const hit = event.currentTarget as HTMLElement;
+  hit.focus({ preventScroll: true });
+  hit.setPointerCapture(event.pointerId);
 }
 
 function onPointerMove(event: PointerEvent) {
   if (!dragging.value) {
+    if (!props.inline && event.pointerType === "mouse") {
+      hoverIndex.value = indexFromClientX(event);
+    }
     return;
   }
   dragIndex.value = indexFromClientX(event);
@@ -159,6 +164,7 @@ function onWheel(event: WheelEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  hoverIndex.value = null;
   const next =
     event.key === "Home"
       ? 0
@@ -309,83 +315,103 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 .thinking-effort-panel:not(.inline) {
+  --thinking-color: var(--peek-accent);
+  --rail-inset: 13px;
   max-width: none;
 }
+
 .thinking-slider-heading {
-  margin-bottom: 18px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--peek-text);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  row-gap: 2px;
+  margin-bottom: 8px;
+  text-align: center;
 }
+
+.thinking-level {
+  grid-column: 2;
+  max-width: 11em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--thinking-color);
+}
+
+.thinking-action {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+}
+
 .thinking-effort-panel:not(.inline) .thinking-slider-hit {
   height: 36px;
-  padding: 0 max(0px, calc(100% / var(--count) / 2 - 14px));
 }
+
 .thinking-effort-panel:not(.inline) .thinking-slider-track {
-  height: 24px;
-  background: color-mix(in srgb, var(--peek-accent) 12%, var(--peek-surface));
+  height: 26px;
+  background: color-mix(in srgb, var(--peek-text) 10%, var(--peek-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--peek-text) 5%, transparent);
 }
+
 .thinking-effort-panel:not(.inline) .thinking-slider-positions {
-  inset: 0 14px;
+  inset-inline: var(--rail-inset);
 }
+
 .thinking-effort-panel:not(.inline) .thinking-slider-fill {
-  background: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--peek-accent) 28%, var(--peek-surface)),
-    var(--peek-accent)
-  );
+  width: calc(var(--rail-inset) + (100% - 2 * var(--rail-inset)) * var(--index) / var(--max));
+  border-radius: 99px 0 0 99px;
   transform: none;
-  /* Extend the fill beyond the thumb's 9px radius, leaving 4px of color around it. */
-  clip-path: inset(
-    0 max(0px, calc(1px + (1 - var(--index) / var(--max)) * (100% - 28px))) 0 0 round 99px
-  );
-  transition: clip-path 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  background: var(--thinking-color);
+  transition: width 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+
 .thinking-effort-panel:not(.inline) .thinking-slider-stop {
-  width: 6px;
-  height: 6px;
-  background: color-mix(in srgb, var(--peek-accent) 36%, var(--peek-surface));
+  width: 5px;
+  height: 5px;
+  background: color-mix(in srgb, var(--peek-text) 32%, transparent);
+  transition: scale 120ms ease;
+  transform-origin: 0 0;
 }
+
 .thinking-effort-panel:not(.inline) .thinking-slider-stop.reached {
-  background: var(--peek-surface);
+  background: color-mix(in srgb, var(--peek-accent-fg) 65%, transparent);
 }
+
+.thinking-slider-stop.preview {
+  scale: 1.65;
+}
+
 .thinking-effort-panel:not(.inline) .thinking-slider-thumb {
   box-sizing: border-box;
-  width: 18px;
-  height: 18px;
-  border: 2px solid color-mix(in srgb, var(--peek-accent) 40%, var(--peek-surface));
+  width: 29px;
+  height: 29px;
   background: #fff;
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--peek-accent) 24%, transparent);
+  border: 1px solid rgb(0 0 0 / 9%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
 }
-.thinking-effort-panel:not(.inline) .thinking-slider-hit:hover .thinking-slider-thumb,
-.thinking-effort-panel:not(.inline) .thinking-slider-thumb.dragging {
-  transform: translate(-50%, -50%);
+
+.thinking-effort-panel:not(.inline) .thinking-slider-hit:has(.dragging) .thinking-slider-fill {
+  transition: none;
 }
-.thinking-effort-panel:focus-visible .thinking-slider-thumb {
+
+.thinking-slider-hit:focus-visible {
+  outline: none;
+}
+.thinking-slider-hit:focus-visible .thinking-slider-thumb {
   outline: 2px solid var(--peek-accent);
   outline-offset: 2px;
 }
-.thinking-slider-labels {
-  display: grid;
-  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
-  width: 100%;
-  min-height: 22px;
-  margin: 6px 0 0;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--peek-muted);
-}
-.thinking-slider-labels span {
-  min-width: 0;
-  padding-block: 3px;
-  border-radius: 6px;
-  white-space: nowrap;
-  cursor: pointer;
-  text-align: center;
-}
-.thinking-slider-labels .selected {
-  background: color-mix(in srgb, var(--peek-accent) 10%, transparent);
-  color: var(--peek-accent);
-  font-weight: 600;
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-effort-panel .thinking-slider-hit .thinking-slider-fill,
+  .thinking-effort-panel .thinking-slider-hit .thinking-slider-stop,
+  .thinking-slider-thumb {
+    transition: none;
+  }
 }
 </style>

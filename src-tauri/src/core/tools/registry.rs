@@ -34,6 +34,7 @@ fn normalize_tool_name(name: &str) -> &str {
 }
 
 pub struct ToolRegistry {
+    pub(crate) write_scope: Option<Arc<super::agent::scope::WriteScope>>,
     tools: HashMap<String, Arc<dyn Tool>>,
     dynamic: RwLock<HashMap<String, Arc<dyn Tool>>>,
     /// Cached model-facing schemas; invalidated on register/unregister.
@@ -43,6 +44,7 @@ pub struct ToolRegistry {
 impl ToolRegistry {
     pub fn new() -> Self {
         Self {
+            write_scope: None,
             tools: HashMap::new(),
             dynamic: RwLock::new(HashMap::new()),
             schema_cache: RwLock::new(None),
@@ -155,6 +157,15 @@ impl ToolRegistry {
         args: &Value,
     ) -> Result<Arc<dyn Tool>, ToolError> {
         ctx.ensure_not_cancelled()?;
+        if let Some(scope) = &self.write_scope {
+            if !super::agent::scope::current(ctx)
+                .is_some_and(|active| std::ptr::eq(active, scope.as_ref()))
+            {
+                return Err(ToolError::policy_denied(
+                    "Missing or mismatched parallel write scope",
+                ));
+            }
+        }
         let name = if self.tools.contains_key(name.trim()) {
             name.trim()
         } else {
@@ -226,9 +237,36 @@ impl ToolRegistry {
         filtered
     }
 
+    /// A scoped writer can never inherit arbitrary process, plugin, or delegation authority.
+    pub(crate) fn scoped_writer(&self, scope: Arc<super::agent::scope::WriteScope>) -> Self {
+        let mut filtered = Self::new();
+        filtered.write_scope = Some(scope);
+        for name in [
+            "read_file",
+            "list_folder",
+            "find_files",
+            "search_files",
+            "list_symbols",
+            "review_changes",
+            "write_file",
+            "replace_in_file",
+            "replace_many_in_file",
+            "apply_patch",
+            "delete_text_range",
+            "delete_go_symbol",
+            "edit_notebook_cell",
+        ] {
+            if let Some(tool) = self.tools.get(name) {
+                filtered.register(Arc::clone(tool));
+            }
+        }
+        filtered
+    }
+
     /// Child agents receive execution tools but never delegation tools.
     pub fn filter_for_subagent(&self, read_only: bool) -> ToolRegistry {
         let mut filtered = ToolRegistry::new();
+        filtered.write_scope = self.write_scope.clone();
         for name in self.names() {
             if name == "subagent" || crate::core::tools::agent::is_async_runtime_tool(&name) {
                 continue;

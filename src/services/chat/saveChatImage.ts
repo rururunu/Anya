@@ -137,3 +137,37 @@ export async function saveChatImage(
     return "failed";
   }
 }
+
+export async function saveImageBatch(sources: string[]): Promise<SaveChatImageResult> {
+  if (!sources.length) return "failed";
+  try {
+    const { default: JSZip } = await import("jszip");
+    const zip = new JSZip();
+    for (const [index, source] of sources.entries()) {
+      const ext = suggestedImageFilename(source).split(".").pop();
+      const bytes =
+        isTauri() && isLocalImagePath(source)
+          ? await (
+              await import("@tauri-apps/plugin-fs")
+            )
+              .readFile(unwrapLocalImagePath(source))
+              .catch(() => bytesFromSource(source))
+          : await bytesFromSource(source);
+      zip.file(String(index + 1).padStart(2, "0") + "." + ext, bytes);
+    }
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const filename = "Anya-images.zip";
+    if (isTauri()) {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const dest = await save({
+        defaultPath: filename,
+        filters: [{ name: "ZIP", extensions: ["zip"] }],
+      });
+      if (!dest) return "cancelled";
+      await writeBytes(dest, bytes);
+    } else triggerBrowserDownload(bytes, filename);
+    return "saved";
+  } catch {
+    return "failed";
+  }
+}

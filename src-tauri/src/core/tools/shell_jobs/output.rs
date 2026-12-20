@@ -4,7 +4,7 @@ use crate::core::tools::context::ToolContext;
 use crate::core::tools::shell_judge::{judge_shell_completion, CompletionVerdict};
 use crate::runtime::encoding::decode_process_bytes;
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, Ordering};
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,48 +33,103 @@ pub(super) fn spawn_output_reader<R: Read + Send + 'static>(
     store: Arc<ShellJobStore>,
     job_id: String,
     mut stream: R,
-    done: Arc<AtomicBool>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut buffer = [0u8; 4096];
+        let mut pending = Vec::new();
         loop {
-            match stream.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(read) => {
-                    if let Ok(mut jobs) = store.jobs.lock() {
-                        if let Some(job) = jobs.get_mut(&job_id) {
-                            append_raw_bounded(job, &buffer[..read]);
-                        }
-                    }
+            let read = match stream.read(&mut buffer) {
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => 0,
+            };
+            pending.extend_from_slice(&buffer[..read]);
+            let ready = match std::str::from_utf8(&pending) {
+                Err(e) if read != 0 && e.error_len().is_none() => e.valid_up_to(),
+                _ => pending.len(),
+            };
+            if ready > 0 {
+                let text = decode_process_bytes(&pending[..ready]);
+                pending.drain(..ready);
+                let Ok(mut jobs) = store.jobs.lock() else {
+                    break;
+                };
+                let Some(job) = jobs.get_mut(&job_id) else {
+                    break;
+                };
+                if job.done {
+                    break;
                 }
-                Err(_) => break,
+                job.last_output_at = Some(Instant::now());
+                append_bounded(job, &text);
+            }
+            if read == 0 {
+                break;
             }
         }
-        done.store(true, Ordering::Relaxed);
     })
 }
 
-pub(super) fn append_raw_bounded(job: &mut ShellJob, chunk: &[u8]) {
-    job.last_output_at = Some(Instant::now());
-    job.raw_output.extend_from_slice(chunk);
-    if job.raw_output.len() > BACKGROUND_OUTPUT_MAX_BYTES {
-        let keep = BACKGROUND_OUTPUT_MAX_BYTES;
-        let drain = job.raw_output.len() - keep;
-        job.raw_output.drain(..drain);
-    }
-    job.output = decode_process_bytes(&job.raw_output);
-    let count = job.output.chars().count();
-    if count > BACKGROUND_OUTPUT_MAX_CHARS {
-        job.output = take_tail_chars(&job.output, BACKGROUND_OUTPUT_MAX_CHARS);
+pub(super) fn append_bounded(job: &mut ShellJob, chunk: &str) {
+    job.output.push_str(chunk);
+    job.retained_chars += chunk.chars().count();
+    let excess = job
+        .retained_chars
+        .saturating_sub(BACKGROUND_OUTPUT_MAX_CHARS);
+    if excess > 0 {
+        let byte = job.output.char_indices().nth(excess).unwrap().0;
+        job.output.drain(..byte);
+        job.discarded_chars += excess;
+        job.retained_chars -= excess;
     }
 }
 
-pub(super) fn append_bounded(output: &mut String, chunk: &str) {
-    output.push_str(chunk);
-    let count = output.chars().count();
-    if count > BACKGROUND_OUTPUT_MAX_CHARS {
-        *output = take_tail_chars(output, BACKGROUND_OUTPUT_MAX_CHARS);
+pub(super) fn page(
+    text: &str,
+    base: usize,
+    cursor: Option<usize>,
+    lines: Option<usize>,
+    limit: Option<usize>,
+) -> Result<(String, usize, usize), crate::core::tools::error::ToolError> {
+    let end = base + text.chars().count();
+    if let Some(start) = cursor {
+        if start > end || lines.is_some() {
+            return Err(crate::core::tools::error::ToolError::new("invalid argument: cursor must not exceed current output or be combined with tail_lines"));
+        }
+        let part: String = text
+            .chars()
+            .skip(start.saturating_sub(base))
+            .take(limit.unwrap_or(8000).clamp(1, 32000))
+            .collect();
+        let next = start.max(base) + part.chars().count();
+        return Ok((part, next, base.saturating_sub(start)));
     }
+    let tail = if let Some(n) = lines.filter(|n| *n > 0) {
+        let mut rows = text.lines().rev().take(n).collect::<Vec<_>>();
+        rows.reverse();
+        rows.join("\n")
+    } else {
+        text.to_owned()
+    };
+    let output = limit
+        .filter(|n| *n > 0)
+        .map(|n| take_tail_chars(&tail, n))
+        .unwrap_or(tail);
+    Ok((output, end, base))
+}
+
+#[test]
+fn pages_resume_after_unicode_and_report_eviction() {
+    let s = "a中🦀b";
+    assert_eq!(
+        page(s, 7, Some(4), None, Some(2)).unwrap(),
+        ("a中".into(), 9, 3)
+    );
+    assert_eq!(
+        page(s, 7, Some(9), None, None).unwrap(),
+        ("🦀b".into(), 11, 0)
+    );
+    assert!(page(s, 7, Some(12), None, None).is_err());
 }
 
 pub(super) fn take_tail_chars(value: &str, limit: usize) -> String {

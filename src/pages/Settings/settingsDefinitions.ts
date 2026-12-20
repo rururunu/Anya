@@ -22,7 +22,7 @@ export type SettingType =
   | "select-agent-work-display"
   | "select-model"
   | "select-zoom"
-  | "overlay-page-style"
+  | "page-style"
   | "select-font"
   | "secret"
   | "memory-secret"
@@ -72,6 +72,8 @@ const INLINE_DESCRIPTION_IDS: ReadonlySet<SettingFieldId> = new Set([
   "passToolReasoning",
   "continueThinkingAfterTools",
   "toolApprovalMode",
+  "fastMode",
+  "deepseekDshEnabled",
   "mem0ApiKey",
   "serperApiKey",
   "tavilyApiKey",
@@ -212,11 +214,18 @@ export function buildSettingDefinitions(
       keywords: [...m.fontMono.keywords],
     },
     {
+      id: "chatPageStyle",
+      category: "appearance",
+      group: groups.window,
+      ...m.chatPageStyle,
+      type: "page-style",
+    },
+    {
       id: "overlayPageStyle",
       category: "appearance",
       group: groups.window,
       ...m.overlayPageStyle,
-      type: "overlay-page-style",
+      type: "page-style",
     },
     {
       id: "zoom",
@@ -546,6 +555,28 @@ export function buildSettingDefinitions(
       help: m.agentWorkDisplay.help,
       type: "select-agent-work-display",
       keywords: [...m.agentWorkDisplay.keywords],
+    },
+    {
+      id: "fastMode",
+      category: "agent",
+      group: groups.agentCapabilities,
+      path: m.fastMode.path,
+      title: m.fastMode.title,
+      description: m.fastMode.description,
+      help: m.fastMode.help,
+      type: "toggle",
+      keywords: [...m.fastMode.keywords],
+    },
+    {
+      id: "deepseekDshEnabled",
+      category: "agent",
+      group: groups.agentCapabilities,
+      path: m.deepseekDshEnabled.path,
+      title: m.deepseekDshEnabled.title,
+      description: m.deepseekDshEnabled.description,
+      help: m.deepseekDshEnabled.help,
+      type: "toggle",
+      keywords: [...m.deepseekDshEnabled.keywords],
     },
     {
       id: "lspEnabled",

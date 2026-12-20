@@ -117,6 +117,8 @@ fn added_contracts_follow_the_backing_registry_and_mode() {
         ctx.event_bus.clone(),
     )));
     let dsh = backing.dsh_contract();
+    let schema = dsh.registry().get("subagent").unwrap().parameters_schema();
+    assert_eq!(schema["properties"]["tasks"]["maxItems"], 10);
     for name in [
         "list_session",
         "list_workspace",
@@ -305,6 +307,13 @@ fn dsh_registry_is_separate_preserves_exact_schemas_and_plan_gate() {
                 old.schemas().contains(&schema),
                 "host schema changed: {name}"
             );
+            continue;
+        }
+        if name == "subagent" {
+            let mut original = schema.clone();
+            let properties = original["function"]["parameters"]["properties"].as_object_mut().unwrap();
+            assert_eq!(properties.remove("name"), Some(crate::core::tools::agent::agent_name_schema()));
+            assert!(contracts().contains(&original));
             continue;
         }
         assert!(
@@ -535,7 +544,7 @@ fn read_image_scales_large_inputs_and_returns_actual_image_reference() {
 }
 
 struct RecordingProvider {
-    model: &'static str,
+    dsh: bool,
     request: Mutex<Option<crate::core::runtime::ChatRequest>>,
 }
 #[async_trait::async_trait]
@@ -544,7 +553,7 @@ impl crate::core::ai::provider::AIProvider for RecordingProvider {
         "deepseek"
     }
     fn uses_dsh_tools(&self) -> bool {
-        self.model.starts_with("deepseek-")
+        self.dsh
     }
     async fn stream(
         &self,
@@ -565,17 +574,26 @@ impl crate::core::ai::provider::AIProvider for RecordingProvider {
 }
 
 #[tokio::test]
-async fn agent_selects_native_tools_only_for_deepseek_models() {
+async fn agent_selects_dsh_prompts_and_tools_only_for_enabled_deepseek_models() {
+    use crate::core::ai::provider::AIProvider;
     use crate::core::chat::prompt::{PromptBuildInput, PromptBuilder, PromptPreferences};
-    for model in ["deepseek-v4-pro", "gpt-5"] {
+    for (model, enabled, expect_dsh) in [
+        ("deepseek-v4-pro", true, true),
+        ("deepseek-v4-pro", false, false),
+        ("gpt-5", true, false),
+    ] {
+        let settings = crate::models::settings::AppSettings {
+            deepseek_dsh_enabled: enabled,
+            ..Default::default()
+        };
         let provider = Arc::new(RecordingProvider {
-            model,
+            dsh: crate::core::ai::registry::use_dsh_tools(&settings, model),
             request: Mutex::new(None),
         });
         let tools = manager();
         let ctx = context();
         let preferences = PromptPreferences::default();
-        let builder = if model.starts_with("deepseek-") {
+        let builder = if provider.uses_dsh_tools() {
             PromptBuilder::build_dsh
         } else {
             PromptBuilder::build
@@ -609,7 +627,11 @@ async fn agent_selects_native_tools_only_for_deepseek_models() {
             .iter()
             .filter_map(|s| s["function"]["name"].as_str())
             .collect();
-        if model.starts_with("deepseek-") {
+        assert_eq!(
+            captured.messages.iter().any(|m| m.id.starts_with("dsh-identity-")),
+            expect_dsh
+        );
+        if expect_dsh {
             assert!(names.contains(&"read"));
             assert!(!names.contains(&"read_file"));
         } else {
@@ -697,3 +719,92 @@ fn ordinary_chats_own_their_schedules() {
         "[]"
     );
 }
+
+#[test]
+fn review_changes_filters_activity_by_turn_and_agent() {
+    use crate::core::chat::conversation_manager::create_message;
+    use crate::core::runtime::{MessageStatus, Role, ToolActivity};
+    let mut ctx = context();
+    let backing = Arc::new(ToolManager::new(crate::core::tools::default_registry(
+        ctx.conversation.clone(),
+        ctx.event_bus.clone(),
+    )));
+    let dsh = backing.dsh_contract();
+    let mut message = create_message(
+        &ctx.session_id,
+        Role::Assistant,
+        String::new(),
+        MessageStatus::Streaming,
+    );
+    ctx.assistant_message_id = message.id.clone();
+    let activity = |path: &str, agent: Option<&str>, status: &str| ToolActivity {
+        id: path.into(),
+        subagent_id: agent.map(str::to_owned),
+        parent_activity_id: None,
+        tool_name: "edit".into(),
+        title: String::new(),
+        kind: "file".into(),
+        detail: None,
+        arguments: Some(json!({"file_path":path})),
+        result: None,
+        preview: None,
+        success: status != "error",
+        status: status.into(),
+    };
+    message.tool_activities = Some(vec![
+        activity("mine.rs", None, "done"),
+        activity("theirs.rs", Some("sub"), "done"),
+        activity("failed.rs", None, "error"),
+        activity("pending.rs", None, "running"),
+    ]);
+    ctx.conversation.append(&ctx.session_id, message);
+    std::fs::write(ctx.workspace_root.join("Cargo.toml"), "").unwrap();
+    for tools in [backing.as_ref(), &dsh] {
+        assert!(tools.is_read_only("review_changes"));
+        let text = tools.dispatch(&ctx, "review_changes", json!({})).unwrap();
+        let result: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(result["paths"], json!(["mine.rs"]));
+        assert_eq!(result["checks"][0]["command"], "cargo check -q");
+        assert_eq!(result["checks"][0]["observed_success_since_edit"], false);
+    }
+}
+
+#[test]
+fn shared_versions_cover_patch_preflight_and_followup_edits() {
+    let ctx = context();
+    let backing = Arc::new(ToolManager::new(crate::core::tools::default_registry(
+        ctx.conversation.clone(),
+        ctx.event_bus.clone(),
+    )));
+    let dsh = backing.dsh_contract();
+    let path = ctx.workspace_root.join("example.txt");
+    std::fs::write(&path, "one\ntwo\n").unwrap();
+    let read = || {
+        backing
+            .dispatch(&ctx, "read_file", json!({"path":"example.txt","limit":1}))
+            .unwrap()
+    };
+    read();
+    std::fs::write(&path, "one\nexternal\n").unwrap();
+    let patch = json!({"input":"*** Begin Patch\n*** Add File: other.txt\n+new\n*** Update File: example.txt\n@@\n-one\n+revised\n*** End Patch"});
+    let error = dsh
+        .dispatch(&ctx, "apply_patch", patch.clone())
+        .unwrap_err();
+    assert_eq!(
+        error.category(),
+        crate::core::tools::error::ErrorCategory::FileChanged
+    );
+    assert!(!ctx.workspace_root.join("other.txt").exists());
+    read();
+    dsh.dispatch(&ctx, "apply_patch", patch).unwrap();
+    dsh.dispatch(
+        &ctx,
+        "edit",
+        json!({"file_path":"example.txt","old_string":"revised","new_string":"final"}),
+    )
+    .unwrap();
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "final\nexternal\n");
+}
+
+#[path = "parallel_writes_tests.rs"]
+mod parallel_writes;

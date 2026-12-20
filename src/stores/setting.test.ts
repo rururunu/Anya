@@ -111,6 +111,8 @@ const FULL_SETTINGS: AppSettings = {
   fontCjk: "SimHei",
   fontLatin: "Calibri",
   fontMono: "Fira Code",
+  fastMode: true,
+  deepseekDshEnabled: false,
   multiModelCollaboration: true,
   collaborationModels: ["a", "b"],
   minimalCoding: true,
@@ -166,6 +168,20 @@ describe("applySettings", () => {
     for (const key of stateKeys) {
       expect(store.$state[key], `field "${key}" was not applied`).toEqual(FULL_SETTINGS[key]);
     }
+  });
+
+  it("defaults DeepSeek to dsh for legacy settings and accepts mode broadcasts", () => {
+    const store = useSettingStore();
+    expect(store.deepseekDshEnabled).toBe(true);
+    store.applySettingsBroadcast(FULL_SETTINGS);
+    expect(store.fastMode).toBe(true);
+    expect(store.deepseekDshEnabled).toBe(false);
+    const legacy = { ...FULL_SETTINGS };
+    Reflect.deleteProperty(legacy, "deepseekDshEnabled");
+    Reflect.deleteProperty(legacy, "fastMode");
+    store.applySettings(legacy);
+    expect(store.fastMode).toBe(false);
+    expect(store.deepseekDshEnabled).toBe(true);
   });
 
   it("applyPublicSettings copies non-secret fields and preserves secrets", () => {

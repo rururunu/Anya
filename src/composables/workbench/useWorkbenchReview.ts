@@ -1,4 +1,4 @@
-import { FileCode2, Bug, FileDiff, Terminal } from "@lucide/vue";
+import { Bug, FileCode2, FileDiff, Orbit, Terminal } from "@lucide/vue";
 import { useCodeReadPreviewStore } from "@/stores/codeReadPreview";
 import { useSharedReviewState } from "@/composables/chat/useSharedReviewState";
 import { computed, onMounted, ref, watch, type ComputedRef, type Ref } from "vue";
@@ -19,7 +19,11 @@ import {
   NAVIGATION_SIDEBAR_MAX_WIDTH,
 } from "@/composables/useNavigationSidebarResize";
 import { SUBAGENT_TOOLS } from "@/services/chat/subagentTools";
-import { findSubagentEntry, resolvePanelSessionId } from "@/services/chat/subagentPanel";
+import {
+  findSubagentEntry,
+  resolvePanelSessionId,
+  subagentActivitiesForMessage,
+} from "@/services/chat/subagentPanel";
 import { rootSessionId } from "@/services/chat/subagentSession";
 import { useSubagentSessionStore } from "@/stores/subagentSessions";
 import { useSettingStore } from "@/stores/setting";
@@ -38,7 +42,7 @@ export {
 
 const REVIEW_MEMORY_STORAGE_KEY = "anya.workbenchReviewBySession.v1";
 const DEFAULT_REVIEW_VIEW = "diff";
-const TRANSIENT_REVIEW_VIEWS = new Set(["agents", "subagents", "image"]);
+const TRANSIENT_REVIEW_VIEWS = new Set(["agents", "image"]);
 const MAX_REVIEW_MEMORY_ENTRIES = 80;
 
 type SessionReviewMemory = { view: string; open: boolean; at: number };
@@ -130,15 +134,8 @@ export interface UseWorkbenchReviewOptions {
  * preview bookkeeping.
  */
 export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
-  const {
-    navigationOpen,
-    activeSessionId,
-    messages,
-    sessions,
-    labels,
-    clearSessionUnread,
-    selectConversation,
-  } = options;
+  const { navigationOpen, activeSessionId, messages, sessions, labels, clearSessionUnread } =
+    options;
   const settingStore = useSettingStore();
   const subagentSessionStore = useSubagentSessionStore();
 
@@ -178,9 +175,7 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
     reviewWidth,
   });
 
-  const allToolActivities = computed(() =>
-    messages.value.flatMap((message) => message.toolActivities ?? []),
-  );
+  const allToolActivities = computed(() => messages.value.flatMap(subagentActivitiesForMessage));
   const subagentActivities = computed(() =>
     allToolActivities.value.filter((activity) => SUBAGENT_TOOLS.has(activity.toolName)),
   );
@@ -190,6 +185,7 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
 
   const codeReadPreview = useCodeReadPreviewStore();
   const reviewViews = computed(() => [
+    { id: "subagents", label: tr(settingStore.language, "subagent.title"), icon: Orbit },
     ...(codeReadPreview.selection
       ? [{ id: "code", label: tr(settingStore.language, "readCodeOpen"), icon: FileCode2 }]
       : []),
@@ -201,11 +197,7 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
   ]);
 
   function openReview(view: ReviewView | string) {
-    if (view === "agents") {
-      reviewView.value = "diff";
-    } else {
-      reviewView.value = view;
-    }
+    reviewView.value = view === "agents" ? "subagents" : view;
     reviewOpen.value = true;
     updateReviewWidth();
     updateNavigationWidth();
@@ -229,27 +221,10 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
   }
 
   function openAgentReview(entryId: string) {
-    const parentId = rootSessionId(activeSessionId.value);
     const entry = findSubagentEntry(allToolActivities.value, entryId, settingStore.language);
     if (!entry) return;
-
-    const sessionId = resolvePanelSessionId(parentId, allToolActivities.value, entry.entryId);
-    const parentSummary = sessions.value.find((session) => session.sessionId === parentId);
-
-    subagentSessionStore.upsert({
-      sessionId,
-      parentSessionId: parentId,
-      entryId: entry.entryId,
-      preview: entry.title,
-      workspaceId: parentSummary?.workspaceId ?? null,
-      visible: true,
-    });
-
-    if (!sharedSubagentIds.value.includes(entryId))
-      sharedSubagentIds.value = [...sharedSubagentIds.value, entryId];
-    sharedSelectedSubagent.value = entryId;
-    sharedView.value = "subagents";
-    void selectConversation(sessionId);
+    selectedRun.value = entry.entryId;
+    openReview("subagents");
   }
 
   function previewImage(source: string) {
@@ -315,16 +290,16 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
   });
 
   const sharedSubagentIds = ref<string[]>([]);
-  const sharedSelectedSubagent = ref("");
+  const selectedRun = ref("");
   const sharedView = ref("");
-  const sharedReview = useSharedReviewState(
+  useSharedReviewState(
     () => activeSessionId.value,
     {
       images: openedImageSources,
       selectedImage: selectedImageSource,
       imageOpen: imageLightboxOpen,
       subagents: sharedSubagentIds,
-      selectedSubagent: sharedSelectedSubagent,
+      selectedSubagent: selectedRun,
       view: sharedView,
     },
     (state) => {
@@ -336,13 +311,33 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
             subagentSessionStore.hide(record.sessionId);
         }
       }
-      for (const entryId of state.subagents ?? []) {
-        const parentId = rootSessionId(activeSessionId.value);
-        const entry = findSubagentEntry(allToolActivities.value, entryId, settingStore.language);
+      // Restoring a tab must respect this window's own open/closed state.
+      if (state.view && ["diff", "runtime", "terminal", "subagents"].includes(state.view))
+        reviewView.value = state.view;
+    },
+  );
+
+  // Both the chat shortcut and the sidebar list select a run. An empty
+  // selection explicitly means "back to list", even when other tabs exist.
+  watch(selectedRun, (id) => {
+    if (id && !sharedSubagentIds.value.includes(id)) {
+      sharedSubagentIds.value = [...sharedSubagentIds.value, id];
+    }
+  });
+
+  // Activities may arrive after session restoration. Hydrate the tab records
+  // without replaying a navigation action on every new tool event.
+  watch(
+    [sharedSubagentIds, allToolActivities],
+    ([ids, activities]) => {
+      const parentId = rootSessionId(activeSessionId.value);
+      const visible = subagentSessionStore.visibleForParent(parentId);
+      for (const entryId of ids) {
+        if (visible.some((record) => record.entryId === entryId)) continue;
+        const entry = findSubagentEntry(activities, entryId, settingStore.language);
         if (!entry) continue;
-        const sessionId = resolvePanelSessionId(parentId, allToolActivities.value, entry.entryId);
         subagentSessionStore.upsert({
-          sessionId,
+          sessionId: resolvePanelSessionId(parentId, activities, entry.entryId),
           parentSessionId: parentId,
           entryId: entry.entryId,
           preview: entry.title,
@@ -351,19 +346,8 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
           visible: true,
         });
       }
-      if (
-        state.view === "subagents" &&
-        state.selectedSubagent &&
-        activeSessionId.value === rootSessionId(activeSessionId.value)
-      )
-        openAgentReview(state.selectedSubagent);
-      else if (state.view && ["diff", "runtime", "terminal"].includes(state.view))
-        reviewView.value = state.view;
     },
-  );
-  watch(
-    () => allToolActivities.value.map((item) => item.id).join("|"),
-    () => sharedReview.load(),
+    { immediate: true },
   );
   watch([reviewView, reviewOpen], () => {
     if (reviewOpen.value)
@@ -375,18 +359,6 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
   watch(imageLightboxOpen, (open) => {
     if (open) sharedView.value = "image";
   });
-  watch(
-    () =>
-      subagentSessionStore
-        .visibleForParent(rootSessionId(activeSessionId.value))
-        .map((record) => record.entryId),
-    (ids) => {
-      if (JSON.stringify(ids) !== JSON.stringify(sharedSubagentIds.value))
-        sharedSubagentIds.value = ids;
-      if (!ids.includes(sharedSelectedSubagent.value))
-        sharedSelectedSubagent.value = ids[ids.length - 1] ?? "";
-    },
-  );
   return {
     reviewOpen,
     reviewView,
@@ -415,6 +387,7 @@ export function useWorkbenchReview(options: UseWorkbenchReviewOptions) {
     openReviewFile,
     toggleReviewSidebar,
     openAgentReview,
+    selectedRun,
     previewImage,
     closeImageLightbox,
     closeImageTab,

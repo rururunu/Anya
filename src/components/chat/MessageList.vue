@@ -1365,6 +1365,17 @@ defineExpose({ openFind, closeFind, scrollToLatest });
 </script>
 
 <style scoped>
+@media (hover: hover) {
+  .assistant-message-actions {
+    transition: opacity 140ms ease;
+  }
+
+  :not(:hover) > .assistant-message-actions:not(:has(:focus-visible)) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 .message-timestamp {
   display: block;
   margin-top: 4px;
@@ -1652,6 +1663,7 @@ defineExpose({ openFind, closeFind, scrollToLatest });
 }
 .chat-turn:has(.chat-turn-head) {
   --turn-head-height: 40px;
+  --fold-sticky-top: max(0px, var(--code-block-sticky-top, 0px));
   --code-block-sticky-top: calc(var(--chat-sticky-top, 0px) + var(--turn-head-height));
 }
 .chat-turn-sticky-sentinel {
@@ -1918,6 +1930,12 @@ defineExpose({ openFind, closeFind, scrollToLatest });
 .message-list-shell.page-style-chat :deep(.assistant-bubble:has(.agent-work)),
 .message-list-shell.page-style-chat :deep(.assistant-bubble:has(.provider-setup-card)) {
   max-width: none;
+}
+.message-list-shell.page-style-chat .chat-turn,
+.message-list-shell.page-style-stream .chat-turn {
+  /* The scroll container's padding already clears the title bar in chat mode. */
+  --fold-sticky-top: 0px;
+  --fold-cover-height: var(--chat-top-fade, 0px);
 }
 .message-list-shell.page-style-chat :deep(.chat-turn-head),
 .message-list-shell.page-style-stream :deep(.chat-turn-head) {

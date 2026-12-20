@@ -9,11 +9,13 @@
 
 <p align="center">
   <a href="./README.md">English</a> &nbsp;·&nbsp; 简体中文
-  &nbsp;·&nbsp; <a href="../../releases">下载安装</a>
+  &nbsp;·&nbsp; <a href="https://github.com/rururunu/Anya/releases">GitHub</a>
+  &nbsp;·&nbsp; <a href="https://gitcode.com/GuoLvaita/Anya/releases">GitCode</a>
   &nbsp;·&nbsp; <a href="./docs/README.zh-CN.md">使用文档</a>
 </p>
 
-<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.1 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.7 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>English · 简体中文 · 日本語 · Русский · Deutsch · Français · 한국어</sub></p>
 
 ---
 
@@ -21,67 +23,76 @@
 
 | 功能           | 用途                                                                                                                                           |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| **随时提问**   | 双击 Alt 唤出悬浮窗，附加文件或图片。                                                                                                          |
-| **处理项目**   | 管理工作区与会话，读取代码、执行任务、审查变更。                                                                                               |
-| **个性化设置** | 设置本地资料和头像，查看用量活动，并导入或导出个人资料。                                                                                       |
-| **处理文档**   | 生成、读取、转换与渲染 Word / Excel / PPT，通过卡片交付文件。                                                                                  |
-| **选择模型**   | 配置 DeepSeek、OpenAI 兼容或 Anthropic 兼容服务商。                                                                                            |
+| **随时提问**   | 连按两次 Alt 唤出悬浮窗，可附加文件或图片。弹窗取得焦点前会采集选中文字。                                                                      |
+| **处理项目**   | 管理工作区与会话，执行任务并审查变更。每个定时任务有自己的对话。                                                                               |
+| **个性化设置** | 设置本地资料和头像，查看用量活动，编辑主题，并导入或导出资料、设置和 API Key。                                                                 |
+| **处理文档**   | 生成、读取、转换与渲染 Word、Excel、PowerPoint，并以卡片交付。Office 引擎在首次使用时下载。                                                    |
+| **选择模型**   | 配置 DeepSeek、OpenAI 兼容或 Anthropic 兼容的对话服务商。生图使用单独的服务商。                                                                |
 | **操控桌面**   | 让 Anya 操作 Windows 应用或浏览器。会改变桌面的操作遵循当前审批策略。                                                                          |
-| **使用终端**   | 在工作台侧栏打开本地 PowerShell。收起侧栏后会话继续运行。                                                                                      |
+| **使用终端**   | 每个对话在工作台侧栏有自己的 PowerShell。收起侧栏后，该会话继续运行。                                                                          |
 | **扩展工具**   | 从 MCP 的「内置」页连接 GitHub 或 Notion，也可使用技能、插件和按需启用的 OpenCLI。                                                             |
 | **手机连接**   | 从手机发起任务、收取文件，点按完成通知查看回复。定时任务对话可在手机首页单独查看。[Android Companion](https://github.com/rururunu/AnyaAndroid) |
 
-DeepSeek 模型使用原生集成的 dsh 核心工具与提示词，同时保留已启用的 Anya 插件、MCP 工具和插件管理能力，并记录缓存用量、响应耗时和重试信息。其他模型使用 Anya 通用工具集。详细说明见 [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)。
+DeepSeek 模型默认使用原生集成的 dsh 核心工具与提示词，并保留已启用的 Anya 插件、MCP 工具和插件管理，同时记录缓存用量、响应耗时和重试信息。其他模型使用 Anya 通用工具集。打开生图标签后，DeepSeek 这一轮只进行图像生成。详细说明见 [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)。
+
+## v0.3.7 急速模式（实验）
+
+点击输入框权限图标右侧的闪电，或打开 **设置 → 代理 → 能力 → 急速模式**。蓝色实心闪电表示已开启。此设置默认关闭，所有会话共用，从下一条消息起生效。
+
+急速模式沿用当前模型和推理强度，引导模型简洁回答，并将重复的大段工具结果替换为对首份原文的引用。反复读取相同文件时更容易节省输入，简单问答可能略增开销。通用工具和 DeepSeek dsh 都支持每组最多 4 个兼容调用并发执行，关闭急速模式后仍然有效。
+
+详见[急速模式](./docs/fast-mode.zh-CN.md)。
 
 ## 开始使用
 
-连接 Notion 时，打开 **MCP → 内置 → Notion → 连接**，在浏览器里完成授权后回到 Anya。工具列表加载完成后，页面会显示「已连接」和可用工具数。重新连接时可复用已保存的授权。
+连接 Notion 时，打开 **设置 → MCP → 内置 → Notion → 连接**，在浏览器里完成授权后回到 Anya。工具列表加载完成后，页面会显示已连接和可用工具数。重新连接时可复用已保存的授权。
 
-Alt+Alt 会在弹窗取得焦点前采集选中文字，并以紧凑的行内标签显示引用。Chrome / Edge 可选安装[浏览器选区桥接](./browser-extension/README.zh-CN.md)，增强网页选区和来源 URL 的获取。
+连按 Alt 会在弹窗取得焦点前采集选中文字，并以紧凑的行内标签显示。Chrome 和 Edge 可选安装[浏览器选区桥接](./browser-extension/README.zh-CN.md)，用于获取网页选区和来源 URL。
 
-**个人资料**设置页会展示本机用量统计，并支持迁移个人资料、设置和 API Key。导出的文件包含敏感信息，请妥善保管。个人资料操作中也提供恢复出厂设置。
+**个人资料**展示本机用量，并可导入或导出资料、设置和 API Key。导出文件包含敏感信息，请妥善保管。**删除**可以只清除资料，也可以清除本地数据与设置并恢复初始状态。
 
-输入栏右侧可以切换模型和思考强度；窗口较窄时，部分操作会收起文字，仅显示图标。弹窗与工作台可用 `#` 选择技能、插件或 MCP，`@` 选择工作区文件，`/` 查看命令；编辑已发送消息时也有这些提示。发现新版本后，可从工作台侧栏或 **设置 → 关于** 查看版本说明，再选择安装。
+输入栏右侧可以切换模型和思考强度。窗口较窄时，这些控件会收起文字，只显示图标。弹窗与工作台中，`#` 提示技能、插件或 MCP，`@` 提示工作区文件，`/` 提示命令，其中包括生图标签。编辑已发送的消息时也有这些提示。设置在工作台中打开。发现新版本后，可从侧栏或 **设置 → 关于** 查看版本说明，再安装。
 
-1. 从 [Releases](../../releases) 下载并安装 MSI。
-2. 打开 **设置**，添加模型服务商并配置凭据。首次启动还会引导填写服务商、输入栏、快捷键和工作区。可在 **设置 → 关于** 再次打开引导。
-3. 在工作台开始对话，或双击 **Alt** 唤出悬浮窗。
+1. 从 [GitHub Releases](https://github.com/rururunu/Anya/releases) 或 [GitCode Releases](https://gitcode.com/GuoLvaita/Anya/releases) 下载 Windows x64 MSI。应用先检查 GitCode，请求失败时再使用 GitHub。
+2. 打开 **设置**，添加对话服务商并填写凭据。首次启动会引导填写服务商、输入栏、快捷键和工作区。可在 **设置 → 关于** 再次打开引导。
+3. 在工作台开始对话，或连按两次 **Alt** 唤出悬浮窗。
 
-工作台对话有三种版式：**工作**、**聊天**和**流**。工作是任务布局，聊天使用较窄的栏宽，流把输入栏留在对话里。**设置 → 组件**可以关闭 Office 引擎。
+工作台对话有三种版式：**工作**、**聊天**和**流**。工作是任务布局，聊天使用较窄的栏宽，流把输入栏留在对话里。Office 和 Deno 在功能需要时下载。**设置 → 组件**可以提前下载，也可以关闭 Office 引擎。
 
 备用快捷键：<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd>。
 
-| 模式  | 用途                                 |
-| ----- | ------------------------------------ |
-| Ask   | 只读问答与调研                       |
-| Agent | 使用工具完成任务，按审批策略执行操作 |
-| Plan  | 先制定计划，批准后再执行写操作       |
-| Image | 使用单独配置的生图服务生成图片       |
+对话以 **Agent** 运行。希望该对话的每条消息都生成图片时，在输入栏加上**生图**标签。生图模型在 **设置 → 生图** 中单独配置。以前保存为询问或计划模式的对话会以 Agent 打开。
 
-权限与聊天模式独立：**只读**禁止文件修改和任意 Shell 命令；**工作区写入**允许工作区内的文件编辑，执行 Shell 命令或访问外部路径时需要审批；**完全访问**跳过这些审批提示，仍保留命令安全规则。批准仅允许本次操作，不能覆盖只读限制。
+权限与生图标签相互独立。批准只允许这一次操作，不能提高只读对话的权限。
 
-工作台与弹窗打开或恢复焦点时会恢复待回答的问题与审批。成功的代码读取显示为可展开的语法高亮卡片；点击文件名，可在侧栏定位并高亮读取范围。侧栏可切换自动换行；文件已变化时保留读取快照，并可查看当前文件上下文。详见[权限与代码预览](./docs/permissions-and-preview.zh-CN.md)。
+| 范围       | 允许的操作                                                            |
+| ---------- | --------------------------------------------------------------------- |
+| 只读       | 禁止修改文件和任意 Shell 命令。                                       |
+| 工作区可写 | 允许修改工作区内的文件；执行 Shell 命令或访问工作区外路径前需要批准。 |
+| 完全访问   | 跳过这些审批提示，仍保留命令安全规则。                                |
 
-差异侧栏连续显示多个文件，文件树用于跳转；空间不足时自动收起文件树，也可手动切换。流式回复与长差异列表会延后非必要渲染，以减少 Agent 运行期间的界面阻塞。
+工作台与弹窗打开或重新获得焦点时，会恢复尚未回答的问题和审批。成功的代码读取显示为可展开的语法高亮卡片。点击文件名，可在侧栏定位并高亮读取过的行。侧栏可以自动换行。文件已经变化时，读取快照仍然保留，也可以打开当前文件对照。详见[权限与代码预览](./docs/permissions-and-preview.zh-CN.md)。
 
-Office 排版、转换和公式结果需按产物检查。部分搜索与扩展功能需要额外配置。详见 [Office 工作流](./docs/office.zh-CN.md)、[电脑操控](./docs/computer-use.zh-CN.md) 与 [插件说明](./docs/plugin-system.zh-CN.md)。
+差异侧栏把变更文件排成连续列表。文件树用于跳转；空间不足时会收起，也可以手动切换。流式回复和较长的差异列表会延后非必要渲染，让 Agent 运行时界面保持响应。
+
+Office 的排版、转换和公式结果需要按每个文件检查。部分搜索和扩展功能需要额外配置。详见 [Office 工作流](./docs/office.zh-CN.md)、[电脑操控](./docs/computer-use.zh-CN.md) 与 [插件说明](./docs/plugin-system.zh-CN.md)。
 
 ## 数据与隐私
 
-设置、凭据与聊天记录默认保存在本机。发送消息时，消息和附带上下文会传给你配置的模型服务商。启用搜索、远程 MCP、云同步或手机连接后，相关数据也会传给对应服务或设备。
+设置、凭据和聊天记录保存在这台电脑上。发送消息时，消息文本和附带上下文会传给已配置的模型服务商。搜索、远程 MCP 和手机配对也会发送这些功能所需的数据。手机可以在局域网配对，也可以通过 Cloudflare 隧道配对。
 
-自定义背景图片以本地文件保存，运行时设置只记录路径；导出便携资料时会包含可读取的图片。
+自定义背景图片以本地文件保存，设置只记录路径。导出便携资料时会带上仍可读取的图片。
 
 ## 开发
 
-需要 Node.js 18+、pnpm、Rust stable、Visual Studio C++ Build Tools 和 WebView2。
+需要 Node.js 20+、pnpm、Rust stable、Visual Studio C++ Build Tools 和 WebView2。
 
 ```bash
 pnpm install
 pnpm tauri:dev
 ```
 
-发布桌面版 Gmail 连接时，在编译 Rust 前设置 `ANYA_GOOGLE_DESKTOP_CLIENT_ID`，如 Google 为此桌面客户端分配了密钥，同时设置 `ANYA_GOOGLE_DESKTOP_CLIENT_SECRET`。发布方需在同一个 Google Cloud 项目启用 Gmail MCP、将桌面 OAuth 客户端标为 AI 代理，并为目标用户开放授权。缺少客户端 ID 的构建会显示「当前版本尚未开通 Google 登录」。[Google 配置说明](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server)
+发布带桌面版 Gmail 连接的构建时，在编译 Rust 前设置 `ANYA_GOOGLE_DESKTOP_CLIENT_ID`。如果 Google 为该桌面客户端分配了密钥，同时设置 `ANYA_GOOGLE_DESKTOP_CLIENT_SECRET`。在同一个 Google Cloud 项目中启用 Gmail MCP，把桌面 OAuth 客户端标为 AI 代理，并允许需要授权的用户使用。没有客户端 ID 的构建会显示当前版本尚未开通 Google 登录。Gmail 用于识别旧版本保存的连接；当前内置目录列出的是 GitHub 和 Notion。[Google 配置说明](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server)
 
 <details>
 <summary>检查与打包命令</summary>
@@ -94,6 +105,8 @@ cd ..
 pnpm tauri:build
 ```
 
+`pnpm tauri:build` 会准备 Office 和 Deno 组件，然后构建前端和签名后的 MSI。见[发布与更新](./docs/release.zh-CN.md)。
+
 </details>
 
 技术栈：**Tauri 2 + Vue 3 + TypeScript + Rust**。
@@ -102,12 +115,15 @@ pnpm tauri:build
 
 - [文档索引](./docs/README.zh-CN.md)
 - [技术架构](./docs/architecture-overview.zh-CN.md)
+- [急速模式](./docs/fast-mode.zh-CN.md)
 - [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)
 - [Office 工作流](./docs/office.zh-CN.md)
 - [文件交付](./docs/file-delivery.zh-CN.md)
 - [浏览器选区桥接](./browser-extension/README.zh-CN.md)
 - [电脑操控与终端](./docs/computer-use.zh-CN.md)
+- [OpenCLI](./docs/opencli.zh-CN.md)
 - [插件开发](./docs/plugin-system.zh-CN.md)
+- [自定义主题](./docs/themes.zh-CN.md)
 - [发布与更新](./docs/release.zh-CN.md)
 
 IDE 上下文插件：[VS Code](https://marketplace.visualstudio.com/items?itemName=Anya.anya-ide-context) · [IntelliJ Platform](https://plugins.jetbrains.com/plugin/33163-anya-ide-context)。

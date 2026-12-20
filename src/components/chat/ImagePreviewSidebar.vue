@@ -62,6 +62,7 @@
     <div
       ref="stageRef"
       class="image-stage"
+      data-chat-image
       :class="{ dragging, pannable: scale > 1 }"
       data-tauri-drag-region="false"
       @wheel.prevent="handleWheel"

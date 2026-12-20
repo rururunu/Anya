@@ -3,10 +3,18 @@ import {
   SUBAGENT_SESSION_MARKER,
   buildSubagentSessionId,
   findSubagentIdForEntry,
+  groupChildActivitiesBySubagentId,
 } from "@/services/chat/subagentSession";
 import { tr } from "@/services/i18n";
 import type { AppLanguage } from "@/types/setting";
-import type { ChatMessage, MessageStatus, ToolActivity } from "@/types/chat";
+import type { ChatMessage, ToolActivity } from "@/types/chat";
+
+function assignedName(parent: ToolActivity, index: number) {
+  const args = parent.arguments;
+  const task = Array.isArray(args?.tasks) ? args.tasks[index] : args;
+  const name = typeof task?.name === "string" ? task.name.trim() : "";
+  return /^[\p{L}\p{N} _-]{1,24}$/u.test(name) ? name : "";
+}
 
 export type SubagentPanelEntry = {
   entryId: string;
@@ -14,7 +22,8 @@ export type SubagentPanelEntry = {
   taskIndex: number;
   title: string;
   task: string;
-  status: "running" | "done" | "error";
+  status: "running" | "done" | "error" | "cancelled";
+  content: string;
   model?: string;
   children: ToolActivity[];
 };
@@ -47,13 +56,35 @@ export function resolvePanelSessionId(
   return buildSubagentPanelSessionId(parentSessionId, entryId);
 }
 
+/** Settle interrupted turns and batches whose last child finished before the parent event. */
+export function subagentActivitiesForMessage(message: ChatMessage): ToolActivity[] {
+  const activities = message.toolActivities ?? [];
+  const live = message.status === "pending" || message.status === "streaming";
+  return activities.map((activity) => {
+    if (!SUBAGENT_TOOLS.has(activity.toolName)) return activity;
+    if (message.status === "cancelled" && activity.status !== "done") {
+      return { ...activity, status: "error", cancelled: true, success: false };
+    }
+    if (activity.status !== "running") return activity;
+    const tasks = activity.arguments?.tasks;
+    const count = Array.isArray(tasks) ? tasks.length : 1;
+    const results = activities.filter(
+      (child) => child.parentActivityId === activity.id && child.kind === "subagent_result",
+    );
+    const finished = count > 0 && results.length === count;
+    if (!finished && live) return activity;
+    const success = finished && results.some((child) => child.status === "done");
+    return { ...activity, status: success ? "done" : "error", success };
+  });
+}
+
 export function listSubagentEntries(
   activities: ToolActivity[],
   language: AppLanguage,
 ): SubagentPanelEntry[] {
   const entries: SubagentPanelEntry[] = [];
   for (const parent of activities.filter((activity) => SUBAGENT_TOOLS.has(activity.toolName))) {
-    entries.push(...entriesForParent(parent, activities, language, entries.length));
+    entries.push(...entriesForParent(parent, activities, language));
   }
   return entries;
 }
@@ -75,22 +106,29 @@ function entriesForParent(
   parent: ToolActivity,
   allActivities: ToolActivity[],
   language: AppLanguage,
-  offset: number,
 ): SubagentPanelEntry[] {
   const labels = taskLabels(parent);
-  const groups = childGroups(parent.id, allActivities);
+  const groups = groupChildActivitiesBySubagentId(
+    allActivities.filter((activity) => activity.parentActivityId === parent.id),
+  );
   const models = taskModels(parent);
   const count = Math.max(1, labels.length, groups.length);
   return Array.from({ length: count }, (_, index) => {
     const entryId = `${parent.id}:${index}`;
-    const children = groups[index] ?? [];
-    const status = aggregateStatus(parent.status, children);
+    const group = groups[index] ?? [];
+    const outcome = group.find((activity) => activity.kind === "subagent_result");
+    const content = outcome?.result ?? completionFor(parent, index);
+    const status = resolveStatus(parent, outcome, content);
+    const children = group.filter((activity) => activity.kind !== "subagent_result");
     const task = labels[index] ?? labels[0] ?? fallbackTask(parent, language);
     return {
       entryId,
       parentActivityId: parent.id,
       taskIndex: index,
-      title: shortTaskTitle(task, offset + index, language),
+      content: status === "running" ? "" : content,
+      title:
+        assignedName(parent, index) ||
+        shortTaskTitle(task, tr(language, "subagent.numbered", { count: index + 1 })),
       task,
       status,
       model: models[index] ?? models[0],
@@ -101,7 +139,7 @@ function entriesForParent(
 
 export function buildSubagentViewMessage(
   entry: SubagentPanelEntry,
-  parent: ToolActivity,
+  _parent: ToolActivity,
   allActivities: ToolActivity[],
 ): ChatMessage {
   const childIds = new Set(entry.children.map((activity) => activity.id));
@@ -118,46 +156,39 @@ export function buildSubagentViewMessage(
     id: `subagent-${entry.entryId}`,
     sessionId: "subagent",
     role: "assistant",
-    content: entry.status === "running" ? "" : completionFor(parent, entry.taskIndex),
-    toolActivities: scopedActivities,
-    status: messageStatus(entry.status),
+    content: entry.content,
+    toolActivities: scopedActivities.map((activity) =>
+      entry.status !== "running" && activity.status === "running"
+        ? { ...activity, status: "error", success: false }
+        : activity,
+    ),
+    status: entry.status === "running" ? "streaming" : entry.status,
     timestamp: Date.now(),
   };
 }
 
-function childGroups(parentActivityId: string, activities: ToolActivity[]) {
-  const groups = new Map<string, ToolActivity[]>();
-  for (const activity of activities) {
-    if (activity.parentActivityId !== parentActivityId) continue;
-    const key = activity.subagentId ?? "default";
-    const group = groups.get(key) ?? [];
-    group.push(activity);
-    groups.set(key, group);
-  }
-  return [...groups.values()];
-}
-
-function aggregateStatus(
-  parentStatus: ToolActivity["status"],
-  children: ToolActivity[],
+// Individual tools may fail and recover. Only a run or the enclosing invocation settles an agent.
+function resolveStatus(
+  parent: ToolActivity,
+  outcome: ToolActivity | undefined,
+  content: string,
 ): SubagentPanelEntry["status"] {
-  if (children.some((child) => child.status === "error")) return "error";
-  if (children.some((child) => child.status === "running") || parentStatus === "running") {
-    return "running";
-  }
-  return parentStatus === "error" ? "error" : "done";
+  if (outcome?.arguments?.state === "cancelled") return "cancelled";
+  if (outcome) return outcome.status;
+  if (parent.cancelled) return "cancelled";
+  if (parent.status !== "done") return parent.status;
+  if (/^### Conclusion\s+Failed:/i.test(content)) return "error";
+  return "done";
 }
 
 function taskLabels(activity: ToolActivity) {
   const args = activity.arguments ?? {};
   if (Array.isArray(args.tasks)) {
-    return args.tasks
-      .map((value) =>
-        typeof value === "object" && value != null
-          ? String((value as Record<string, unknown>).prompt ?? "").trim()
-          : "",
-      )
-      .filter(Boolean);
+    return args.tasks.map((value) =>
+      typeof value === "object" && value != null
+        ? String((value as Record<string, unknown>).prompt ?? "").trim()
+        : "",
+    );
   }
   for (const value of [args.description, args.task, args.prompt]) {
     if (typeof value === "string" && value.trim()) return [value.trim()];
@@ -181,7 +212,7 @@ function fallbackTask(activity: ToolActivity, language: AppLanguage) {
   return activity.title || tr(language, "subagent.executeTask");
 }
 
-function shortTaskTitle(prompt: string, index: number, language: AppLanguage) {
+function shortTaskTitle(prompt: string, prefix: string) {
   const lines = prompt
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -193,18 +224,18 @@ function shortTaskTitle(prompt: string, index: number, language: AppLanguage) {
     .replace(/^(?:任务|task|assignment)\s*[:：-]\s*/i, "")
     .replace(/[`*_~]/g, "")
     .trim();
-  const prefix = `${tr(language, "subagent.title")} ${index + 1}`;
   const title = cleaned ? `${prefix} · ${cleaned}` : prefix;
   return title.length > 72 ? `${title.slice(0, 71)}...` : title;
 }
 
 function completionFor(parent: ToolActivity, taskIndex: number) {
   const result = parent.result?.trim() ?? "";
-  if (parent.toolName !== "run_parallel_subagents" || !result) return result;
-  const sections = result.split(/^### Task \d+\s*$/gm);
-  return sections[taskIndex + 1]?.trim() ?? "";
-}
-
-function messageStatus(status: SubagentPanelEntry["status"]): MessageStatus {
-  return status === "running" ? "streaming" : status === "error" ? "error" : "done";
+  if (!Array.isArray(parent.arguments?.tasks) && parent.toolName !== "run_parallel_subagents")
+    return result;
+  if (!result.includes("### Task ")) return result;
+  const sections = result.split(/^### Task (\d+)[ \t]*\r?$/gm);
+  for (let i = 1; i < sections.length; i += 2) {
+    if (Number(sections[i]) === taskIndex + 1) return sections[i + 1]?.trim() ?? "";
+  }
+  return "";
 }

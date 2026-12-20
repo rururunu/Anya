@@ -111,7 +111,10 @@
                 </SelectContent>
               </Select>
 
-              <ChatPageStyleSwitch v-else-if="item.type === 'overlay-page-style'" overlay />
+              <ChatPageStyleSwitch
+                v-else-if="item.type === 'page-style'"
+                :overlay="item.id === 'overlayPageStyle'"
+              />
 
               <FontFamilySelect
                 v-else-if="item.type === 'select-font'"
@@ -821,6 +824,8 @@ function toggleCollaborationModel(option: {
 function toggleActive(id: string) {
   if (id === "memoryEnabled") return settingStore.memoryEnabled;
   if (id === "webSearchEnabled") return settingStore.webSearchEnabled;
+  if (id === "fastMode") return settingStore.fastMode;
+  if (id === "deepseekDshEnabled") return settingStore.deepseekDshEnabled;
   if (id === "lspEnabled") return settingStore.lspEnabled;
   if (id === "passToolReasoning") return settingStore.passToolReasoning;
   if (id === "continueThinkingAfterTools") return settingStore.continueThinkingAfterTools;

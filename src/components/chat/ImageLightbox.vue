@@ -76,8 +76,8 @@
 
           <div
             v-if="resolvedSource"
-            ref="paintStageRef"
             class="image-lightbox-frame"
+            data-chat-image
             :class="{ 'is-painting': paintMode }"
             :style="frameStyle"
           >
@@ -88,8 +88,6 @@
               draggable="false"
               @load="handleImageLoad"
             />
-            <canvas v-if="paintMode" class="paint-canvas" aria-hidden="true" />
-            <p v-if="paintMode" class="select-hint">{{ selectHintLabel }}</p>
           </div>
           <p v-else class="image-lightbox-empty">{{ emptyLabel }}</p>
 
@@ -104,40 +102,7 @@
           </button>
         </div>
 
-        <div v-if="paintMode" class="image-lightbox-paint-bar">
-          <label class="brush-slider" :aria-label="brushSizeLabel">
-            <span class="brush-size-label">{{ brushSizeLabel }}</span>
-            <input
-              v-model.number="brushSlider"
-              class="brush-size-slider"
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-            />
-            <span
-              class="brush-preview-dot"
-              aria-hidden="true"
-              :style="{ width: `${brushPreviewPx}px`, height: `${brushPreviewPx}px` }"
-            />
-          </label>
-          <button type="button" class="paint-bar-btn" :disabled="!hasPaint" @click="clearStrokes">
-            {{ clearLabel }}
-          </button>
-          <button type="button" class="paint-bar-btn" @click="cancelPaintMode">
-            {{ cancelLabel }}
-          </button>
-          <button
-            type="button"
-            class="paint-bar-btn primary"
-            :disabled="!hasPaint || editBusy"
-            @click="confirmRegion"
-          >
-            {{ useRegionLabel }}
-          </button>
-        </div>
-
-        <div v-else class="image-lightbox-zoom">
+        <div class="image-lightbox-zoom">
           <button type="button" :title="zoomOutLabel" @click="zoomOut">
             <Minus :size="16" />
           </button>
@@ -152,6 +117,15 @@
       </div>
     </Transition>
   </Teleport>
+  <RegionEditor
+    v-if="open && paintMode"
+    :source="activeSource"
+    @close="paintMode = false"
+    @attach="
+      emit('editFromImage', $event);
+      emit('close');
+    "
+  />
 </template>
 
 <script setup lang="ts">
@@ -167,14 +141,9 @@ import {
   Scan,
   X,
 } from "@lucide/vue";
-import {
-  useGeneratedImagePaint,
-  BRUSH_RADIUS_MIN,
-  BRUSH_RADIUS_MAX,
-} from "@/composables/chat/useGeneratedImagePaint";
+import RegionEditor from "./RegionEditor.vue";
 import {
   prepareFullImageEdit,
-  prepareStrokeImageEdit,
   type ImageEditReferencePayload,
 } from "@/services/chat/imageEditReference";
 import { saveChatImage } from "@/services/chat/saveChatImage";
@@ -196,7 +165,6 @@ const emit = defineEmits<{
 
 const settingStore = useSettingStore();
 const stageRef = ref<HTMLElement | null>(null);
-const paintStageRef = ref<HTMLElement | null>(null);
 const imageRef = ref<HTMLImageElement | null>(null);
 const scale = ref(1);
 const offsetX = ref(0);
@@ -209,23 +177,7 @@ const editBusy = ref(false);
 let activePointerId: number | null = null;
 let stageResizeObserver: ResizeObserver | undefined;
 
-const {
-  selectingSource,
-  strokes,
-  brushSlider,
-  brushRadius,
-  hasPaint,
-  startSelect,
-  cancelSelect,
-  clearStrokes,
-  refreshPaintCanvas,
-  syncPaintCanvasFromStage,
-  onPaintPointerDown,
-  onPaintPointerMove,
-  onPaintPointerUp,
-  onBrushWheel,
-} = useGeneratedImagePaint({ stageRef: paintStageRef });
-
+const paintMode = ref(false);
 const activeSource = computed(() =>
   props.sources.includes(props.selectedSource) ? props.selectedSource : (props.sources[0] ?? ""),
 );
@@ -235,9 +187,6 @@ const canGoNext = computed(
   () => activeIndex.value >= 0 && activeIndex.value < props.sources.length - 1,
 );
 const { resolvedSource } = useResolvedChatImageSrc(() => activeSource.value);
-const paintMode = computed(
-  () => Boolean(selectingSource.value) && selectingSource.value === activeSource.value,
-);
 
 const previewLabel = computed(() => tr(settingStore.language, "image.preview"));
 const closeLabel = computed(() => tr(settingStore.language, "image.close"));
@@ -248,16 +197,6 @@ const saveAsLabel = computed(() => tr(settingStore.language, "image.saveAs"));
 const emptyLabel = computed(() => tr(settingStore.language, "image.empty"));
 const editFromTitle = computed(() => tr(settingStore.language, "image.editFromTitle"));
 const selectRegionTitle = computed(() => tr(settingStore.language, "image.selectRegionTitle"));
-const selectHintLabel = computed(() => tr(settingStore.language, "image.selectHint"));
-const useRegionLabel = computed(() => tr(settingStore.language, "image.useRegion"));
-const cancelLabel = computed(() => tr(settingStore.language, "image.cancelSelect"));
-const clearLabel = computed(() => tr(settingStore.language, "image.clearPaint"));
-const brushSizeLabel = computed(() => tr(settingStore.language, "image.brushSize"));
-const brushPreviewPx = computed(() => {
-  const range = BRUSH_RADIUS_MAX - BRUSH_RADIUS_MIN;
-  const t = range <= 0 ? 0.5 : (brushRadius.value - BRUSH_RADIUS_MIN) / range;
-  return Math.round(6 + t * 12);
-});
 const prevLabel = computed(() => tr(settingStore.language, "findPrevious"));
 const nextLabel = computed(() => tr(settingStore.language, "findNext"));
 
@@ -326,34 +265,18 @@ function toggleZoom() {
 }
 
 function onStageWheel(event: WheelEvent) {
-  if (paintMode.value) {
-    onBrushWheel(event);
-    return;
-  }
   setScale(scale.value + (event.deltaY < 0 ? 0.12 : -0.12));
 }
 
 function onStagePointerDown(event: PointerEvent) {
-  if (paintMode.value) {
-    onPaintPointerDown(event, activeSource.value);
-    return;
-  }
   startDrag(event);
 }
 
 function onStagePointerMove(event: PointerEvent) {
-  if (paintMode.value) {
-    onPaintPointerMove(event);
-    return;
-  }
   moveDrag(event);
 }
 
 function onStagePointerUp(event: PointerEvent) {
-  if (paintMode.value) {
-    onPaintPointerUp(event);
-    return;
-  }
   endDrag(event);
 }
 
@@ -389,9 +312,8 @@ function endDrag(event: PointerEvent) {
   clampOffsets();
 }
 
-function handleImageLoad(event: Event) {
+function handleImageLoad() {
   resetView();
-  syncPaintCanvasFromStage(event);
   void nextTick(clampOffsets);
 }
 
@@ -431,35 +353,12 @@ async function editFromActive() {
   }
 }
 
-async function togglePaintMode() {
-  if (paintMode.value) {
-    cancelPaintMode();
-    return;
-  }
-  if (!activeSource.value) return;
-  resetView();
-  await startSelect(activeSource.value);
+function togglePaintMode() {
+  paintMode.value = true;
 }
-
 function cancelPaintMode() {
-  cancelSelect();
+  paintMode.value = false;
 }
-
-async function confirmRegion() {
-  if (!activeSource.value || !hasPaint.value || editBusy.value) return;
-  editBusy.value = true;
-  try {
-    const payload = await prepareStrokeImageEdit(activeSource.value, strokes.value);
-    emit("editFromImage", payload);
-    cancelSelect();
-    emit("close");
-  } catch (error) {
-    console.error("region edit failed:", error);
-  } finally {
-    editBusy.value = false;
-  }
-}
-
 function onBackdropClick() {
   if (paintMode.value) {
     cancelPaintMode();
@@ -501,13 +400,12 @@ watch(
         stageResizeObserver?.disconnect();
         stageResizeObserver = new ResizeObserver(() => {
           clampOffsets();
-          if (paintMode.value) refreshPaintCanvas();
         });
         stageResizeObserver.observe(stageRef.value);
       }
       return;
     }
-    cancelSelect();
+    cancelPaintMode();
     window.removeEventListener("keydown", onKeydown);
     stageResizeObserver?.disconnect();
     stageResizeObserver = undefined;
@@ -516,7 +414,7 @@ watch(
 );
 
 watch(activeSource, () => {
-  cancelSelect();
+  cancelPaintMode();
   resetView();
 });
 
@@ -646,40 +544,6 @@ onUnmounted(() => {
   color-scheme: only light;
 }
 
-.image-lightbox-frame.is-painting {
-  cursor: crosshair;
-  touch-action: none;
-}
-
-.image-lightbox-frame.is-painting img {
-  outline: 2px solid color-mix(in srgb, var(--peek-accent) 55%, transparent);
-  outline-offset: 1px;
-  border-radius: 8px;
-}
-
-.paint-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 8px;
-  pointer-events: none;
-}
-
-.select-hint {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  margin: 0;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--peek-bg) 18%, rgb(0 0 0 / 72%));
-  color: var(--peek-text);
-  font-size: 11px;
-  line-height: 1.3;
-  pointer-events: none;
-}
-
 .image-lightbox-empty {
   margin: 0;
   color: var(--peek-faint);
@@ -716,8 +580,7 @@ onUnmounted(() => {
   right: 20px;
 }
 
-.image-lightbox-zoom,
-.image-lightbox-paint-bar {
+.image-lightbox-zoom {
   position: absolute;
   left: 50%;
   bottom: 24px;
@@ -763,112 +626,6 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 600;
   color: var(--peek-text);
-}
-
-.image-lightbox-paint-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  max-width: min(calc(100vw - 32px), 720px);
-  padding: 8px 12px;
-}
-
-.brush-slider {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: min(240px, 42vw);
-}
-
-.brush-size-label {
-  flex: none;
-  color: var(--peek-muted);
-  font-size: 11px;
-  font-weight: 550;
-  white-space: nowrap;
-}
-
-.brush-size-slider {
-  flex: 1;
-  min-width: 120px;
-  height: 4px;
-  margin: 0;
-  appearance: none;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--peek-text) 14%, transparent);
-  cursor: pointer;
-}
-
-.brush-size-slider:focus {
-  outline: none;
-}
-
-.brush-size-slider:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--peek-accent) 45%, transparent);
-  outline-offset: 2px;
-}
-
-.brush-size-slider::-webkit-slider-thumb {
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--peek-surface);
-  border-radius: 50%;
-  background: var(--peek-accent);
-  box-shadow: 0 1px 4px color-mix(in srgb, #000 18%, transparent);
-  cursor: pointer;
-}
-
-.brush-size-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--peek-surface);
-  border-radius: 50%;
-  background: var(--peek-accent);
-  box-shadow: 0 1px 4px color-mix(in srgb, #000 18%, transparent);
-  cursor: pointer;
-}
-
-.brush-preview-dot {
-  flex: none;
-  border-radius: 50%;
-  background: var(--peek-text);
-  opacity: 0.82;
-}
-
-.paint-bar-btn {
-  height: 28px;
-  margin: 0;
-  padding: 0 11px;
-  border: 1px solid color-mix(in srgb, var(--peek-text) 12%, transparent);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--peek-text);
-  font-size: 11px;
-  font-weight: 550;
-  cursor: pointer;
-}
-
-.paint-bar-btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--peek-text) 22%, transparent);
-  background: var(--peek-hover-bg);
-}
-
-.paint-bar-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.paint-bar-btn.primary {
-  border-color: color-mix(in srgb, var(--peek-accent) 40%, transparent);
-  background: color-mix(in srgb, var(--peek-accent) 14%, transparent);
-  color: var(--peek-accent);
-}
-
-.paint-bar-btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--peek-accent) 22%, transparent);
 }
 
 .image-lightbox-enter-active,

@@ -1,5 +1,5 @@
 //! Custom theme management tool for Agent.
-//! Allows creating, updating, previewing, listing, applying, and deleting custom themes.
+//! Allows creating, updating, listing, applying, and deleting custom themes.
 
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,7 +18,7 @@ impl Tool for ManageCustomThemeTool {
     }
 
     fn description(&self) -> &str {
-        "Manage Anya's application themes and backgrounds. Create, update, apply, list, delete custom themes or set a custom background image with instantaneous UI response."
+        "Manage Anya's application themes and backgrounds. Create and update save and activate immediately. Use list to inspect existing IDs, apply to switch, delete to remove, or set_background for wallpaper only."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -32,16 +32,16 @@ impl Tool for ManageCustomThemeTool {
                 },
                 "id": {
                     "type": "string",
-                    "description": "Theme ID (kebab-case, e.g. 'custom-eva-01' or 'ocean'). Optional for 'create', 'list', and 'set_background'."
+                    "description": "Theme ID (kebab-case, e.g. 'custom-sage' or 'light'). Optional for 'create', 'list', and 'set_background'."
                 },
                 "name": {
                     "type": "string",
-                    "description": "Display name of the theme, e.g. 'EVA 初号机' or 'Cyberpunk Neon'. Required for create."
+                    "description": "Display name of the theme, e.g. '雾松' or 'Sage'. Required for create."
                 },
                 "mode": {
                     "type": "string",
                     "enum": ["light", "dark"],
-                    "description": "Base color mode ('light' or 'dark'). Inherits fallback colors from this mode and controls window chrome."
+                    "description": "Required on create. Base color mode ('light' or 'dark'). Inherits fallback colors from this mode and controls window chrome."
                 },
                 "description": {
                     "type": "string",
@@ -49,7 +49,7 @@ impl Tool for ManageCustomThemeTool {
                 },
                 "tokens": {
                     "type": "object",
-                    "description": "Map of CSS custom property tokens. Supports full customization of colors, fonts, text colors across all regions, border-radius sizes, and shadows: \n- Global & Fonts: --peek-bg, --peek-text, --peek-muted, --peek-faint, --peek-placeholder, --peek-border, --peek-accent, --peek-accent-fg, --peek-danger, --peek-warning, --peek-success, --peek-info, --peek-font-sans (UI font stack), --peek-font-mono (code font stack), --peek-font-md, --peek-agent-font-size, --peek-radius-sm, --peek-radius-md, --peek-radius-lg, --peek-shadow, --peek-elev-sm, --peek-elev-md, --peek-space-4.\n- Sidebar & Header & Conversation: --peek-sidebar, --peek-sidebar-text, --peek-sidebar-muted, --peek-active-fg, --peek-header-bg, --peek-header-text, --peek-list-bg, --peek-conversation-text, --peek-pane-radius, --peek-pane-shadow.\n- User & Assistant Messages: --peek-user-bubble-bg, --peek-user-bubble-text, --peek-user-bubble-border, --peek-user-bubble-border-focus, --peek-user-bubble-radius, --peek-user-bubble-shadow, --peek-user-bubble-padding, --peek-assistant-bg, --peek-assistant-text, --peek-assistant-border, --peek-assistant-radius, --peek-assistant-shadow, --peek-assistant-padding.\n- Composer & Footer Chips: --peek-composer-fill, --peek-composer-text, --peek-composer-placeholder, --peek-composer-border, --peek-composer-border-focus, --peek-radius-composer, --peek-composer-shadow, --peek-composer-shadow-focus, --peek-composer-chip-text, --peek-composer-chip-hover-text, --peek-composer-chip-bg, --peek-composer-chip-radius, --peek-composer-chip-shadow, --peek-composer-full-access-text (for '完全访问' chip), --peek-composer-meta-text (for token count & context ring).\n- Cards, Code & Controls: --peek-surface, --peek-interaction-fill, --peek-input-bg, --peek-card-text, --peek-card-border, --peek-card-radius, --peek-card-shadow, --peek-code-body-bg, --peek-code-fg, --peek-code-toolbar-bg, --peek-code-border, --peek-code-radius, --peek-code-shadow, --peek-icon, --peek-icon-muted, --peek-icon-accent, --peek-icon-glow, --peek-send-bg, --peek-send-fg, --peek-send-active-bg, --peek-send-active-fg, --peek-send-radius, --peek-send-shadow.",
+                    "description": "CSS variable overrides. Start with a quiet tonal palette and one accent. Inherit Anya's spacing, radii, typography, shadows and transparent assistant replies unless explicitly requested. Omitted keys on update retain previous overrides.\n- Window and reading: --peek-bg, --peek-sidebar, --peek-surface, --peek-list-bg, --peek-text, --peek-muted, --peek-border.\n- Actions and selection: --peek-accent, --peek-accent-fg, --peek-list-active, --peek-row-active, --peek-icon, --peek-send-active-bg, --peek-send-active-fg.\n- Messages and controls: --peek-user-bubble-bg, --peek-user-bubble-text, --peek-assistant-text, --peek-composer-fill, --peek-composer-text, --peek-composer-border, --peek-interaction-fill, --peek-input-bg.\n- Code: --peek-code-body-bg, --peek-code-toolbar-bg, --peek-code-fg, --peek-code-border.",
                     "additionalProperties": { "type": "string" }
                 },
                 "background": {

@@ -1,6 +1,6 @@
 [package]
 name = "peek"
-version = "0.3.6"
+version = "0.3.7"
 license = "MIT"
 description = "Hand your work & questions to Anya anytime."
 authors = ["you"]

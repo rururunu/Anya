@@ -370,6 +370,9 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            crate::core::tools::builtin::image_gen::batch::image_batch_state,
+            crate::core::tools::builtin::image_gen::batch::retry_batch_image,
+            crate::core::tools::builtin::image_gen::edit_image_region,
             window::open_settings,
             window::open_session_in_overlay,
             window::open_session_in_workbench,

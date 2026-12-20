@@ -1265,6 +1265,7 @@ export const useChatStore = defineStore("chat", {
         activities.push(activity);
       } else {
         const previous = activities[existingIndex];
+        if (previous.status !== "running" && activity.status === "running") return;
         const keepAskUserResult =
           isAskUserTool(previous.toolName) &&
           parseAskUserAnswerItems(previous.result).length > 0 &&
@@ -1285,7 +1286,7 @@ export const useChatStore = defineStore("chat", {
         toolActivities: activities,
         estimatedTokens: undefined,
         workTimeline:
-          isNewActivity && !alreadyOnTimeline
+          isNewActivity && !alreadyOnTimeline && activity.kind !== "subagent_result"
             ? [
                 ...(current.workTimeline ?? []),
                 {

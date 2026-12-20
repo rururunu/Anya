@@ -453,6 +453,7 @@ import PluginSidebarIcon from "@/components/plugins/PluginSidebarIcon.vue";
 import { tabShowsOn } from "@/composables/plugins/slotRegistry";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { tr } from "@/services/i18n";
+import { subagentActivitiesForMessage } from "@/services/chat/subagentPanel";
 import { SUBAGENT_TOOLS } from "@/services/chat/subagentTools";
 import { parseAskUserAnswerItems } from "@/services/chat/askUserAnswer";
 import { computerUseAsk } from "@/services/chat/computerUseAsk";
@@ -654,9 +655,7 @@ const messages = computed(() => {
   return sessions.value[sessionId] ?? [];
 });
 
-const allToolActivities = computed(() =>
-  messages.value.flatMap((message) => message.toolActivities ?? []),
-);
+const allToolActivities = computed(() => messages.value.flatMap(subagentActivitiesForMessage));
 const subagentActivities = computed(() =>
   allToolActivities.value.filter((activity) => SUBAGENT_TOOLS.has(activity.toolName)),
 );

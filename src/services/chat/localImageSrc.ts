@@ -241,7 +241,7 @@ export function generatedImagePrompt(
   if (structured.length > 0) {
     if (source) {
       const match = structured.find((item) => item.path === source);
-      if (match?.revisedPrompt) return match.revisedPrompt;
+      if (match) return match.revisedPrompt || original;
     }
     return structured.find((item) => item.revisedPrompt)?.revisedPrompt || original;
   }

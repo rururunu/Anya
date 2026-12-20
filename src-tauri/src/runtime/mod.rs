@@ -20,5 +20,6 @@ pub mod settings;
 pub mod terminal;
 pub mod tool;
 pub mod workspace;
+mod web_status;
 
 pub use tool::ToolManager;

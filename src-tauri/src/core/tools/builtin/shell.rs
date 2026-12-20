@@ -29,6 +29,7 @@ impl Tool for RunShellTool {
                     "type": "string",
                     "description": "Short human-readable label for the UI (e.g. 'Run unit tests'). Prefer 3–8 words."
                 },
+                "yield_time_ms": {"type":"integer","minimum":0,"maximum":120000,"description":"Optional foreground wait budget. If still running, returns a job ID. Poll that ID instead of restarting."},
                 "run_in_background": {
                     "type": "boolean",
                     "description": "Use for long builds, tests, downloads, or persistent processes. Returns a job ID; use wait_for_shell/read_shell_output until a finite command exits."
@@ -63,13 +64,21 @@ impl Tool for RunShellTool {
                 &cwd,
             )?;
         }
-        if args["run_in_background"].as_bool().unwrap_or(false) {
-            return self.jobs.spawn_background(
+        let background = args["run_in_background"].as_bool().unwrap_or(false);
+        let budget = args["yield_time_ms"].as_u64();
+        if background || budget.is_some() {
+            let id = self.jobs.spawn_background(
                 command.to_string(),
                 Some(&cwd),
                 Arc::clone(&ctx.cancelled),
                 Some(ctx.clone()),
-            );
+            )?;
+            if !background {
+                return self
+                    .jobs
+                    .yield_or_finish(ctx, &id, budget.unwrap_or_default());
+            }
+            return Ok(id);
         }
         run_foreground(command, Some(&cwd), &ctx.cancelled, Some(ctx))
     }
@@ -91,8 +100,9 @@ impl Tool for ReadShellOutputTool {
             "type": "object",
             "properties": {
                 "job_id": { "type": "string" },
+                "cursor":{"type":"integer","minimum":0,"description":"Start at 0 and pass next_cursor to read only new characters. Do not combine with tail_lines."},
                 "tail_lines": { "type": "integer", "minimum": 1, "description": "Return only the last N lines" },
-                "max_chars": { "type": "integer", "minimum": 1, "description": "Maximum output characters, taken from the tail" }
+                "max_chars": { "type": "integer", "minimum": 1, "description": "Maximum characters. With cursor, read forward (default 8000, max 32000). Otherwise read the tail." }
             },
             "required": ["job_id"]
         })
@@ -100,10 +110,12 @@ impl Tool for ReadShellOutputTool {
     fn read_only(&self) -> bool {
         true
     }
-    fn execute(&self, _ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
+    fn execute(&self, ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         let job_id = args["job_id"].as_str().unwrap_or("");
-        self.jobs.read_output_limited(
+        self.jobs.read_page(
+            ctx,
             job_id,
+            args["cursor"].as_u64().map(|n| n as usize),
             args["tail_lines"].as_u64().map(|value| value as usize),
             args["max_chars"].as_u64().map(|value| value as usize),
         )
@@ -155,7 +167,7 @@ impl Tool for StopShellTool {
             "required": ["job_id"]
         })
     }
-    fn execute(&self, _ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
-        self.jobs.kill(args["job_id"].as_str().unwrap_or(""))
+    fn execute(&self, ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
+        self.jobs.kill(ctx, args["job_id"].as_str().unwrap_or(""))
     }
 }

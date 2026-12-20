@@ -49,6 +49,11 @@ fn parse_search_args(args: &Value) -> Result<SearchArgs, ToolError> {
     if pattern.is_empty() {
         return Err(ToolError::new("pattern (or query) is required"));
     }
+    let pattern = if args["literal"].as_bool() == Some(true) {
+        regex::escape(&pattern)
+    } else {
+        pattern
+    };
     let case_insensitive = args["-i"].as_bool().unwrap_or(false);
     let context = args["-C"].as_u64().map(|n| n.min(MAX_CONTEXT_LINES));
     let before = args["-B"]
@@ -80,14 +85,14 @@ impl Tool for SearchFilesTool {
         "search_files"
     }
     fn description(&self) -> &str {
-        "Locate code by regex (bundled ripgrep, PATH rg, then an internal walk). Prefer this over shell rg/grep/findstr and over opening files from line 1. Pattern can also be passed as `query`. Default output is `path:line:text` (context lines use `path-line-text`); `output_mode` can switch to `files_with_matches` (unique paths only) or `count` (matches per file). `-i` for case-insensitive, `-A`/`-B`/`-C` for lines of context after/before/both, `head_limit` to cap results. Optional glob narrows by filename (e.g. *.rs). Skips generated/dependency dirs and files over 512K. For path-only discovery use find_files; for a known path use read_file."
+        "Locate code by regex (bundled ripgrep, PATH rg, then an internal walk). Prefer this over shell rg/grep/findstr and over opening files from line 1. Default output is `path:line:text` (context lines use `path-line-text`); `output_mode` can switch to `files_with_matches` (unique paths only) or `count` (matches per file). `-i` for case-insensitive, `-A`/`-B`/`-C` for lines of context after/before/both, `head_limit` to cap results. Optional glob narrows by filename (e.g. *.rs). Skips generated/dependency dirs and files over 512K. For path-only discovery use find_files; for a known path use read_file."
     }
     fn parameters_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
                 "pattern": { "type": "string", "description": "Regex to match inside files" },
-                "query": { "type": "string", "description": "Alias for `pattern`" },
+                "literal": { "type": "boolean", "description": "Match text exactly without regex syntax" },
                 "path": { "type": "string", "description": "Search directory relative to workspace root (default: workspace root)" },
                 "glob": { "type": "string", "description": "Optional filename glob, e.g. *.rs or *.{ts,vue}" },
                 "-i": { "type": "boolean", "description": "Case insensitive search" },
@@ -195,12 +200,11 @@ fn cap_for(head_limit: Option<usize>) -> usize {
 
 fn format_hits(text: &str, output_mode: OutputMode, head_limit: Option<usize>) -> String {
     let cap = cap_for(head_limit);
-    let all_lines: Vec<String> = text
+    let mut all_lines = text
         .lines()
         .map(normalize_hit_line)
-        .filter(|l| !l.is_empty())
-        .collect();
-    let lines: Vec<&String> = all_lines.iter().take(cap).collect();
+        .filter(|l| !l.is_empty());
+    let lines: Vec<_> = all_lines.by_ref().take(cap).collect();
     if lines.is_empty() {
         return match output_mode {
             OutputMode::Content => {
@@ -211,8 +215,8 @@ fn format_hits(text: &str, output_mode: OutputMode, head_limit: Option<usize>) -
             OutputMode::Count => "No matches.".to_string(),
         };
     }
-    let mut out = lines.into_iter().cloned().collect::<Vec<_>>().join("\n");
-    if all_lines.len() > cap {
+    let mut out = lines.join("\n");
+    if all_lines.next().is_some() {
         let noun = match output_mode {
             OutputMode::Content => "hits",
             OutputMode::FilesWithMatches | OutputMode::Count => "files",
@@ -461,6 +465,14 @@ mod tests {
     #[test]
     fn empty_search_is_explicit() {
         assert!(format_hits("", OutputMode::Content, None).contains("No matches"));
+    }
+
+    #[test]
+    fn literal_search_escapes_regex_syntax() {
+        let search = parse_search_args(&json!({"pattern":"a.b()","literal":true})).unwrap();
+        let regex = regex::Regex::new(&search.pattern).unwrap();
+        assert!(regex.is_match("a.b()"));
+        assert!(!regex.is_match("axb"));
     }
 
     #[test]

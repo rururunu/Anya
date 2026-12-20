@@ -90,6 +90,9 @@ export function useComposerLayout(options: {
     const width = Math.max(120, Math.min(preferredWidth, hostWidth - edge * 2));
     const naturalLeft = (buttonRect.left - shellRect.left) / zoom;
     const down = options.floatingPickerTarget?.value && options.pickerDirection?.value === "down";
+    // Workbench menus can extend above the composer. Only a separate floating
+    // layer bounds the menu at its own top edge.
+    const topBoundary = options.floatingPickerTarget?.value ? shellRect.top : 0;
     chipPickerPosition.value = {
       left: Math.min(hostWidth - width - edge, Math.max(edge, naturalLeft)),
       bottom: down ? "auto" : `${(shellRect.bottom - buttonRect.top) / zoom + 6}px`,
@@ -97,7 +100,7 @@ export function useComposerLayout(options: {
       width,
       maxHeight: down
         ? 280
-        : Math.max(0, Math.min(280, (buttonRect.top - shellRect.top) / zoom - 14)),
+        : Math.max(0, Math.min(280, (buttonRect.top - topBoundary) / zoom - 14)),
     };
     emitLayoutChange();
   }

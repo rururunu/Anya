@@ -399,6 +399,14 @@ impl PluginRuntime {
         Err(ToolError::new("plugin host unavailable"))
     }
 
+    pub(crate) fn has_agent_hooks(&self) -> bool {
+        self.sessions.lock().map_or(true, |sessions| {
+            sessions.iter().any(|(id, session)| {
+                session.deno.is_some() && grant_has(id, "agent.hooks")
+            })
+        })
+    }
+
     pub fn call_hook(&self, hook: &str, payload: Value) -> Value {
         let Ok(map) = self.sessions.lock() else {
             return payload;

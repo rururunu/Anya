@@ -1,21 +1,18 @@
 //! Rust implementation of dsh-tool-fs's native read/write/edit contract.
-use std::collections::HashMap;
+
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::core::tools::context::ToolContext;
 use crate::core::tools::error::ToolError;
-use crate::core::tools::file_io::atomic_write;
+use crate::core::tools::file_io::{atomic_write, observations, version, Observations};
 use crate::core::tools::path::resolve_tool_path;
 use crate::core::tools::path_permission::PathAccess;
 use crate::core::tools::preview::{unified_diff, ChangeKind, ToolPreview};
-
-type Observations = HashMap<(String, PathBuf), Option<Vec<u8>>>;
 
 pub(super) fn read_image(ctx: &ToolContext, args: &Value) -> Result<String, ToolError> {
     let target = path(ctx, super::string(args, "file_path")?, false, "read_image")?;
@@ -78,21 +75,6 @@ pub(super) fn read_image(ctx: &ToolContext, args: &Value) -> Result<String, Tool
 fn markdown_path(path: &std::path::Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
-fn observations() -> &'static Mutex<Observations> {
-    static STORE: OnceLock<Mutex<Observations>> = OnceLock::new();
-    STORE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-pub(super) fn clear_session(session_id: &str) {
-    let child_prefix = format!("{session_id}-sub-");
-    if let Ok(mut store) = observations().lock() {
-        store
-            .retain(|(session, _), _| session != session_id && !session.starts_with(&child_prefix));
-    }
-}
-fn version(bytes: &[u8]) -> Vec<u8> {
-    Sha256::digest(bytes).to_vec()
-}
-
 pub(super) fn path(
     ctx: &ToolContext,
     raw: &str,
@@ -373,7 +355,14 @@ pub(super) fn mutate(ctx: &ToolContext, args: &Value, edit: bool) -> Result<Stri
         .map(|b| String::from_utf8_lossy(b).into_owned());
     let new = changed(args, old.as_deref(), edit)?;
     ctx.ensure_not_cancelled()?;
+    let scope = crate::core::tools::agent::scope::current(ctx);
+    if let Some(scope) = scope {
+        scope.check(&target)?;
+    }
     atomic_write(&target, &new)?;
+    if let Some(scope) = scope {
+        scope.record(&target);
+    }
     store.insert(
         (ctx.session_id.clone(), target.clone()),
         Some(version(new.as_bytes())),

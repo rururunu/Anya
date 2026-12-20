@@ -12,6 +12,6 @@ Lock screens and UAC prompts are left for the person at the computer. Background
 
 ## Terminal
 
-The Terminal tab in the right workbench sidebar opens local PowerShell. It inherits the current Windows user's permissions and environment, with access to files, drives, and executables available to that user. The current chat's workspace is the starting directory when available. The terminal session stays open when the sidebar is hidden or another tab is selected. Agent shell commands use built-in shell tools and follow the chat's tool approval mode.
+Each chat has its own PowerShell in the right workbench sidebar, and a chat can keep more than one tab. The terminal inherits the current Windows user's permissions and environment, with access to files, drives, and executables available to that user. The current chat's workspace is the starting directory when available. That chat's terminal stays open when the sidebar is hidden or another review tab is selected. Agent shell commands use built-in shell tools and follow the chat's tool approval mode.
 
 The Rust implementation lives in `src-tauri/src/core/computer/` and `src-tauri/src/commands/terminal.rs`. The Windows helper sources live in `src-tauri/native/cua-windows/`.

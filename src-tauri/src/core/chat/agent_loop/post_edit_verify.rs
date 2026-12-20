@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use super::challenge::extract_paths_from_args;
@@ -11,6 +11,8 @@ use crate::core::tools::shell_jobs::run_foreground;
 pub const MUTATION_TOOL_NAMES: &[&str] = &[
     "apply_patch",
     "write_file",
+    "write",
+    "edit",
     "replace_in_file",
     "replace_many_in_file",
     "move_path",
@@ -38,17 +40,40 @@ fn auto_verify_enabled(ctx: &ToolContext) -> bool {
 pub struct VerificationQueue {
     paths: BTreeSet<String>,
     completed_checks: BTreeSet<(PathBuf, String)>,
+    running_checks: BTreeMap<String, (PathBuf, String)>,
 }
 
 impl VerificationQueue {
     pub fn record(&mut self, outcomes: &[ToolOutcome], workspace: &Path) {
-        for outcome in outcomes.iter().filter(|o| o.success) {
+        for outcome in outcomes {
+            if matches!(
+                outcome.tool_name.as_str(),
+                "run_parallel_subagents" | "subagent"
+            ) {
+                if let Some(paths) = crate::core::tools::agent::parallel_paths(&outcome.result) {
+                    if !paths.is_empty() {
+                        self.paths.extend(paths);
+                        self.completed_checks.clear();
+                        self.running_checks.clear();
+                    }
+                    continue;
+                }
+            }
+            if is_job_update(&outcome.tool_name) {
+                self.record_job_update(outcome);
+                continue;
+            }
+            let shell = matches!(outcome.tool_name.as_str(), "run_shell" | "pwsh" | "bash");
+            if !outcome.success && !shell {
+                continue;
+            }
             if is_mutation_tool(&outcome.tool_name) {
                 let changed: BTreeSet<_> = extract_paths_from_args(&outcome.arguments)
                     .into_iter()
                     .collect();
                 for check in verification_plan(workspace, &changed) {
                     self.completed_checks.retain(|(dir, _)| dir != &check.cwd);
+                    self.running_checks.retain(|_, (dir, _)| dir != &check.cwd);
                 }
                 self.paths.extend(changed);
             } else if matches!(
@@ -61,14 +86,33 @@ impl VerificationQueue {
                     ),
                 );
                 self.completed_checks.clear();
-            } else if outcome.tool_name == "run_shell" && shell_exit_code_ok(&outcome.result) {
+                self.running_checks.clear();
+            } else if shell && !self.paths.is_empty() {
+                let passed = outcome.success
+                    && if outcome.tool_name == "run_shell" {
+                        shell_exit_code_ok(&outcome.result)
+                    } else {
+                        dsh_exit_ok(&outcome.result)
+                    };
                 if let Ok(args) = serde_json::from_str::<serde_json::Value>(&outcome.arguments) {
                     if let Some(command) = args["command"].as_str() {
+                        let cwd = shell_cwd(workspace, &args);
                         for check in verification_plan(workspace, &self.paths) {
-                            if check.cwd == workspace
+                            if check.cwd == cwd
                                 && normalized_check(command) == normalized_check(&check.command)
                             {
-                                self.completed_checks.insert((check.cwd, check.command));
+                                let key = (check.cwd, check.command);
+                                self.running_checks.retain(|_, old| old != &key);
+                                if passed {
+                                    self.completed_checks.insert(key);
+                                } else {
+                                    self.completed_checks.remove(&key);
+                                    if outcome.success {
+                                        if let Some(job) = started_job(outcome) {
+                                            self.running_checks.insert(job.to_owned(), key);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -77,7 +121,64 @@ impl VerificationQueue {
         }
     }
 
-    pub fn run_pending(&mut self, ctx: &ToolContext) -> VerificationReport {
+    fn record_job_update(&mut self, outcome: &ToolOutcome) {
+        if self.running_checks.is_empty() {
+            return;
+        }
+        let Ok(args) = serde_json::from_str::<serde_json::Value>(&outcome.arguments) else {
+            return;
+        };
+        let Some(id) = args["job_id"].as_str() else {
+            return;
+        };
+        let passed = match outcome.tool_name.as_str() {
+            "stop_shell" | "job_kill" => false,
+            "job_output" => {
+                let mut lines = result_lines(&outcome.result);
+                let exit = lines.next();
+                let status = lines.next();
+                if !matches!(
+                    status,
+                    Some("[status: completed]" | "[status: failed]" | "[status: cancelled]")
+                ) {
+                    return;
+                }
+                status == Some("[status: completed]") && exit == Some("[exit code: 0]")
+            }
+            _ if outcome.result.starts_with("status: done\n") => {
+                shell_exit_code_ok(&outcome.result)
+            }
+            _ => return,
+        };
+        if let Some(key) = self.running_checks.remove(id) {
+            if passed && outcome.success {
+                self.completed_checks.insert(key);
+            }
+        }
+    }
+
+    pub(super) fn review(&self, workspace: &Path) -> serde_json::Value {
+        let checks = verification_plan(workspace, &self.paths)
+            .into_iter()
+            .map(|check| {
+                let key = (check.cwd, check.command);
+                let running = self
+                    .running_checks
+                    .iter()
+                    .find(|(_, v)| **v == key)
+                    .map(|(id, _)| id);
+                serde_json::json!({
+                    "cwd":key.0,
+                    "command":key.1,
+                    "observed_success_since_edit":self.completed_checks.contains(&key),
+                    "running_job_id":running
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({"paths":self.paths,"checks":checks})
+    }
+
+    pub fn run_pending(&mut self, ctx: &ToolContext, max_chars: usize) -> VerificationReport {
         let paths = std::mem::take(&mut self.paths);
         if !auto_verify_enabled(ctx) || paths.is_empty() {
             return VerificationReport::default();
@@ -96,6 +197,7 @@ impl VerificationQueue {
                 }
                 Err(error) => (format!("auto verification failed: {error}"), false),
             };
+            let result = super::tools::preserve_tool_output(&ctx.workspace_root,&result,max_chars,true);
             checked.insert(check.cwd.clone());
             if !success { failed.insert(check.cwd.clone()); }
             Some(ToolOutcome {
@@ -139,9 +241,45 @@ fn normalized_check(command: &str) -> String {
         .join(" ")
 }
 
-/// Shell tools run in workspace_root. A check only proves something about the
-/// project it actually targeted, not every same-language file in a monorepo.
-pub(crate) fn check_targets_path(workspace: &Path, command: &str, path: &str) -> bool {
+pub(super) fn is_job_update(name: &str) -> bool {
+    matches!(
+        name,
+        "read_shell_output" | "wait_for_shell" | "stop_shell" | "job_output" | "job_kill"
+    )
+}
+
+fn started_job(outcome: &ToolOutcome) -> Option<&str> {
+    if outcome.tool_name == "run_shell" {
+        return outcome
+            .result
+            .trim()
+            .strip_prefix("job-")
+            .filter(|n| n.parse::<u32>().is_ok())
+            .map(|_| outcome.result.trim());
+    }
+    let mut lines = result_lines(&outcome.result);
+    if lines.next()? != "[status: running]" {
+        return None;
+    }
+    lines.next()?.strip_prefix("[job_id: ")?.strip_suffix(']')
+}
+
+fn shell_cwd(workspace: &Path, args: &serde_json::Value) -> PathBuf {
+    args["cwd"]
+        .as_str()
+        .or_else(|| args["workdir"].as_str())
+        .and_then(|s| crate::core::tools::path::resolve_path_candidate(workspace, s).ok())
+        .unwrap_or_else(|| workspace.to_owned())
+}
+
+pub(crate) fn check_targets_path(
+    workspace: &Path,
+    arguments: &str,
+    command: &str,
+    path: &str,
+) -> bool {
+    let args = serde_json::from_str(arguments).unwrap_or_default();
+    let cwd = shell_cwd(workspace, &args);
     let required = verification_plan(workspace, &BTreeSet::from([path.to_string()]));
     if required.is_empty() {
         return false;
@@ -158,9 +296,9 @@ pub(crate) fn check_targets_path(workspace: &Path, command: &str, path: &str) ->
                 tail.split_whitespace().next()
             }
         })
-        .map(|manifest| workspace.join(manifest))
+        .map(|manifest| cwd.join(manifest))
         .and_then(|manifest| manifest.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| workspace.to_path_buf());
+        .unwrap_or(cwd);
     required.iter().any(|check| check.cwd == target)
 }
 
@@ -268,28 +406,29 @@ fn javascript_checks(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Parse `exit_code: N` from shell job output. Missing / non-zero → not success.
-pub fn shell_exit_code_ok(output: &str) -> bool {
-    for line in output.lines() {
-        let trimmed = line.trim();
-        let Some(rest) = trimmed
-            .strip_prefix("exit_code:")
-            .or_else(|| trimmed.strip_prefix("exit_code: "))
-        else {
-            continue;
-        };
-        let code = rest.trim().trim_start_matches(':').trim();
-        // Formats: `exit_code: 0`, `exit_code: Some(0)`, `exit_code: None`
-        let digits: String = code
-            .chars()
-            .filter(|c| c.is_ascii_digit() || *c == '-')
-            .collect();
-        if let Ok(n) = digits.parse::<i32>() {
-            return n == 0;
-        }
-        return false;
+/// Skip only the artifact notice added after the native tool output.
+fn result_lines(output: &str) -> impl Iterator<Item = &str> {
+    let mut lines = output.trim_end().lines().rev().peekable();
+    if lines.peek().is_some_and(|last| {
+        last.starts_with("[Full tool output saved: .anya/tool-results/")
+            || *last == "[Could not save full tool output. Rerun with a narrower query.]"
+    }) {
+        lines.next();
     }
-    false
+    lines
+}
+
+pub(super) fn dsh_exit_ok(output: &str) -> bool {
+    result_lines(output).next() == Some("[exit code: 0]")
+}
+
+pub fn shell_exit_code_ok(output: &str) -> bool {
+    let mut lines = output.lines();
+    let header = match lines.next() {
+        Some("status: done") => lines.next(),
+        other => other,
+    };
+    matches!(header, Some("exit_code: 0" | "exit_code: Some(0)"))
 }
 
 /// Feedback for the next model round. Must not be a `role=tool` message:
@@ -351,6 +490,75 @@ mod tests {
         assert_eq!(queue.completed_checks.len(), 1);
         queue.record(&[edit()], &root);
         assert!(queue.completed_checks.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn review_tracks_dsh_edits_and_ignores_checks_in_other_directories() {
+        let root = std::env::temp_dir().join(format!("anya-verify-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("backend")).unwrap();
+        std::fs::write(root.join("backend/Cargo.toml"), "").unwrap();
+        let mut queue = VerificationQueue::default();
+        let call = |name: &str, args: serde_json::Value| ToolOutcome {
+            call_id: "a".into(),
+            tool_name: name.into(),
+            arguments: args.to_string(),
+            result: "[exit code: 0]".into(),
+            success: true,
+            user_denied: false,
+        };
+        let edit = || call("edit", serde_json::json!({"file_path":"backend/main.rs"}));
+        let check = |dir: &str| {
+            call(
+                "pwsh",
+                serde_json::json!({"workdir":dir,"command":"cargo check"}),
+            )
+        };
+        let start = || ToolOutcome {
+            result: "job-3".into(),
+            ..call(
+                "run_shell",
+                serde_json::json!({"cwd":"./backend","command":"cargo check","yield_time_ms":0}),
+            )
+        };
+        let done = || ToolOutcome {
+            result: "status: done\nexit_code: Some(0)".into(),
+            ..call("wait_for_shell", serde_json::json!({"job_id":"job-3"}))
+        };
+        queue.record(&[edit(), start()], &root);
+        assert_eq!(queue.review(&root)["checks"][0]["running_job_id"], "job-3");
+        queue.record(&[done()], &root);
+        assert_eq!(queue.completed_checks.len(), 1);
+        queue.record(&[start(), edit(), done()], &root);
+        assert!(queue.completed_checks.is_empty());
+        let mut background = check("backend");
+        background.result = "[job_id: abc]\n[status: running]".into();
+        let mut output = call("job_output", serde_json::json!({"job_id":"abc"}));
+        output.result = "[job_id: abc]\n[status: completed]\n[exit code: 0]".into();
+        queue.record(&[background, output], &root);
+        assert_eq!(queue.completed_checks.len(), 1);
+        queue.record(&[edit(), check("other")], &root);
+        assert_eq!(
+            queue.review(&root)["checks"][0]["observed_success_since_edit"],
+            false
+        );
+        queue.record(&[check("backend")], &root);
+        assert_eq!(
+            queue.review(&root)["checks"][0]["observed_success_since_edit"],
+            true
+        );
+        let mut failed = check("backend");
+        failed.success = false;
+        failed.result = "[exit code: 0]\n[exit code: 1]".into();
+        assert!(!dsh_exit_ok(&failed.result));
+        queue.record(&[failed], &root);
+        assert!(queue.completed_checks.is_empty());
+        queue.record(&[check("backend")], &root);
+        queue.record(&[edit()], &root);
+        assert_eq!(
+            queue.review(&root)["checks"][0]["observed_success_since_edit"],
+            false
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -438,6 +646,8 @@ mod tests {
         assert!(shell_exit_code_ok("exit_code: 0\nok"));
         assert!(!shell_exit_code_ok("exit_code: 1\nerror"));
         assert!(!shell_exit_code_ok("no exit line here"));
+        assert!(!shell_exit_code_ok("status: running\nexit_code: 0"));
+        assert!(!shell_exit_code_ok("exit_code: -1\nexit_code: 0"));
         assert!(shell_exit_code_ok(
             "status: done\nexit_code: Some(0)\nelapsed: 1s"
         ));

@@ -10,6 +10,7 @@ use crate::runtime::tool::ToolError;
 pub struct TavilyProvider {
     api_key: String,
     client: Client,
+    status: crate::runtime::web_status::WebStatus,
 }
 
 impl TavilyProvider {
@@ -24,7 +25,11 @@ impl TavilyProvider {
             .user_agent("Anya-Runtime/3")
             .build()
             .map_err(|error| ToolError::new(error.to_string()))?;
-        Ok(Self { api_key, client })
+        Ok(Self {
+            api_key,
+            client,
+            status: Default::default(),
+        })
     }
 }
 
@@ -68,6 +73,7 @@ impl SearchProvider for TavilyProvider {
     }
 
     fn search(&self, query: &SearchQuery) -> Result<Vec<SearchResult>, ToolError> {
+        self.status.check("Tavily")?;
         let max_results = query.max_results.clamp(1, 20);
         let mut body = json!({
             "api_key": self.api_key,
@@ -85,23 +91,7 @@ impl SearchProvider for TavilyProvider {
             .json(&body)
             .send()
             .map_err(|error| ToolError::new(format!("Tavily request failed: {error}")))?;
-        let status = response.status();
-        if status.as_u16() == 401 {
-            return Err(ToolError::new(
-                "Tavily authentication failed (401). Check that the Tavily API key in Settings is valid and starts with tvly-.",
-            ));
-        }
-        if !status.is_success() {
-            let detail = response
-                .text()
-                .unwrap_or_default()
-                .chars()
-                .take(300)
-                .collect::<String>();
-            return Err(ToolError::new(format!(
-                "Tavily request failed ({status}): {detail}"
-            )));
-        }
+        let response = self.status.response("Tavily", response)?;
         let payload: TavilyResponse = response
             .json()
             .map_err(|error| ToolError::new(format!("invalid Tavily response: {error}")))?;

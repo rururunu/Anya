@@ -1,6 +1,5 @@
 <template>
   <CustomBackgroundCard :is-zh="isZh" />
-  <ThemeEditor v-if="editingTheme" :theme="editingTheme" @close="editingTheme = null" />
 
   <section class="settings-group custom-theme-group">
     <AppConfirmDialog ref="confirmDialogRef" />
@@ -10,11 +9,8 @@
         {{ isZh ? "个性化主题库" : "Custom Themes" }}
       </h2>
       <div class="settings-group-actions">
-        <Button variant="outline" size="sm" @click="createTheme">
-          {{ isZh ? "新建主题" : "New theme" }}
-        </Button>
         <span v-if="copiedPrompt" class="prompt-copied-badge">
-          {{ isZh ? "已复制创作提示词" : "Prompt Copied" }}
+          {{ isZh ? "已复制，请粘贴到对话中" : "Copied. Paste into chat" }}
         </span>
         <Button
           variant="ghost"
@@ -29,10 +25,10 @@
           variant="ghost"
           size="sm"
           class="h-7 text-xs text-muted-foreground hover:text-foreground flex items-center gap-1.5"
-          @click="summonAnyaThemeDesign"
+          @click="copyDesignPrompt"
         >
           <Sparkles class="size-3.5" />
-          <span>{{ isZh ? "让 Anya 创作" : "Ask Anya" }}</span>
+          <span>{{ isZh ? "复制创作提示词" : "Copy design prompt" }}</span>
         </Button>
       </div>
     </div>
@@ -41,8 +37,8 @@
       <p v-if="settingStore.customThemes.length === 0" class="settings-empty">
         {{
           isZh
-            ? "暂无自定义主题。可点击右上角让 Anya 为您设计，或导入主题 JSON 配置。"
-            : "No custom themes yet. Ask Anya to design one, or import a theme JSON configuration."
+            ? "暂无自定义主题。复制创作提示词并粘贴到对话中，让 Anya 设计主题，或导入主题 JSON 配置。"
+            : "No custom themes yet. Paste the design prompt into chat, or import a theme JSON configuration."
         }}
       </p>
 
@@ -107,14 +103,6 @@
 
         <div class="settings-row-control">
           <div class="settings-theme-actions">
-            <Button
-              variant="outline"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              @click="editingTheme = theme"
-            >
-              {{ isZh ? "编辑" : "Edit" }}
-            </Button>
             <Button
               v-if="!isActiveTheme(theme.id)"
               variant="outline"
@@ -220,7 +208,6 @@ import {
 import { Button } from "@/components/ui/button";
 import AppConfirmDialog from "@/components/ui/confirm-dialog/AppConfirmDialog.vue";
 import CustomBackgroundCard from "@/components/settings/CustomBackgroundCard.vue";
-import ThemeEditor from "@/components/settings/ThemeEditor.vue";
 import { harmonizeCustomTheme } from "@/services/theme/ThemeService";
 import { useSettingStore } from "@/stores/setting";
 import type { CustomThemeConfig, ThemeId } from "@/types/setting";
@@ -234,23 +221,10 @@ const importJsonDraft = ref("");
 const importError = ref("");
 const copiedThemeId = ref<string | null>(null);
 const copiedPrompt = ref(false);
-const editingTheme = ref<CustomThemeConfig | null>(null);
-function createTheme() {
-  const current = settingStore.customThemes.find((theme) => theme.id === settingStore.colorScheme);
-  editingTheme.value = {
-    ...(current ? JSON.parse(JSON.stringify(current)) : {}),
-    id: `custom-${crypto.randomUUID()}`,
-    name: isZh.value ? "我的主题" : "My theme",
-    mode: current?.mode ?? (settingStore.colorScheme === "dark" ? "dark" : "light"),
-    tokens: { ...current?.tokens },
-    updatedAt: Date.now(),
-  };
-}
-
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 let promptTimer: ReturnType<typeof setTimeout> | null = null;
 
-const importPlaceholder = `{\n  "id": "custom-my-theme",\n  "name": "我的主题",\n  "mode": "dark",\n  "background": {\n    "image": "path:C:/wallpaper.png",\n    "opacity": 0.2\n  },\n  "tokens": {\n    "--peek-bg": "#12131a",\n    "--peek-accent": "#00f0ff"\n  }\n}`;
+const importPlaceholder = `{\n  "id": "custom-my-theme",\n  "name": "我的主题",\n  "mode": "dark",\n  "background": {\n    "image": "path:C:/wallpaper.png",\n    "opacity": 0.2\n  },\n  "tokens": {\n    "--peek-bg": "#171b1b",\n    "--peek-accent": "#91c9b6"\n  }\n}`;
 
 function isActiveTheme(id: string): boolean {
   return settingStore.colorScheme === id;
@@ -326,13 +300,19 @@ function confirmImport() {
   }
 }
 
-function summonAnyaThemeDesign() {
+async function copyDesignPrompt() {
+  const mode =
+    settingStore.customThemes.find((theme) => theme.id === settingStore.colorScheme)?.mode ??
+    settingStore.colorScheme;
   const prompt = isZh.value
-    ? "我想制作一款新的 Anya 个性化主题，请根据我喜欢的风格（例如：赛博朋克霓虹、深海蔚蓝、复古暖阳等）为我设计一套配色方案，并使用 manage_custom_theme 工具为我创建并实时应用。"
-    : "I'd like to create a new custom theme for Anya. Please design a distinctive color scheme for me and use the manage_custom_theme tool to create and apply it.";
+    ? `请用 manage_custom_theme 创建并应用一款新的${mode === "dark" ? "深色" : "浅色"}主题。保留 Anya 的圆角、间距和轻阴影，用低饱和的相近底色区分侧栏、对话区和输入框，使用一种强调色，确保文字清晰。`
+    : `Use manage_custom_theme to create and apply a new ${mode} theme. Keep Anya's corners, spacing and subtle shadows. Use closely related muted surfaces for the sidebar, conversation and composer, one accent and readable text.`;
 
-  if (navigator.clipboard) {
-    void navigator.clipboard.writeText(prompt);
+  try {
+    await navigator.clipboard.writeText(prompt);
+  } catch (error) {
+    console.error("Failed to copy theme prompt", error);
+    return;
   }
   copiedPrompt.value = true;
   if (promptTimer) clearTimeout(promptTimer);

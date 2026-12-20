@@ -849,46 +849,80 @@ function showCopyResult(button: HTMLButtonElement, label: string, success: boole
 }
 
 .markdown-body :deep(table) {
+  --table-line: color-mix(in srgb, var(--peek-text) 14%, transparent);
   display: block;
+  box-sizing: border-box;
   width: max-content;
   max-width: 100%;
-  margin: 0.75em 0;
-  border: 0;
-  border-collapse: collapse;
+  margin: 0.85em 0;
+  border: 1px solid var(--table-line);
+  border-radius: 10px;
+  border-collapse: separate;
   border-spacing: 0;
   overflow-x: auto;
 }
 
-.markdown-body :deep(.mermaid-block) {
-  margin: 0.75em 0;
-}
-
 .markdown-body :deep(th),
 .markdown-body :deep(td) {
-  padding: 0.42em 1.4em 0.42em 0;
+  padding: 0.55em 0.9em;
   border: 0;
-  background: transparent;
+  color: var(--peek-text);
   text-align: left;
   vertical-align: top;
   overflow-wrap: break-word;
 }
 
-.markdown-body :deep(th:last-child),
-.markdown-body :deep(td:last-child) {
-  padding-right: 0;
-}
-
 .markdown-body :deep(th) {
-  color: var(--peek-text);
-  font-weight: 650;
-  padding-bottom: 0.55em;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--peek-text) 5%, transparent);
 }
 
-.markdown-body :deep(td) {
-  color: var(--peek-text);
+.markdown-body :deep(tr > :not(:first-child)) {
+  border-inline-start: 1px solid var(--table-line);
+}
+
+.markdown-body :deep(tr + tr > *),
+.markdown-body :deep(thead + tbody > tr:first-child > *) {
+  border-top: 1px solid var(--table-line);
 }
 
 .markdown-body :deep(img) {
   cursor: zoom-in;
+}
+/* Keep the configured type size and theme palette for assistant replies. */
+html[data-theme-mode="dark"] .markdown-body.agent-work-content {
+  color: color-mix(in srgb, var(--peek-assistant-text, var(--peek-text)) 94%, var(--peek-surface));
+  letter-spacing: 0.018em;
+  line-height: 1.85;
+  text-autospace: normal;
+  line-break: strict;
+}
+
+html[data-theme-mode="dark"] .markdown-body.agent-work-content :deep(p:not(:last-child)) {
+  margin-bottom: 0.85em;
+}
+
+html[data-theme-mode="dark"] .markdown-body.agent-work-content :deep(:is(strong, h1, h2, h3, h4)) {
+  color: var(--peek-assistant-text, var(--peek-text));
+  letter-spacing: normal;
+}
+
+html[data-theme-mode="dark"] .markdown-body.agent-work-content :deep(:not(pre) > code) {
+  color: var(--peek-assistant-text, var(--peek-text));
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 9%, transparent);
+  border-radius: 0.36em;
+  padding: 0.08em 0.32em;
+  font-size: 0.91em;
+  font-weight: 400;
+  letter-spacing: normal;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+html[data-theme-mode="dark"] .markdown-body.agent-work-content :deep(pre) {
+  letter-spacing: normal;
 }
 </style>

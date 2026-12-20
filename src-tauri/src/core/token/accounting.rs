@@ -173,12 +173,13 @@ impl AIProvider for AccountingProvider {
         let call_id = uuid::Uuid::new_v4().to_string();
         let request_id = request.request_id.clone();
         let session_id = request.session_id.clone();
-        let mut metrics_end = MetricsEndGuard { started, identity: self.uses_dsh_tools().then(|| serde_json::json!({
+        let deepseek = crate::core::ai::registry::looks_like_deepseek_model(&self.model);
+        let mut metrics_end = MetricsEndGuard { started, identity: deepseek.then(|| serde_json::json!({
             "call_id":call_id,"request_id":request_id,"session_id":session_id,"model":self.model,
             "cache_hit_tokens":null,"cache_hit_ratio":null,"reasoning_tokens":null,"completion_tokens":null,
             "first_provider_event_ms":null,"first_content_ms":null,"retry_count":null
         })) };
-        if self.uses_dsh_tools() {
+        if deepseek {
             crate::core::chat::telemetry::record_provider_metrics(
                 &serde_json::json!({"kind":"model_call_start", "call_id":call_id, "request_id":request_id, "session_id":session_id, "model":self.model, "timestamp":chrono::Utc::now().to_rfc3339()}),
             );
@@ -218,7 +219,7 @@ impl AIProvider for AccountingProvider {
                 value["first_content_ms"] = serde_json::json!(first_content_ms);
                 value["retry_count"] = serde_json::json!(retries);
             }
-            if self.uses_dsh_tools()
+            if deepseek
                 && matches!(&event, StreamEvent::Status { kind } if kind.starts_with("stream_retry:"))
             {
                 content.clear();
@@ -281,7 +282,7 @@ impl AIProvider for AccountingProvider {
         if usage.accuracy == TokenAccuracy::Exact && input.accuracy != TokenAccuracy::Exact {
             usage.accuracy = TokenAccuracy::Mixed;
         }
-        if self.uses_dsh_tools() {
+        if deepseek {
             let cached = usage.cache_read_tokens;
             let prompt_total = usage.input_tokens + cached.unwrap_or(0);
             crate::core::chat::telemetry::record_provider_metrics(&serde_json::json!({

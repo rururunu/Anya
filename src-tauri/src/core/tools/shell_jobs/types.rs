@@ -1,7 +1,6 @@
 use super::constants::*;
 use super::output::{
     append_bounded, format_job_status, format_job_status_with_output, spawn_output_reader,
-    take_tail_chars,
 };
 use super::process::terminate_process_tree;
 use crate::core::tools::context::ToolContext;
@@ -23,7 +22,10 @@ pub struct ShellJob {
     #[allow(dead_code)]
     pub command: String,
     pub output: String,
-    pub(super) raw_output: Vec<u8>,
+    pub(super) discarded_chars: usize,
+    pub(super) retained_chars: usize,
+    session: Option<String>,
+    stop: Arc<AtomicBool>,
     pub done: bool,
     pub exit_code: Option<i32>,
     pub(super) cwd: Option<std::path::PathBuf>,
@@ -104,7 +106,10 @@ impl ShellJobStore {
                     id: id.clone(),
                     command,
                     output: String::new(),
-                    raw_output: Vec::new(),
+                    discarded_chars: 0,
+                    retained_chars: 0,
+                    session: judge.as_ref().map(|ctx| ctx.session_id.clone()),
+                    stop: Arc::new(AtomicBool::new(false)),
                     done: false,
                     exit_code: None,
                     cwd: cwd.map(std::path::Path::to_path_buf),
@@ -116,27 +121,14 @@ impl ShellJobStore {
             );
         }
 
-        let readers_done = Arc::new(AtomicBool::new(false));
-        let stdout_reader = stdout.map(|stream| {
-            spawn_output_reader(
-                Arc::clone(self),
-                id.clone(),
-                stream,
-                Arc::clone(&readers_done),
-            )
-        });
-        let stderr_reader = stderr.map(|stream| {
-            spawn_output_reader(
-                Arc::clone(self),
-                id.clone(),
-                stream,
-                Arc::clone(&readers_done),
-            )
-        });
+        let stdout_reader =
+            stdout.map(|stream| spawn_output_reader(Arc::clone(self), id.clone(), stream));
+        let stderr_reader =
+            stderr.map(|stream| spawn_output_reader(Arc::clone(self), id.clone(), stream));
         let store = Arc::clone(self);
         let job_id = id.clone();
         std::thread::spawn(move || {
-            store.finish_job(&job_id, stdout_reader, stderr_reader, readers_done, judge);
+            store.finish_job(&job_id, stdout_reader, stderr_reader, judge);
         });
 
         Ok(id)
@@ -148,10 +140,9 @@ impl ShellJobStore {
         job_id: &str,
         stdout_reader: Option<std::thread::JoinHandle<()>>,
         stderr_reader: Option<std::thread::JoinHandle<()>>,
-        readers_done: Arc<AtomicBool>,
         judge: Option<ToolContext>,
     ) {
-        let (mut child, cancelled, command) = {
+        let (mut child, cancelled, stop, command) = {
             let mut guard = match self.jobs.lock() {
                 Ok(guard) => guard,
                 Err(_) => return,
@@ -161,13 +152,18 @@ impl ShellJobStore {
                 None => return,
             };
             match job.child.take() {
-                Some(child) => (child, Arc::clone(&job.cancelled), job.command.clone()),
+                Some(child) => (
+                    child,
+                    Arc::clone(&job.cancelled),
+                    job.stop.clone(),
+                    job.command.clone(),
+                ),
                 None => return,
             }
         };
 
         let was_cancelled = loop {
-            if cancelled.load(Ordering::Relaxed) {
+            if cancelled.load(Ordering::Relaxed) || stop.load(Ordering::Relaxed) {
                 terminate_process_tree(&mut child);
                 break true;
             }
@@ -179,20 +175,24 @@ impl ShellJobStore {
         };
         let exit_code = child.wait().ok().and_then(|status| status.code());
 
+        let drained = || {
+            stdout_reader.as_ref().is_none_or(|h| h.is_finished())
+                && stderr_reader.as_ref().is_none_or(|h| h.is_finished())
+        };
         let mut clean = false;
         let grace_deadline = Instant::now() + DRAIN_GRACE;
         while Instant::now() < grace_deadline {
-            if readers_done.load(Ordering::Relaxed) {
+            if drained() {
                 clean = true;
                 break;
             }
             std::thread::sleep(WAIT_POLL);
         }
         let mut note = String::new();
-        if !clean {
+        if !clean && !was_cancelled {
             let mut rounds = 0;
             while rounds < JUDGE_ROUNDS {
-                if readers_done.load(Ordering::Relaxed) {
+                if drained() {
                     clean = true;
                     break;
                 }
@@ -245,12 +245,12 @@ impl ShellJobStore {
         if let Ok(mut guard) = self.jobs.lock() {
             if let Some(job) = guard.get_mut(job_id) {
                 if was_cancelled {
-                    append_bounded(&mut job.output, "\n[cancelled]\n");
+                    append_bounded(job, "\n[cancelled]\n");
                 }
                 if !note.is_empty() {
-                    append_bounded(&mut job.output, &note);
+                    append_bounded(job, &note);
                 }
-                job.exit_code = exit_code;
+                job.exit_code = if was_cancelled { Some(-1) } else { exit_code };
                 job.done = true;
                 crate::core::context::provider::environment_provider::record_shell_execution(
                     &job.command,
@@ -261,26 +261,62 @@ impl ShellJobStore {
         }
     }
 
-    /// Reads job output with optional tail line and character limits.
-    pub fn read_output_limited(
+    fn with_job<T>(
         &self,
-        job_id: &str,
-        tail_lines: Option<usize>,
-        max_chars: Option<usize>,
+        id: &str,
+        ctx: &ToolContext,
+        read: impl FnOnce(&ShellJob) -> Result<T, ToolError>,
+    ) -> Result<T, ToolError> {
+        let jobs = self.jobs.lock().map_err(|_| ToolError::new("job lock"))?;
+        let job = jobs
+            .get(id)
+            .filter(|j| j.session.as_ref().is_none_or(|sid| sid == &ctx.session_id))
+            .ok_or_else(|| ToolError::new(format!("unknown job: {id}")))?;
+        read(job)
+    }
+
+    pub fn read_page(
+        &self,
+        ctx: &ToolContext,
+        id: &str,
+        cursor: Option<usize>,
+        lines: Option<usize>,
+        limit: Option<usize>,
     ) -> Result<String, ToolError> {
-        let guard = self.jobs.lock().map_err(|_| ToolError::new("job lock"))?;
-        let job = guard
-            .get(job_id)
-            .ok_or_else(|| ToolError::new(format!("unknown job: {job_id}")))?;
-        let mut output = job.output.clone();
-        if let Some(lines) = tail_lines.filter(|value| *value > 0) {
-            let all: Vec<&str> = output.lines().collect();
-            output = all[all.len().saturating_sub(lines)..].join("\n");
+        self.with_job(id, ctx, |job| {
+            let (output, next, lost) =
+                super::output::page(&job.output, job.discarded_chars, cursor, lines, limit)?;
+            let value = format!("next_cursor: {next}\ndropped_chars: {lost}\n{output}");
+            Ok(format_job_status_with_output(job, &value))
+        })
+    }
+
+    // Keep the same child and id when a foreground budget expires.
+    pub fn yield_or_finish(
+        &self,
+        ctx: &ToolContext,
+        id: &str,
+        millis: u64,
+    ) -> Result<String, ToolError> {
+        let deadline = Instant::now() + std::time::Duration::from_millis(millis.min(120_000));
+        loop {
+            ctx.ensure_not_cancelled()?;
+            if let Some(result) = self.with_job(id, ctx, |j| {
+                Ok(j.done
+                    .then(|| format!("exit_code: {}\n{}", j.exit_code.unwrap_or(-1), j.output)))
+            })? {
+                self.jobs
+                    .lock()
+                    .map_err(|_| ToolError::new("job lock"))?
+                    .remove(id);
+                return Ok(result);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(id.to_owned());
+            }
+            std::thread::sleep(remaining.min(WAIT_POLL));
         }
-        if let Some(limit) = max_chars.filter(|value| *value > 0) {
-            output = take_tail_chars(&output, limit);
-        }
-        Ok(format_job_status_with_output(job, &output))
     }
 
     /// Blocks until a background job finishes or the wait timeout expires.
@@ -289,6 +325,7 @@ impl ShellJobStore {
         job_id: &str,
         context: &crate::core::tools::context::ToolContext,
     ) -> Result<String, ToolError> {
+        self.with_job(job_id, context, |_| Ok(()))?;
         let deadline = Instant::now() + WAIT_TIMEOUT;
         loop {
             context.ensure_not_cancelled()?;
@@ -316,20 +353,14 @@ impl ShellJobStore {
         }
     }
 
-    /// Terminates a running background job and marks it done.
-    pub fn kill(&self, job_id: &str) -> Result<String, ToolError> {
-        let mut guard = self.jobs.lock().map_err(|_| ToolError::new("job lock"))?;
-        let job = guard
-            .get_mut(job_id)
-            .ok_or_else(|| ToolError::new(format!("unknown job: {job_id}")))?;
-        if let Some(mut child) = job.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        job.done = true;
-        if job.exit_code.is_none() {
-            job.exit_code = Some(-1);
-        }
-        Ok("killed".into())
+    /// The worker owns the child. Signal only this job, never the whole turn.
+    pub fn kill(&self, ctx: &ToolContext, id: &str) -> Result<String, ToolError> {
+        self.with_job(id, ctx, |job| {
+            if !job.done {
+                job.stop.store(true, Ordering::Relaxed);
+            }
+            Ok(())
+        })?;
+        self.wait_job(id, ctx)
     }
 }

@@ -27,5 +27,6 @@ pub mod stream;
 pub mod telemetry;
 pub mod trajectory;
 
+pub(crate) use agent_loop::review::ReviewChanges;
 pub use preferences::SendPreferences;
 pub use service::ChatService;

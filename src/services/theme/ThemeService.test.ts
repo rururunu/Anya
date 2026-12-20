@@ -16,6 +16,40 @@ vi.mock("@/services/overlay/appearance", () => ({
 }));
 
 describe("ThemeService", () => {
+  it.each([
+    ["light", "#f8f8f9", "#f1f1f2", "#ffffff", "#111111"],
+    ["dark", "#151516", "#0f0f10", "#212123", "#f5f5f5"],
+  ] as const)(
+    "uses the built-in %s palette and inherits bubble styling",
+    (mode, bg, sidebar, composer, accent) => {
+      const tokens = harmonizeCustomTheme({ id: "custom", name: "Custom", mode, tokens: {} });
+      expect(tokens).toMatchObject({
+        "--peek-bg": bg,
+        "--peek-sidebar": sidebar,
+        "--peek-composer-fill": composer,
+        "--peek-accent": accent,
+        "--peek-send-active-bg": accent,
+      });
+      expect(tokens["--peek-user-bubble-border"]).toBeUndefined();
+      expect(tokens["--peek-user-bubble-shadow"]).toBeUndefined();
+    },
+  );
+
+  it("carries an accent into focus and send states with readable text", () => {
+    const tokens = harmonizeCustomTheme({
+      id: "custom",
+      name: "Custom",
+      mode: "light",
+      tokens: { "--peek-accent": "#509c89", "--peek-composer-fill": "#181818" },
+    });
+    expect(tokens).toMatchObject({
+      "--peek-focus": "#509c89",
+      "--peek-send-active-bg": "#509c89",
+      "--peek-send-active-fg": "#000000",
+      "--peek-composer-text": "#ffffff",
+    });
+  });
+
   it("keeps explicit colors even when contrast is low or actions differ from the accent", () => {
     const tokens = {
       "--peek-bg": "#ffffff",

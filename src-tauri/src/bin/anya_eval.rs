@@ -20,12 +20,14 @@ fn main() -> ExitCode {
         filter: None,
         seeds: 1,
         live: None,
+        fast_mode: false,
         include_office: false,
     };
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--fast" => options.fast_mode = true,
             "--live" => match LiveEvalConfig::from_env() {
                 Ok(config) => options.live = Some(config),
                 Err(error) => {
@@ -58,7 +60,7 @@ fn main() -> ExitCode {
             }
             "--help" | "-h" => {
                 eprintln!(
-                    "anya-eval [--live (ANYA_EVAL_ENDPOINT, ANYA_EVAL_MODEL, ANYA_EVAL_API_KEY)] [--tasks DIR] [--results DIR] [--filter ID] [--seeds N] [--no-challenge] [--no-compact] [--include-office]"
+                    "anya-eval [--fast] [--live (ANYA_EVAL_ENDPOINT, ANYA_EVAL_MODEL, ANYA_EVAL_API_KEY)] [--tasks DIR] [--results DIR] [--filter ID] [--seeds N] [--no-challenge] [--no-compact] [--include-office]"
                 );
                 return ExitCode::SUCCESS;
             }
