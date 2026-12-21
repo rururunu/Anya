@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-pub(crate) fn tasks_schema(with_model: bool) -> Value {
+pub(crate) fn tasks_schema(native: bool) -> Value {
     let mut props = json!({
         "name":agent_name_schema(),
         "prompt":{"type":"string","minLength":1},
@@ -17,11 +17,12 @@ pub(crate) fn tasks_schema(with_model: bool) -> Value {
         "writable_paths":{"type":"array","minItems":1,"items":{"type":"string","minLength":1},
             "description":"Required only for scoped_write. Disjoint workspace-relative files or directories, no globs, links or workspace root. Both ends of a patch move must be in scope."}
     });
-    if with_model {
-        props["model"] = json!({"type":"string","description":"Exact model ID selected by the coordinator when multi-model collaboration is enabled."});
+    if native {
+        props["subagent_type"] = super::roles::schema();
     }
+    props["model"] = super::model_schema();
     json!({"type":"array","minItems":1,"maxItems":MAX_PARALLEL_SUBAGENTS,
-        "description":"Independent tasks executed concurrently. Use separate paths for each writer. Read-only tasks may run alongside writers.",
+        "description":"Anya extension: use tasks instead of prompt for up to 10 parallel children. Give each a distinct name in the user's language. Use disjoint writable_paths per writer.",
         "items":{"type":"object","required":["prompt"],"additionalProperties":false,"properties":props}})
 }
 

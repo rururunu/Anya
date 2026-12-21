@@ -20,6 +20,7 @@ export const IPC_COMMANDS = {
   chat: "chat",
   chatCancel: "chat_cancel",
   agentDebugSnapshot: "agent_debug_snapshot",
+  takeInterruptedTurns: "take_interrupted_turns",
   chatHistory: "chat_history",
   listChatSessions: "list_chat_sessions",
   listArchivedChatSessions: "list_archived_chat_sessions",

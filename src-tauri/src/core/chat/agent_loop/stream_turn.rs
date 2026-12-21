@@ -36,7 +36,7 @@ mod tests {
             provider.send(event).await.unwrap();
         }
         drop(provider);
-        let turn = collect_stream_turn(input, &events, &Arc::new(AtomicBool::new(false)))
+        let turn = collect_stream_turn(input, &events, &Arc::new(AtomicBool::new(false)), false)
             .await
             .unwrap();
         assert_eq!(turn.content, "第一行\n第二行");
@@ -66,7 +66,7 @@ mod tests {
         let cancelled = Arc::new(AtomicBool::new(true));
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(1),
-            collect_stream_turn(receiver, &events, &cancelled),
+            collect_stream_turn(receiver, &events, &cancelled, false),
         )
         .await
         .unwrap();
@@ -117,6 +117,7 @@ pub async fn collect_stream_turn(
     mut turn_rx: mpsc::Receiver<StreamEvent>,
     tx: &mpsc::Sender<StreamEvent>,
     cancelled: &Arc<AtomicBool>,
+    pending_children: bool,
 ) -> Result<StreamTurnResult, ProviderError> {
     tracing::debug!("stream_turn start");
     let mut content = String::new();
@@ -146,6 +147,10 @@ pub async fn collect_stream_turn(
             }
             StreamEvent::Delta(delta) => {
                 content.push_str(&delta);
+                // A no-tool reply while waiting is not a final answer.
+                if pending_children {
+                    continue;
+                }
                 if reading_first_line {
                     if let Some((progress, body)) = split_progress(&content, false) {
                         forward_first_line(tx, progress, body).await;
@@ -219,7 +224,7 @@ pub async fn collect_stream_turn(
     );
 
     let (progress, body) = split_progress(&content, true).unwrap_or((None, &content));
-    if reading_first_line {
+    if reading_first_line && (!pending_children || !tool_calls.is_empty()) {
         forward_first_line(tx, progress, body).await;
     }
     // Tool-round prose is context for the next model call. Only answer text

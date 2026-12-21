@@ -134,12 +134,15 @@ it("keeps assigned names with their original parallel slots and supports unnamed
     ...parent,
     arguments: {
       tasks: [
-        { name: "星河", prompt: "Research astronomy" },
+        { name: "星河", prompt: "Research astronomy", model: "model-a" },
         { name: "Ocean", prompt: "Research oceans" },
       ],
     },
   };
   const runs = entries("streaming", named, result(1, "done"));
+  expect(runs.map((r) => r.model)).toEqual(["model-a", undefined]);
+  const finished = entries("done", named, result(1, "done"), result(0, "done"));
+  expect(finished.map((r) => [r.entryId, r.title])).toEqual(runs.map((r) => [r.entryId, r.title]));
   expect(runs.map((run) => [run.title, run.content])).toEqual([
     ["星河", ""],
     ["Ocean", "result 1"],

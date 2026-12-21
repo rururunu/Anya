@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useSettingStore } from "@/stores/setting";
 import type { ChatModelInfo } from "@/types/chat";
+import UserMessageFooter from "./UserMessageFooter.vue";
 import ChatInputBar from "./ChatInputBar.vue";
 
 afterEach(() => {
@@ -44,7 +45,7 @@ async function mountQuickAsk(model: ChatModelInfo, sessionId: string, models = [
     global: { plugins: [pinia] },
   });
   await flushPromises();
-  return { wrapper, ipc, settings };
+  return { wrapper, ipc, settings, pinia };
 }
 
 describe("Quick Ask composer", () => {
@@ -271,4 +272,71 @@ describe("Quick Ask composer", () => {
     await flushPromises();
     expect(wrapper.get(".model-search-input").exists()).toBe(true);
   });
+});
+
+describe("History message composer", () => {
+  it("shares fast mode and the effort-to-model navigation with the main composer", async () => {
+    const { wrapper, pinia, settings } = await mountQuickAsk(
+      { id: "deepseek-flash", provider: "deepseek", ownedBy: "deepseek" },
+      "history",
+    );
+    const footer = mount(UserMessageFooter, {
+      props: { sessionId: "history", busy: false, canSend: true },
+      attachTo: document.body,
+      global: { plugins: [pinia] },
+    });
+    const next = String(!settings.fastMode);
+    await footer.get(".fast-mode-btn").trigger("click");
+    await flushPromises();
+    for (const composer of [footer, wrapper]) {
+      expect(composer.get(".fast-mode-btn").attributes("aria-pressed")).toBe(next);
+    }
+    await footer.get(".attach-trigger-btn").trigger("click");
+    await flushPromises();
+    const actions = document.querySelectorAll<HTMLButtonElement>(
+      ".user-footer-picker-attach button",
+    );
+    expect(actions).toHaveLength(2);
+    actions[0].click();
+    await flushPromises();
+    expect(footer.emitted("attach")).toHaveLength(1);
+    expect(footer.findAll(".composer-model-controls button")).toHaveLength(1);
+    await footer.get(".model-control").trigger("click");
+    await flushPromises();
+    expect(document.querySelector(".user-footer-picker .dsh-switch")).toBeTruthy();
+    document.querySelector<HTMLButtonElement>(".user-footer-picker .thinking-model-link")!.click();
+    await flushPromises();
+    expect(document.querySelector(".user-footer-picker .model-picker-list")).toBeTruthy();
+  });
+});
+
+it("keeps a removable inline quote beside the draft and attaches it only on send", async () => {
+  const { wrapper } = await mountQuickAsk(
+    { id: "deepseek-flash", provider: "deepseek", ownedBy: "deepseek" },
+    "quote",
+  );
+  const target = { id: "reply-1", text: "Selected words" };
+  wrapper.vm.setMessage("My question");
+  wrapper.vm.selectReply(target);
+  await flushPromises();
+  expect(wrapper.get(".input-content .composer-reply").text()).toContain(target.text);
+  expect(wrapper.get(".composer-editable").text()).toContain("My question");
+  expect(wrapper.emitted("submit")).toBeUndefined();
+  await wrapper.setProps({ sessionId: "different-session" });
+  expect(wrapper.find(".composer-reply").exists()).toBe(false);
+  await wrapper.setProps({ sessionId: "quote" });
+  await flushPromises();
+  wrapper.vm.setMessage("My question");
+  wrapper.vm.selectReply(target);
+  await flushPromises();
+  await wrapper.get(".composer-reply button").trigger("click");
+  expect(wrapper.find(".composer-reply").exists()).toBe(false);
+  wrapper.vm.selectReply(target);
+  await flushPromises();
+  await wrapper.get(".send-btn").trigger("click");
+  await flushPromises();
+  expect(wrapper.emitted("submit")?.[0][0]).toBe(
+    '<reply-to id="reply-1">\n> Selected words\n</reply-to>\n\nMy question',
+  );
+  expect(wrapper.find(".composer-reply").exists()).toBe(false);
 });

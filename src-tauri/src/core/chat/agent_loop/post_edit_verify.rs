@@ -78,7 +78,7 @@ impl VerificationQueue {
                 self.paths.extend(changed);
             } else if matches!(
                 outcome.tool_name.as_str(),
-                "run_subagent" | "run_parallel_subagents" | "run_skill"
+                "subagent" | "run_subagent" | "run_parallel_subagents" | "run_skill"
             ) {
                 self.paths.extend(
                     crate::core::tools::agent::extract_touched_paths_from_subagent_result(

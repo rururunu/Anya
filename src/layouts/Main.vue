@@ -2096,8 +2096,13 @@ watch(activeSessionId, () => {
   container-name: workbench;
 }
 .workbench[data-theme="light"]:not(.has-custom-bg, .has-mica) {
-  --workbench-chrome-bg: #f1f4f4;
-  --workbench-navigation-bg: #eef1f1;
+  --workbench-chrome-bg: #f7f8fa;
+  --workbench-navigation-bg: var(--workbench-chrome-bg);
+}
+.workbench[data-theme="light"]:not(.has-custom-bg) {
+  --peek-sidebar-text: #505357;
+  --peek-sidebar-muted: #73777c;
+  --workbench-navigation-selected: rgb(30 38 50 / 6%);
 }
 .workbench.navigation-closed {
   --nav-col: 42px;
@@ -2436,6 +2441,8 @@ button {
 }
 .navigation-shell {
   position: relative;
+  /* Keep one tint layer whether the titlebar overlaps the sidebar or sits above it. */
+  background: var(--workbench-navigation-bg);
   min-width: 0;
   min-height: 0;
   width: var(--nav-shell-width, 327px);
@@ -2465,7 +2472,6 @@ button {
   flex-direction: column;
   gap: 0;
   padding: 10px 10px 14px;
-  background: var(--workbench-navigation-bg);
   color: var(--peek-sidebar-text, var(--peek-text));
   overflow: hidden;
 }
@@ -2882,7 +2888,10 @@ button {
 
 .workbench[data-theme="light"] .composer-wrap {
   --peek-placeholder: #989d9f;
-  --peek-composer-fill: #fffeff;
+  --peek-composer-fill: #ffffff;
+  --peek-composer-border: rgb(20 26 36 / 8%);
+  --peek-composer-border-focus: rgb(20 26 36 / 13%);
+  --peek-composer-shadow: 0 2px 6px rgb(20 26 36 / 3%), 0 8px 32px rgb(20 26 36 / 5%);
 }
 
 .titlebar-conversation {
@@ -2928,12 +2937,12 @@ button {
   pointer-events: none;
 }
 .workbench.has-titlebar-portrait {
-  --portrait-height: clamp(36px, 5.25vh, 42px);
+  --portrait-height: clamp(30px, 4.5vh, 36px);
   --workbench-titlebar-height: calc(var(--portrait-height) + 6px);
 }
 .has-titlebar-portrait .titlebar-title-group {
   padding: 0 10px 0 0;
-  gap: 4px;
+  gap: 8px;
   height: 28px;
 }
 .titlebar-title-group .titlebar-mascot.compact {
@@ -3001,7 +3010,7 @@ button {
   overflow: hidden;
   color: var(--peek-header-text, var(--peek-text));
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 500;
   line-height: 1.35;
   text-align: center;
   text-overflow: ellipsis;
@@ -3641,7 +3650,8 @@ button {
 }
 
 @container conversation (max-width: 560px) {
-  .conversation-pane {
+  .workbench-messages,
+  .composer-wrap {
     --chat-column-gutter: 16px;
   }
   .workbench-messages :deep(.message-list) {
@@ -3669,7 +3679,8 @@ button {
 }
 
 @container conversation (max-width: 400px) {
-  .conversation-pane {
+  .workbench-messages,
+  .composer-wrap {
     --chat-column-gutter: 20px;
   }
 }
@@ -3864,14 +3875,15 @@ button {
 :global(#app:has(.workbench.has-mica)),
 .workbench.has-mica,
 .workbench.has-mica .main-stage,
-.workbench.has-mica .workspace-grid,
-.workbench.has-mica .navigation-shell,
-.workbench.has-mica .navigation-pane {
+.workbench.has-mica .workspace-grid {
   background: transparent;
 }
 
 .workbench.has-mica {
   --workbench-navigation-bg: transparent;
+}
+.workbench.has-mica[data-theme="light"] {
+  --workbench-navigation-bg: rgb(255 255 255 / 48%);
 }
 
 .workbench.has-mica .titlebar:not(.titlebar-compact) {
@@ -3917,14 +3929,6 @@ button {
   padding-top: var(--chat-titlebar-overlay-height);
 }
 
-.workbench.chat-under-titlebar .navigation-shell {
-  background: var(--workbench-navigation-bg);
-}
-
-.workbench.chat-under-titlebar .navigation-pane {
-  background: transparent;
-}
-
 .workbench.chat-under-titlebar .titlebar-compact {
   position: relative;
   z-index: 10;
@@ -3932,7 +3936,7 @@ button {
 }
 
 .workbench.chat-under-titlebar .titlebar-conversation {
-  --titlebar-control-bg: color-mix(in srgb, var(--peek-list-bg) 88%, var(--peek-text));
+  --titlebar-control-bg: color-mix(in srgb, var(--peek-list-bg) 96%, var(--peek-text));
 }
 
 .workbench.chat-under-titlebar .conversation-pane .workbench-messages {
@@ -4018,7 +4022,7 @@ button {
 }
 
 .conversation-pane.page-style-chat {
-  --chat-column-max: 1040px;
+  --chat-column-max: 780px;
 }
 
 .workbench-messages :deep(.message-list) {

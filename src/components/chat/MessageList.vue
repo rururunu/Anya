@@ -268,6 +268,7 @@
                   }}
                 </button>
                 <AgentWorkDetails
+                  :duration="processingDuration(item.message)"
                   :message="item.message"
                   :hide-timeline-inject="inlineConversation"
                   :language="settingStore.language"
@@ -340,10 +341,20 @@
                     processingDuration(item.message) ||
                     (settingStore.showTokenBudget && turnTokenCount(item)) ||
                     (settingStore.showCacheHit && turnCacheHit(item) != null) ||
+                    canResumeTask(item.message) ||
                     canBranchMessage(item.message)
                   "
                   class="message-actions assistant-message-actions"
                 >
+                  <button
+                    v-if="canResumeTask(item.message)"
+                    type="button"
+                    class="message-action-btn resume-task-btn"
+                    @click.stop="chatStore.resumeTask(item.message.sessionId, item.message.id)"
+                  >
+                    <Play :size="14" />
+                    {{ tr(settingStore.language, "resumeTask") }}
+                  </button>
                   <button
                     v-if="
                       isScheduledSessionId(item.message.sessionId) &&
@@ -483,10 +494,23 @@
           :submit-answer="submitAskAnswer"
         />
         <slot name="composer" />
-        <div class="turn-spacer" aria-hidden="true" />
       </div>
     </div>
 
+    <Teleport to="body">
+      <button
+        v-if="selectionAction"
+        type="button"
+        class="add-selection-button"
+        data-tauri-drag-region="false"
+        :style="{ '--selection-x': selectionAction.x + 'px', top: selectionAction.y + 'px' }"
+        @pointerdown.prevent.stop
+        @mousedown.prevent.stop
+        @click.stop="addSelection"
+      >
+        {{ tr(settingStore.language, "addToConversation") }}
+      </button>
+    </Teleport>
     <AppConfirmDialog ref="confirmDialogRef" />
   </div>
 </template>
@@ -502,6 +526,7 @@ import {
   watch,
   type Component,
 } from "vue";
+import { useMessageSelection } from "@/composables/chat/useMessageSelection";
 import { markdownWorkspaceRoot } from "@/services/chat/localImageSrc";
 import {
   ArrowDown,
@@ -512,13 +537,14 @@ import {
   Copy,
   GitBranch,
   Paintbrush,
+  Play,
   Reply,
   X,
 } from "@lucide/vue";
 import AgentWorkDetails from "@/components/chat/AgentWorkDetails.vue";
 import CodeChangesSummary from "@/components/chat/CodeChangesSummary.vue";
 import PresentedFiles from "@/components/chat/PresentedFiles.vue";
-import { isScheduledSessionId } from "@/services/chat/subagentSession";
+import { isScheduledSessionId, isSubagentSessionId } from "@/services/chat/subagentSession";
 import AssistantActivityIndicator from "@/components/chat/AssistantActivityIndicator.vue";
 import MascotFace from "@/components/icons/MascotFace.vue";
 import AskUserCard from "@/components/chat/AskUserCard.vue";
@@ -920,6 +946,11 @@ function chatDayLabel(turn: DisplayTurn, indexInWindow: number): string {
 /** Loaded but held back by the window: reveal these before fetching a page. */
 const hiddenLoadedTurns = computed(() => renderedTurns.value.start);
 const listRef = ref<HTMLElement | null>(null);
+const { selectionAction, addSelection } = useMessageSelection(
+  listRef,
+  () => props.sessionId,
+  (target) => emit("reply", target),
+);
 const stickToBottom = ref(true);
 /** Older pages still live on the server: the window holds only the newest page. */
 const hasOlderHistory = computed(() =>
@@ -1262,6 +1293,17 @@ async function resendUserMessage(message: ChatMessage, visibleText: string) {
     rewindBusy.value = false;
   }
 }
+function canResumeTask(message: ChatMessage) {
+  return (
+    message.status === "cancelled" &&
+    message.sessionId.startsWith("session-") &&
+    !isScheduledSessionId(message.sessionId) &&
+    !isSubagentSessionId(message.sessionId) &&
+    props.messages[props.messages.length - 1]?.id === message.id &&
+    !chatStore.sending[message.sessionId]
+  );
+}
+
 function isPending(message: ChatMessage) {
   return message.status === "pending" || message.status === "streaming";
 }
@@ -1365,12 +1407,45 @@ defineExpose({ openFind, closeFind, scrollToLatest });
 </script>
 
 <style scoped>
+.message-list {
+  --message-selection: #e0f0ff;
+  --peek-code-selection: var(--message-selection);
+}
+:global(html:is([data-theme="dark"], [data-theme-mode="dark"]) .message-list) {
+  --message-selection: #264f78;
+}
+.message-list :deep(.message-item::selection),
+.message-list :deep(.message-item *::selection) {
+  background-color: var(--message-selection);
+}
+.add-selection-button {
+  position: fixed;
+  z-index: 100;
+  left: 0;
+  /* Keep positioning independent of the global button:active scale transform. */
+  translate: clamp(8px, calc(var(--selection-x) - 50%), calc(100vw - 100% - 8px)) 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--peek-border);
+  border-radius: 9px;
+  background: var(--peek-surface);
+  color: var(--peek-text);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 10%);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.add-selection-button:hover {
+  background: color-mix(in srgb, var(--peek-text) 6%, var(--peek-surface));
+}
+
 @media (hover: hover) {
   .assistant-message-actions {
     transition: opacity 140ms ease;
   }
 
-  :not(:hover) > .assistant-message-actions:not(:has(:focus-visible)) {
+  :not(:hover) > .assistant-message-actions:not(:has(:focus-visible, .resume-task-btn)) {
     opacity: 0;
     pointer-events: none;
   }
@@ -1559,13 +1634,6 @@ defineExpose({ openFind, closeFind, scrollToLatest });
   line-height: 1.5;
   text-align: center;
   user-select: none;
-}
-.turn-spacer {
-  display: none;
-  height: 0;
-  flex: none;
-  min-height: 0;
-  pointer-events: none;
 }
 .scroll-to-bottom {
   position: absolute;
@@ -1777,6 +1845,9 @@ defineExpose({ openFind, closeFind, scrollToLatest });
   line-height: 20px;
   white-space: nowrap;
 }
+.assistant-bubble:has(> .agent-work.has-duration) .processing-duration {
+  display: none;
+}
 .processing-duration,
 .token-usage,
 .cache-hit {
@@ -1804,6 +1875,12 @@ defineExpose({ openFind, closeFind, scrollToLatest });
     background-color var(--motion-fast, 110ms) ease,
     color var(--motion-fast, 110ms) ease,
     transform var(--motion-instant, 80ms) ease;
+}
+.message-action-btn.resume-task-btn {
+  width: auto;
+  gap: 4px;
+  padding-inline: 6px;
+  white-space: nowrap;
 }
 .message-action-btn:hover:not(:disabled) {
   opacity: 1;

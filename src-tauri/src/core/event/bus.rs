@@ -44,7 +44,7 @@ pub enum BusEvent {
     },
     ChatStarted {
         session_id: String,
-        user_message: ChatMessage,
+        user_message: Option<ChatMessage>,
         assistant_message: ChatMessage,
     },
     ChatDelta {

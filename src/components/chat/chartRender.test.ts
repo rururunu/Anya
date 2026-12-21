@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { parseChartSpec } from "@/services/chat/chartSpec";
+import { treemapSeriesData } from "@/services/chat/chartView";
 import * as echarts from "echarts/core";
 import {
   BarChart,
@@ -59,6 +61,31 @@ echarts.use([
   RadarComponent,
   SVGRenderer,
 ]);
+
+it("renders each cleanup category under a single treemap root in its own color", () => {
+  const children = [34.52, 18.37, 9.52, 8.21, 7.66, 4.18, 0.76].map((value, i) => ({
+    name: "item" + i,
+    value,
+  }));
+  const parsed = parseChartSpec(
+    JSON.stringify({ type: "treemap", data: { name: "Total", children } }),
+  )!;
+  const spec = parseChartSpec(JSON.stringify(parsed))!;
+  const chart = echarts.init(null, null, { renderer: "svg", ssr: true, width: 800, height: 320 });
+  try {
+    chart.setOption({
+      animation: false,
+      series: [{ type: "treemap", breadcrumb: { show: false }, data: treemapSeriesData(spec) }],
+    });
+    const svg = chart.renderToSVGString();
+    expect(svg).toContain("item0");
+    expect(svg).toContain("item1");
+    expect(new Set(svg.match(/fill="#[0-9a-f]{6}"/gi)).size).toBeGreaterThan(1);
+    expect(spec.data?.[0].children).toHaveLength(7);
+  } finally {
+    chart.dispose();
+  }
+});
 
 /**
  * Regression guard for the user-reported crash

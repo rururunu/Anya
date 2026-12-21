@@ -225,14 +225,8 @@ async fn scoped_batch_runs_mixed_children_in_both_modes() {
         };
         ctx.registry = Some(tools.registry());
         let tasks = json!([writer("left.txt"),writer("right.txt"),{"prompt":"Inspect only"}]);
-        let (name, args) = if dsh {
-            (
-                "subagent",
-                json!({"description":"Two writers and one reader","tasks":tasks}),
-            )
-        } else {
-            ("run_parallel_subagents", json!({"tasks":tasks}))
-        };
+        let name = "subagent";
+        let args = json!({"description":"Two writers and one reader","tasks":tasks});
         assert!(!tools.is_read_only(name));
         let report = tools.dispatch_async(&ctx, name, args).await.unwrap();
         assert_eq!(

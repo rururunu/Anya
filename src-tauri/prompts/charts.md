@@ -30,6 +30,7 @@ Choose the chart type that best fits the data — deciding the type is part of y
 Rules:
 
 - The spec is plain JSON: no comments, no trailing commas, no Markdown inside strings; one line preferred.
+- For single-series bar or line charts, set "summary":"sum" only for additive quantities such as monthly sales, "last" for a current reading or "max" for a peak. Never sum rates, prices or cumulative snapshots. The client calculates the value.
 - Keep it small: one chart, at most a few series, truncate long axes instead of dumping hundreds of points.
 - Do not repeat the data as a table or list after the chart; the chart is the presentation.
 - 3D only when the third dimension genuinely adds insight (magnitude over two category axes, point clouds, surfaces). Never use 3D for simple comparisons that a bar or line chart shows better.
@@ -59,7 +60,7 @@ Field reference:
 - `indicators`: array of `{name, max}`, required for radar; each series value list must match their order.
 - `nodes`/`links`: `{name, value?}` / `{source, target, value?}`, required for sankey/graph.
 - `dimensions`: string array, required for parallel; each series row must match its length.
-- `data`: nested `{name, value?, children?}` tree, required for treemap.
+- For `treemap`, use a `chart` fence and set `data` to a nonempty array of nodes. Each node has a `name` and either a numeric `value` or a `children` array. Example: `{"type":"treemap","title":"Storage","unit":"GB","data":[{"name":"Apps","value":12},{"name":"Cache","value":5}]}`.
 - `min`/`max`: optional gauge bounds (default 0–100).
 - `option`: any ECharts option object, required for `custom`.
 

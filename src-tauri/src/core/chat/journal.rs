@@ -86,6 +86,23 @@ impl SessionJournal {
         }));
     }
 
+    pub fn seed_stream(&self, turn_id: &str, message: &ChatMessage) {
+        if let Ok(mut buffers) = self.delta_buffers.lock() {
+            buffers.insert(
+                message.id.clone(),
+                DeltaBuffer {
+                    session_id: message.session_id.clone(),
+                    turn_id: turn_id.to_string(),
+                    message_id: message.id.clone(),
+                    content: message.content.clone(),
+                    reasoning: message.reasoning.clone().unwrap_or_default(),
+                    last_flush: Instant::now() - Duration::from_secs(1),
+                    flushed_len: 0,
+                },
+            );
+        }
+    }
+
     pub fn record_delta(
         &self,
         session_id: &str,

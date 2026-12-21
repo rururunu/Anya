@@ -17,8 +17,10 @@
         aria-hidden="true"
       />
       <Terminal class="shell-terminal-leading" :size="13" :stroke-width="1.75" aria-hidden="true" />
-      <span class="shell-terminal-variant">{{ variantLabel }}</span>
-      <span v-if="summaryLine" class="shell-terminal-summary">{{ summaryLine }}</span>
+      <span v-if="!activity.shellWait" class="shell-terminal-variant">{{ variantLabel }}</span>
+      <span v-if="summaryLine" class="shell-terminal-summary" :title="summaryLine">
+        {{ summaryLine }}
+      </span>
       <span v-if="durationLabel" class="shell-terminal-meta">{{ durationLabel }}</span>
       <span v-if="status === 'running'" class="shell-terminal-status running" aria-hidden="true" />
       <span v-else-if="isFail" class="shell-terminal-status fail">{{ exitLabel || "err" }}</span>
@@ -26,6 +28,7 @@
     </button>
 
     <div v-if="expanded" class="shell-terminal-screen">
+      <div v-if="activity.shellWait" class="shell-terminal-meta">{{ activity.shellWait.id }}</div>
       <div v-if="command" class="shell-terminal-cmdline">
         <span class="shell-terminal-ps1" aria-hidden="true">$</span>
         <span class="shell-terminal-cmd">{{ command }}</span>
@@ -84,6 +87,7 @@ const settingStore = useSettingStore();
 const expanded = ref(!props.startCollapsed);
 const variantLabel = computed(() => toolVariantLabel(props.activity, settingStore.language));
 const summaryLine = computed(() => {
+  if (props.activity.shellWait) return props.activity.shellWait.label;
   const command = String(props.activity.arguments?.command ?? "").trim();
   if (command) return command;
   return activitySummaryLine(props.activity);
@@ -108,9 +112,14 @@ useExpandForFind(
 );
 
 const waitingLabel = computed(() => (settingStore.language === "zh-CN" ? "运行中…" : "Running…"));
-const command = computed(() => String(props.activity.arguments?.command ?? "").trim());
+const command = computed(() =>
+  String(props.activity.shellWait?.command ?? props.activity.arguments?.command ?? "").trim(),
+);
 const rawOutput = computed(() =>
-  (props.activity.result ?? extractOutputFromDetail(props.activity.detail)).trim(),
+  (
+    props.activity.result ??
+    (props.activity.shellWait ? "" : extractOutputFromDetail(props.activity.detail))
+  ).trim(),
 );
 const parsed = computed(() => parseShellResult(rawOutput.value));
 
@@ -122,7 +131,7 @@ const stdoutSpans = computed<AnsiSpan[]>(() => {
 const stderrText = computed(() => parsed.value.stderr.trimEnd());
 
 const outputSpans = computed<AnsiSpan[]>(() => {
-  if (!rawOutput.value) return [];
+  if (!rawOutput.value || stdoutSpans.value.length) return [];
   return parseAnsi(rawOutput.value);
 });
 
@@ -143,7 +152,9 @@ const exitLabel = computed(() => {
   return `${parsed.value.exitCode}`;
 });
 
-const durationLabel = computed(() => parsed.value.duration ?? "");
+const durationLabel = computed(
+  () => props.activity.shellWait?.duration ?? parsed.value.duration ?? "",
+);
 
 function spanStyle(span: AnsiSpan): CSSProperties | undefined {
   const style: CSSProperties = {};

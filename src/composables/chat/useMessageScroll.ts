@@ -167,22 +167,12 @@ export function useMessageScroll(options: {
     options.updateActiveUserMessage(activeUserMetrics(element));
   }
 
-  function getTurnSpacer(element: HTMLElement): number {
-    const spacer = element.querySelector<HTMLElement>(".turn-spacer");
-    if (!spacer || spacer.style.display === "none") return 0;
-    return Number.parseFloat(spacer.style.height) || 0;
-  }
-
+  // Padding reserves exactly the requested space without adding another flex row gap.
   function setTurnSpacer(element: HTMLElement, height: number) {
-    const spacer = element.querySelector<HTMLElement>(".turn-spacer");
-    if (!spacer) return;
-    if (height <= 0) {
-      spacer.style.display = "none";
-      spacer.style.height = "0px";
-    } else {
-      spacer.style.display = "block";
-      spacer.style.height = `${Math.round(height)}px`;
-    }
+    const content = element.querySelector<HTMLElement>(".message-list-content");
+    if (!content) return;
+    const padding = height > 0 ? `${Math.round(height)}px` : "";
+    if (content.style.paddingBottom !== padding) content.style.paddingBottom = padding;
   }
 
   /** Pin the latest user turn on-screen while streaming when stick-to-bottom is active. */
@@ -199,8 +189,8 @@ export function useMessageScroll(options: {
       return;
     }
 
-    const padBottom = Number.parseFloat(getComputedStyle(element).paddingBottom) || 0;
-    const currentSpacer = getTurnSpacer(element);
+    const content = element.querySelector<HTMLElement>(".message-list-content");
+    const currentSpacer = Number.parseFloat(content?.style.paddingBottom ?? "") || 0;
     const scrollHeightWithoutSpacer = element.scrollHeight - currentSpacer;
     const maxScrollWithoutSpacer = Math.max(0, scrollHeightWithoutSpacer - element.clientHeight);
 
@@ -217,20 +207,18 @@ export function useMessageScroll(options: {
       const lastUser = users[users.length - 1];
       if (lastUser) {
         const listTop = element.getBoundingClientRect().top;
-        const userTop = lastUser.getBoundingClientRect().top - listTop + element.scrollTop;
+        // Client rects include the workbench transform or window zoom. scrollTop uses layout pixels.
+        const zoom =
+          Number.parseFloat(getComputedStyle(element).getPropertyValue("--ui-zoom")) || 1;
+        const userTop = (lastUser.getBoundingClientRect().top - listTop) / zoom + element.scrollTop;
         const targetViewportTop = Math.min(
           userTop,
           Math.max(64, Math.min(140, Math.round(element.clientHeight * 0.14))),
         );
         const targetScrollTop = Math.max(0, userTop - targetViewportTop);
 
-        const contentBottom = scrollHeightWithoutSpacer - padBottom;
-        const visibleHeight = element.clientHeight - padBottom;
-        const viewportContentBottom = contentBottom - targetScrollTop;
-
-        if (viewportContentBottom <= visibleHeight - 12) {
-          const deficit = Math.max(0, targetScrollTop - maxScrollWithoutSpacer);
-          setTurnSpacer(element, deficit);
+        if (targetScrollTop > maxScrollWithoutSpacer) {
+          setTurnSpacer(element, targetScrollTop - maxScrollWithoutSpacer);
           setScrollTop(element, targetScrollTop);
           options.updateActiveUserMessage(activeUserMetrics(element));
           return;

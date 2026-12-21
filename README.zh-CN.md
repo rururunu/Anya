@@ -14,7 +14,7 @@
   &nbsp;·&nbsp; <a href="./docs/README.zh-CN.md">使用文档</a>
 </p>
 
-<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.7 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.8 &nbsp;·&nbsp; MIT</sub></p>
 <p align="center"><sub>English · 简体中文 · 日本語 · Русский · Deutsch · Français · 한국어</sub></p>
 
 ---
@@ -35,13 +35,15 @@
 
 DeepSeek 模型默认使用原生集成的 dsh 核心工具与提示词，并保留已启用的 Anya 插件、MCP 工具和插件管理，同时记录缓存用量、响应耗时和重试信息。其他模型使用 Anya 通用工具集。打开生图标签后，DeepSeek 这一轮只进行图像生成。详细说明见 [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)。
 
-## v0.3.7 急速模式（实验）
+## v0.3.8 中断续跑、子任务与图表
 
-点击输入框权限图标右侧的闪电，或打开 **设置 → 代理 → 能力 → 急速模式**。蓝色实心闪电表示已开启。此设置默认关闭，所有会话共用，从下一条消息起生效。
+应用异常退出后，工作台会自动继续被中断的普通对话。你主动停止的回复末尾会出现 **继续任务**，从已保存的进度接着做。定时任务对话和子 Agent 对话不会自动续跑。
 
-急速模式沿用当前模型和推理强度，引导模型简洁回答，并将重复的大段工具结果替换为对首份原文的引用。反复读取相同文件时更容易节省输入，简单问答可能略增开销。通用工具和 DeepSeek dsh 都支持每组最多 4 个兼容调用并发执行，关闭急速模式后仍然有效。
+普通 Agent 用统一的 `subagent` 派出子任务，可指定 Explore、Plan、Analyze、Research、Review 或 general-purpose。只读子任务可以在后台运行，主对话继续工作，完成后自动送回结果。一次最多 10 个。DeepSeek dsh 的 `subagent` 同样立即返回，完成后再通知主对话。
 
-详见[急速模式](./docs/fast-mode.zh-CN.md)。
+对话里的图表卡片会显示摘要数值。简单柱状图用轻量绘制，其余图表可下载图片。选中一段对话文字后，可以点 **添加到对话**。等待后台终端任务时，执行过程会显示目标和已等待时间。
+
+急速模式仍是实验开关：点击输入框权限图标右侧的闪电，或打开 **设置 → 代理 → 能力 → 急速模式**。详见[急速模式](./docs/fast-mode.zh-CN.md)。
 
 ## 开始使用
 

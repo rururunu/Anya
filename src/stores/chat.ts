@@ -1613,6 +1613,43 @@ export const useChatStore = defineStore("chat", {
       this.setSessionMessages(sessionId, settleInterruptedMessages(messages));
       this.clearSending(sessionId);
     },
+    async resumeTask(sessionId: string, messageId: string) {
+      const messages = sessionsStore().sessions[sessionId] ?? [];
+      const tail = messages[messages.length - 1];
+      if (
+        !tail ||
+        tail.id !== messageId ||
+        tail.role !== "assistant" ||
+        tail.status !== "cancelled" ||
+        this.sending[sessionId] ||
+        this.hasActiveAssistantResponse(sessionId)
+      )
+        return false;
+      const session = sessionsStore().summaries.find((item) => item.sessionId === sessionId);
+      if (session?.archived) return false;
+      // Only the assistant-only chat-started event appends to this conversation.
+      const compose = this.ensureCompose(sessionId);
+      const workspaceId = session?.workspaceId ?? compose.draftWorkspaceId ?? undefined;
+      this.sending[sessionId] = true;
+      try {
+        await chat({
+          sessionId,
+          resumeMessageId: messageId,
+          workspaceId,
+          quickAsk: !workspaceId,
+          modelId: compose.chatModel.trim() || undefined,
+          modelProvider: compose.chatModelProvider.trim() || undefined,
+          chatMode: compose.chatMode,
+          toolApprovalMode: compose.toolApprovalMode,
+          imageGen: compose.chatMode === "image" ? imageGenPayload(compose.imageGen) : undefined,
+        });
+        return true;
+      } catch (error) {
+        log.error("resume failed", error);
+        this.clearSending(sessionId);
+        return false;
+      }
+    },
     async send(
       message: string,
       sessionId: string,

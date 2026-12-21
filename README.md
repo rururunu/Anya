@@ -14,7 +14,7 @@
   &nbsp;·&nbsp; <a href="./docs/README.md">Documentation</a>
 </p>
 
-<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.7 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.8 &nbsp;·&nbsp; MIT</sub></p>
 <p align="center"><sub>English · 简体中文 · 日本語 · Русский · Deutsch · Français · 한국어</sub></p>
 
 ---
@@ -35,13 +35,15 @@
 
 By default, DeepSeek models use natively integrated dsh core tools and prompts, and keep enabled Anya plugin tools, MCP tools, and plugin management. Cache usage, response timing, and retries are recorded. Other models use Anya's general tool set. With the image tag on, a DeepSeek turn is limited to image generation. See [DeepSeek integration](./docs/deepseek-harness.md).
 
-## Fast mode in v0.3.7 (experimental)
+## Interrupted tasks, subagents, and charts in v0.3.8
 
-Click the lightning bolt next to the permission icon in the composer, or use **Settings → Agent → Capabilities → Fast mode**. A solid blue bolt means it is on. The setting is off by default and applies across chats starting with the next message.
+If the app exits while a regular chat is still running, the workbench continues that turn after restart. A reply you stopped yourself shows **Continue task** at the end, and Anya picks up from the saved progress. Scheduled chats and subagent chats are not resumed automatically.
 
-Fast mode keeps your model and reasoning level. It asks for concise answers and replaces repeated long tool results with references to their first occurrence. It can help when a task reads the same files repeatedly. Short questions can use slightly more input. Both the general and DeepSeek dsh paths can run up to four compatible tools together, even with fast mode off.
+The ordinary Agent uses one `subagent` tool. It can assign Explore, Plan, Analyze, Research, Review, or general-purpose. Read-only children can run in the background while the parent keeps working, and their results return automatically. A call can start up to 10 children. DeepSeek dsh `subagent` also returns immediately and notifies the parent when the child finishes.
 
-See [Fast mode](./docs/fast-mode.md).
+Chart cards show a summary value. Simple bar charts use a light drawing, and other charts can download an image. Select text in a conversation and choose **Add to conversation**. While a background terminal task is waiting, the execution history shows the target and how long it has waited.
+
+Fast mode remains an experimental switch: click the lightning bolt next to the permission icon, or use **Settings → Agent → Capabilities → Fast mode**. See [Fast mode](./docs/fast-mode.md).
 
 ## Get started
 

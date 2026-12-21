@@ -12,7 +12,7 @@ to locate code paths and reason about change impact.
 |             |                                                    |
 | ----------- | -------------------------------------------------- |
 | **Product** | Anya — Hand your work & questions to Anya anytime. |
-| **Version** | v0.3.7                                             |
+| **Version** | v0.3.8                                             |
 | **Runtime** | Tauri 2 (WebView2 + Rust)                          |
 | **UI**      | Vue 3 · Vite · Pinia · TypeScript                  |
 | **Domain**  | Rust (`src-tauri/src`)                             |
@@ -460,8 +460,14 @@ Finite long shell commands may run in the background and must be polled to actua
 exit before completion. Foreground commands stop on process exit, cancellation,
 or their explicit ceiling; model suggestions and silent I/O waits do not kill them.
 The legacy unrestricted 120-second default migrates once to 3600 seconds, while
-custom and restricted-shell limits are preserved. Recovery keeps the live request
-and existing journal/checkpoints; it does not resume execution after an app restart.
+custom and restricted-shell limits are preserved. Stream retry keeps the live
+request and existing journal/checkpoints. After an unexpected exit, startup marks
+ordinary chats whose last message is still an assistant reply as interrupted.
+Once the workbench is ready, those turns resume on the same assistant message.
+A reply the user stopped is not resumed automatically; **Continue task** remains
+available. Scheduled chats, subagent chats, and archived sessions are excluded.
+Resume keeps the original user turn and checkpoint, and does not replay committed
+tool calls.
 
 ### 6.3 Call stack (reference)
 
@@ -474,6 +480,7 @@ commands/chat.rs::chat
               → agent_loop::collect_stream_turn
               → AIProvider::stream
               → agent_loop::tools::ToolExecutor::execute_batch
+              → agent_loop::tools::Delegations (read-only children may finish in the background)
               → agent_loop::{challenge, mid_turn_compact, post_edit_verify, soft_inject, failure}
 ```
 
@@ -507,6 +514,7 @@ stateDiagram-v2
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `stream_turn`      | Fold one provider stream into content / reasoning / tool_calls; forward UI events                                                                                |
 | `tools`            | Serial vs parallel dispatch; tool activity events                                                                                                                |
+| `delegations`      | Read-only `subagent` calls return a start receipt immediately so the parent can continue; results come back as tool data. Writers still wait for completion      |
 | `challenge`        | Empty completion / all goal paths / unverified mutation / open checklist / stall; verification requires read-back of mutated paths or a successful check command |
 | `mid_turn_compact` | Context-window pressure compaction (mechanical summary pins goals/paths; may fold append-only agent-state)                                                       |
 | `task_state`       | Runtime task memory; injects append-only `agent-state-*` user tips (never relocate mid-history)                                                                  |
@@ -606,6 +614,9 @@ flowchart TB
 
 Frontend `AgentWorkDetails` renders the timeline and reconciles trailing text if
 history predates the feature or a lump reply arrives without incremental deltas.
+A live turn keeps reasoning and tools in order. After the reply settles, internal
+work folds into an expandable summary with the elapsed time, grouped by progress
+notes and the actions that followed.
 
 ---
 
@@ -628,7 +639,10 @@ flowchart TB
 | Token usage records   | Per-run accounting when providers report usage; DeepSeek cache-read / reasoning tokens       |
 
 On boot, orphaned `pending` / `streaming` messages are hydrated from the journal
-and settled to a terminal state so the UI cannot stick on “executing”.
+and settled to a terminal state so the UI cannot stick on “executing”. If a
+regular chat still ends with that interrupted assistant reply, the workbench
+claims the turn and resumes it. Message writes go through a serial queue so a
+late cancellation cannot overwrite the resumed transcript.
 
 ---
 
@@ -710,7 +724,14 @@ flowchart TB
 ```
 
 Agent turns use the full registry and freeze it for the turn. `update_tasks`
-stays available. Sub-agents can still be spawned read-only.
+stays available. Both the ordinary Agent and DeepSeek dsh delegate through
+`subagent`, with either one `prompt` or up to 10 `tasks`. The ordinary Agent can
+set `subagent_type` to Explore, Plan, Analyze, Research, Review, or
+general-purpose; every role except general-purpose is read-only. Read-only
+children run in the background by default, and their results return to the
+parent automatically. Children that write or use the shell still wait for
+completion. The older names `run_subagent` and `run_parallel_subagents`
+normalize to `subagent`.
 
 Skills are markdown playbooks under `src-tauri/prompts/skills/` (plus vendor
 assets). Invoking a skill typically injects the playbook and may run a subagent
@@ -857,7 +878,7 @@ The resolved model determines whether `core/tools/dsh/` is selected, rather than
 
 `core/tools/skills/office_runtime.rs` hosts saved-file workflows; `scripts/build-office-runtime.mjs` produces bundled resources. Office rendering is a skill capability; delivery cards currently have no built-in Office/PDF preview sidebar.
 
-Call diagnostics go to configuration-directory JSONL files; `scripts/deepseek-metrics-report.mjs` aggregates usage, latency and independently judged outcomes. Reasoning/tool pairing, request-copy trimming and model-phase retries preserve completed tool boundaries; this does not imply automatic task resumption after every process crash. Proposed journal queue reliability, lifecycle cleanup and further virtualization are not new capabilities of this release.
+Call diagnostics go to configuration-directory JSONL files; `scripts/deepseek-metrics-report.mjs` aggregates usage, latency and independently judged outcomes. Reasoning/tool pairing, request-copy trimming and model-phase retries preserve completed tool boundaries. After an unexpected exit, the workbench resumes eligible ordinary chats; scheduled chats, subagent chats, and turns the user stopped are excluded. Proposed journal queue reliability, lifecycle cleanup and further virtualization are not new capabilities of this release.
 
 ### 15.2 Composer, windows, settings, and updates in v0.2.27
 

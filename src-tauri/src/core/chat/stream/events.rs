@@ -149,6 +149,8 @@ pub(crate) struct StreamEventCtx<'a> {
     pub assistant_message_id: &'a str,
     pub turn_id: &'a str,
     pub turn_span: &'a mut TurnSpan,
+    pub resume_prefix_len: usize,
+    pub resume_reasoning_len: usize,
     pub content: &'a mut String,
     pub reasoning: &'a mut String,
     pub content_ref: &'a Arc<std::sync::Mutex<String>>,
@@ -174,7 +176,13 @@ pub(crate) fn handle_stream_event(
 
     match event {
         StreamEvent::Start => StreamEventOutcome::Continue,
-        StreamEvent::Delta(delta) => {
+        StreamEvent::Delta(mut delta) => {
+            if ctx.resume_prefix_len > 0
+                && ctx.content.len() == ctx.resume_prefix_len
+                && !delta.is_empty()
+            {
+                delta.insert_str(0, "\n\n");
+            }
             if !*ctx.streaming_started {
                 *ctx.streaming_started = true;
                 ctx.conversation.update_message(
@@ -396,7 +404,18 @@ pub(crate) fn handle_stream_event(
                     // the *last* round's text. Never shrink the
                     // accumulated transcript — that dropped earlier
                     // reasoning/narration and left the UI incomplete.
-                    if ctx.content.is_empty() || turn_content.len() >= ctx.content.len() {
+                    if ctx.resume_prefix_len > 0 && ctx.content.len() == ctx.resume_prefix_len {
+                        let suffix = format!("\n\n{turn_content}");
+                        ctx.content.push_str(&suffix);
+                        ctx.conversation.append_work_timeline_text(
+                            ctx.session_id,
+                            ctx.assistant_message_id,
+                            TimelineTextKind::Content,
+                            &suffix,
+                        );
+                    } else if ctx.resume_prefix_len == 0
+                        && (ctx.content.is_empty() || turn_content.len() >= ctx.content.len())
+                    {
                         *ctx.content = turn_content;
                     }
                 }
@@ -405,7 +424,11 @@ pub(crate) fn handle_stream_event(
                 }
             }
             if let Some(value) = turn_reasoning {
-                if ctx.reasoning.is_empty() || value.len() >= ctx.reasoning.len() {
+                if ctx.resume_reasoning_len > 0 && ctx.reasoning.len() == ctx.resume_reasoning_len {
+                    ctx.reasoning.push_str(&value);
+                } else if ctx.resume_reasoning_len == 0
+                    && (ctx.reasoning.is_empty() || value.len() >= ctx.reasoning.len())
+                {
                     *ctx.reasoning = value;
                 }
                 if let Ok(mut guard) = ctx.reasoning_ref.lock() {

@@ -25,6 +25,55 @@ vi.mock("./mermaidHydration", () => ({
   disposeMermaidBlocks: vi.fn(),
 }));
 
+it("keeps incomplete chart data out of the code toolbar until streaming ends", async () => {
+  const content = ["```chart", '{"type":"pie","items":['].join("\n");
+  const wrapper = mount(Markdown, { props: { content, streaming: true } });
+  expect(wrapper.find(".chart-block[aria-busy=true]").exists()).toBe(true);
+  expect(wrapper.find(".code-block").exists()).toBe(false);
+  await wrapper.setProps({ streaming: false });
+  expect(wrapper.get("pre code").text()).toContain('"pie"');
+  wrapper.unmount();
+});
+
+describe("treemap markdown", () => {
+  it.each(["chart", "json"])("renders a single root from a %s fence", (lang) => {
+    const spec = {
+      type: "treemap",
+      title: "本次维护清理量（GB，逻辑大小）",
+      data: {
+        name: "合计约 83.2 GB",
+        children: [
+          { name: "旧版 JetBrains 缓存", value: 34.52 },
+          { name: "Temp 过期文件", value: 18.37 },
+          { name: "回收站", value: 9.52 },
+          { name: "uv 缓存", value: 8.21 },
+          { name: "Android Studio 旧缓存", value: 7.66 },
+          { name: "pnpm 缓存", value: 4.18 },
+          { name: "Yarn 缓存", value: 0.76 },
+        ],
+      },
+    };
+    const wrapper = mount(Markdown, {
+      props: { content: ["维护完成。", "", "```" + lang, JSON.stringify(spec), "```"].join("\n") },
+    });
+    const raw = wrapper.get(".chart-block").attributes("data-chart-spec");
+    expect(JSON.parse(raw)).toEqual({ ...spec, data: [spec.data] });
+    expect(wrapper.find("pre").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it.each([
+    '{"type":"treemap","title":"Broken","data":{"name":"Root","children":[{"name":"A","value":"bad"}]}}',
+    '{"type":"treemap","data":[{"name":"A","value":1}]}',
+    '{"type":"custom","title":"Example","option":{"series":[{"type":"bar","data":[1]}]}}',
+    '{"type":"other","message":"treemap"}',
+  ])("keeps invalid trees and unrelated JSON as code", (json) => {
+    const wrapper = mount(Markdown, { props: { content: ["```json", json, "```"].join("\n") } });
+    expect(wrapper.get("pre code").text()).toBe(json);
+    wrapper.unmount();
+  });
+});
+
 describe("local markdown images", () => {
   beforeEach(() => vi.clearAllMocks());
   it("resolves general-chat screenshots against the tools' public workspace", async () => {

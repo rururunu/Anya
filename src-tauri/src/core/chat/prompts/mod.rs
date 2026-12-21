@@ -53,6 +53,7 @@ mod tests {
         assert!(SYSTEM_PROMPT.contains("Memory is for durable, user-confirmed facts"));
         assert!(SYSTEM_PROMPT.contains("Recall only when prior context could materially affect"));
         assert!(SYSTEM_PROMPT.contains("exact callable tools and schemas"));
+        assert!(!SYSTEM_PROMPT.contains("subagent_type"));
         assert!(SYSTEM_PROMPT.contains("desktop coding agent embedded in a compact chat panel"));
         assert!(SYSTEM_PROMPT.contains("## Final replies"));
     }

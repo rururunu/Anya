@@ -27,7 +27,7 @@ pub fn on_bus_event(app: &tauri::AppHandle, event: &BusEvent) {
                 name: "chat.started".into(),
                 data: json!({
                     "sessionId": session_id,
-                    "userMessage": (!user_message.is_schedule_trigger()).then(|| json!({
+                    "userMessage": user_message.as_ref().filter(|m| !m.is_schedule_trigger()).map(|user_message| json!({
                         "id": user_message.id,
                         "sessionId": user_message.session_id,
                         "role": "User",

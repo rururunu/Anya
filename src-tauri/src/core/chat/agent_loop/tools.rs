@@ -17,8 +17,29 @@ use tracing::Instrument;
 
 use super::post_edit_verify::VerificationQueue;
 use super::types::{now_millis, StartedTool, ToolOutcome};
+mod delegations;
+pub(crate) use delegations::Delegations;
 
 pub(crate) const MAX_PARALLEL_TOOLS: usize = 4;
+
+// Only decorate activity snapshots. Dispatch, replay and loop detection use the original args.
+fn activity_args(
+    name: &str,
+    args: &serde_json::Value,
+    elapsed: Option<std::time::Duration>,
+) -> serde_json::Value {
+    let mut view = args.clone();
+    if name == "wait_for_shell" || (name == "job_output" && args["wait"] == true) {
+        if let Some(fields) = view.as_object_mut() {
+            if let Some(duration) = elapsed {
+                fields.insert("_waitDurationMs".into(), (duration.as_millis() as u64).into());
+            } else {
+                fields.insert("_waitStartedAt".into(), now_millis().into());
+            }
+        }
+    }
+    view
+}
 
 /// Execute contiguous groups in request order. Never move a read across a write.
 pub struct ToolExecutor {
@@ -243,6 +264,7 @@ impl ToolExecutor {
         let activity_view = build_activity_view(&call.name, &args, None);
         let preview_detail = activity_view.detail.clone();
         let tool_preview = self.tools.preview(tool_ctx, &call.name, &args);
+        let display_args = activity_args(&call.name, &args, None);
         let display_sid = tool_ctx.root_session_id().to_string();
         tool_ctx.conversation.upsert_tool_activity(
             &display_sid,
@@ -255,7 +277,7 @@ impl ToolExecutor {
                 title: activity_view.title.clone(),
                 kind: activity_view.kind.clone(),
                 detail: activity_view.detail.clone(),
-                arguments: Some(args.clone()),
+                arguments: Some(display_args.clone()),
                 result: None,
                 preview: tool_preview.clone(),
                 success: true,
@@ -274,7 +296,7 @@ impl ToolExecutor {
                 title: activity_view.title.clone(),
                 kind: activity_view.kind.clone(),
                 detail: activity_view.detail,
-                arguments: args.clone(),
+                arguments: display_args,
                 preview: tool_preview.clone(),
             });
         StartedTool {
@@ -380,6 +402,11 @@ impl ToolExecutor {
             result.clone()
         };
         let finished = build_activity_view(&started.tool_name, &started.args, Some(&result));
+        let display_args = activity_args(
+            &started.tool_name,
+            &started.args,
+            Some(finished_at.duration_since(started.started_at)),
+        );
         let detail = finished.detail.or(started.preview_detail);
         let display_sid = tool_ctx.root_session_id().to_string();
         tool_ctx.conversation.upsert_tool_activity(
@@ -393,7 +420,7 @@ impl ToolExecutor {
                 title: finished.title.clone(),
                 kind: finished.kind.clone(),
                 detail: detail.clone(),
-                arguments: Some(started.args.clone()),
+                arguments: Some(display_args.clone()),
                 result: Some(activity_result.clone()),
                 preview: started.tool_preview.clone(),
                 success,
@@ -412,7 +439,7 @@ impl ToolExecutor {
                 title: finished.title,
                 kind: finished.kind,
                 detail,
-                arguments: started.args.clone(),
+                arguments: display_args,
                 preview: started.tool_preview,
                 result: activity_result,
                 success,

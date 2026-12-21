@@ -191,60 +191,18 @@
           @select-thinking="applyThinkingTier"
         />
 
-        <ThinkingEffortSlider
+        <ComposerThinkingPanel
           v-else-if="showThinkingTierSlider"
           key="thinking-tier-slider"
           :options="thinkingTierPickerOptions"
           :selected-id="thinkingTierSelectedId"
-          :title="tr(language, 'thinkingTierLabel')"
+          :model-id="chatModel"
+          :model-icon="currentModelIcon"
+          :model-name="currentModelDisplayName"
+          :model-title="modelBadgeTitle"
           @select="selectThinkingTier"
-        >
-          <template #model>
-            <button
-              type="button"
-              class="thinking-model-link"
-              :aria-label="modelBadgeTitle"
-              @mousedown.prevent.stop
-              @click.stop="toggleModelMenu"
-            >
-              <component :is="currentModelIcon" :size="14" aria-hidden="true" />
-              <span>{{ currentModelDisplayName }}</span>
-              <ChevronRight :size="12" aria-hidden="true" />
-            </button>
-          </template>
-          <template v-if="showDshSwitch" #headingAction>
-            <TooltipProvider :delay-duration="220">
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <button
-                    type="button"
-                    role="switch"
-                    class="dsh-switch"
-                    data-tauri-drag-region="false"
-                    :aria-checked="settingStore.deepseekDshEnabled"
-                    :aria-label="tr(language, 'dshModeLabel')"
-                    @mousedown.prevent.stop
-                    @click.stop="toggleDshMode"
-                  >
-                    DSH
-                    <span class="dsh-track" aria-hidden="true" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="top"
-                  align="end"
-                  :side-offset="8"
-                  :collision-padding="10"
-                  class="z-[100] max-w-[260px] gap-1 rounded-lg px-3 py-2 leading-5"
-                >
-                  <strong>{{ tr(language, "dshModeLabel") }}</strong>
-                  <span>{{ tr(language, "dshModeDescription") }}</span>
-                  <span class="text-muted-foreground">{{ tr(language, "dshModeScope") }}</span>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          </template>
-        </ThinkingEffortSlider>
+          @choose-model="toggleModelMenu"
+        />
 
         <OptionPicker
           v-else-if="showThinkingTierList"
@@ -379,17 +337,6 @@
           @drop.stop.prevent="onFileDrop"
         >
           <UserAvatar v-if="props.inlineComposer" class="input-user-avatar" />
-          <div v-if="replyTarget" class="composer-reply" role="status">
-            <span :title="replyTarget.text">{{ replyTarget.text }}</span>
-            <button
-              type="button"
-              :aria-label="tr(language, 'cancelQuoteReply')"
-              :title="tr(language, 'cancelQuoteReply')"
-              @click.stop="clearReply"
-            >
-              <X :size="14" :stroke-width="1.75" />
-            </button>
-          </div>
           <ImageGenToolbar
             v-if="effectiveChatMode === 'image' && !props.inlineComposer"
             :model-value="imageGenOptions"
@@ -470,11 +417,25 @@
             class="input-content peek-scrollbar"
             :class="{
               'has-chips': hasComposerChips,
-              'has-leading': composerSegments.length > 0 || effectiveChatMode === 'image',
+              'has-leading':
+                !!replyTarget || composerSegments.length > 0 || effectiveChatMode === 'image',
               'is-multiline': composerInputMultiline,
             }"
             data-tauri-drag-region="false"
           >
+            <div v-if="replyTarget" class="composer-reply" role="status">
+              <MessageCircleMore :size="15" aria-hidden="true" />
+              <span :title="replyTarget.text">“{{ replyTarget.text }}”</span>
+              <button
+                type="button"
+                :aria-label="tr(language, 'cancelQuoteReply')"
+                :title="tr(language, 'cancelQuoteReply')"
+                @mousedown.prevent.stop
+                @click.stop="clearReply"
+              >
+                <X :size="12" :stroke-width="1.75" />
+              </button>
+            </div>
             <ComposerImageTag
               v-if="effectiveChatMode === 'image'"
               :label="tr(language, 'chatModeImage')"
@@ -639,23 +600,7 @@
               />
               <span v-if="props.quickEntry">{{ approvalModeLabel }}</span>
             </button>
-            <button
-              type="button"
-              class="model-badge footer-chip footer-chip-icon-only fast-mode-btn"
-              data-tauri-drag-region="false"
-              :title="tr(language, settingStore.fastMode ? 'disableFastMode' : 'enableFastMode')"
-              :aria-label="tr(language, 'fastModeLabel')"
-              :aria-pressed="settingStore.fastMode"
-              @mousedown.prevent.stop
-              @click.stop="toggleFastMode"
-            >
-              <Zap
-                :size="15"
-                class="footer-chip-icon"
-                :fill="settingStore.fastMode ? 'currentColor' : 'none'"
-                aria-hidden="true"
-              />
-            </button>
+            <FastModeButton />
           </div>
         </div>
 
@@ -812,15 +757,14 @@ import { useEventListener } from "@vueuse/core";
 import { storeToRefs } from "pinia";
 import {
   ChevronDown,
-  ChevronRight,
   Plus,
   File,
   Folder,
   X,
+  MessageCircleMore,
   ShieldCheck,
   Shield,
   ShieldOff,
-  Zap,
   Check,
   Ban,
 } from "@lucide/vue";
@@ -830,7 +774,8 @@ import ModelPicker from "./input/ModelPicker.vue";
 import ModelProviderTip from "./input/ModelProviderTip.vue";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import OptionPicker from "./input/OptionPicker.vue";
-import ThinkingEffortSlider from "./input/ThinkingEffortSlider.vue";
+import ComposerThinkingPanel from "./input/ComposerThinkingPanel.vue";
+import FastModeButton from "./input/FastModeButton.vue";
 import AskUserPicker from "./input/AskUserPicker.vue";
 import PathPermissionPicker from "./input/PathPermissionPicker.vue";
 import ToolApprovalPicker from "./input/ToolApprovalPicker.vue";
@@ -1156,20 +1101,6 @@ let modelChipConfirmTimer: ReturnType<typeof setTimeout> | null = null;
 
 const settingStore = useSettingStore();
 
-function toggleFastMode() {
-  void settingStore.update({ fastMode: !settingStore.fastMode }).catch((error) => {
-    log.warn("update fast mode failed", error);
-  });
-}
-
-function toggleDshMode() {
-  void settingStore
-    .update({ deepseekDshEnabled: !settingStore.deepseekDshEnabled })
-    .catch((error) => {
-      log.warn("update dsh mode failed", error);
-    });
-}
-
 const pluginsStore = usePluginsStore();
 watch(
   () => settingStore.customProviders,
@@ -1304,7 +1235,6 @@ function formatTime(timestamp: number) {
 const chatModel = ref("");
 const chatModelProvider = ref("");
 // Match the backend route, including qualified IDs such as vendor/DeepSeek-V4-Pro.
-const showDshSwitch = computed(() => /deepseek/i.test(chatModel.value));
 
 const {
   contextUsage,
@@ -3688,6 +3618,11 @@ function handleComposerKeydown(event: KeyboardEvent) {
     const empty = message.value.length === 0;
     const shouldRemoveTag =
       (event.key === "Backspace" && caretAtStart) || (event.key === "Delete" && empty);
+    if (shouldRemoveTag && replyTarget.value) {
+      event.preventDefault();
+      clearReply();
+      return;
+    }
     if (shouldRemoveTag) {
       const before = captureComposerSnapshot();
       if (removeTrailingAttachment()) {
@@ -5240,7 +5175,6 @@ watch(
 
 /* Attachments need a stacked layout; keep text + actions on one row below. */
 .overlay-composer .input-bar.has-images,
-.overlay-composer .input-bar:has(.composer-reply),
 .overlay-composer .input-bar:has(.input-files) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -5779,108 +5713,6 @@ watch(
   box-shadow: var(--peek-composer-chip-shadow, none);
 }
 
-.thinking-model-link {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  justify-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 0 4px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--peek-muted);
-  font-size: 12px;
-  line-height: 18px;
-  cursor: pointer;
-}
-
-.thinking-model-link > svg {
-  flex: none;
-}
-
-.thinking-model-link span {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.thinking-model-link:hover {
-  color: var(--peek-text);
-}
-
-.dsh-switch {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  margin: -4px 0;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--peek-muted);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-}
-
-.dsh-switch[aria-checked="true"],
-.dsh-switch:hover {
-  color: var(--peek-text);
-}
-
-.thinking-model-link:focus-visible,
-.dsh-switch:focus-visible {
-  outline: 2px solid var(--peek-accent);
-  outline-offset: 3px;
-  border-radius: 4px;
-}
-
-.dsh-track {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  width: 28px;
-  height: 16px;
-  padding: 2px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--peek-text) 32%, transparent);
-  transition: background-color 140ms ease;
-}
-
-.dsh-track::before {
-  content: "";
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: white;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
-  transition: transform 140ms ease;
-}
-
-.dsh-switch[aria-checked="true"] .dsh-track {
-  background: var(--thinking-color);
-}
-
-.dsh-switch[aria-checked="true"] .dsh-track::before {
-  background: var(--peek-accent-fg);
-  transform: translateX(12px);
-}
-
-.input-footer .fast-mode-btn[aria-pressed="true"] .footer-chip-icon {
-  color: #3b82f6;
-  opacity: 1;
-}
-
-.input-footer .fast-mode-btn:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 1px;
-}
-
 .footer-chip.is-full-approve,
 .footer-chip.is-full-approve:hover:not(:disabled),
 .footer-chip.is-full-approve.open,
@@ -6082,21 +5914,22 @@ watch(
 }
 
 .composer-reply {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  grid-column: 1 / -1;
-  flex: none;
-  width: 100%;
+  flex: 0 1 auto;
+  gap: 5px;
   min-width: 0;
-  min-height: 28px;
-  box-sizing: border-box;
-  border: 1px solid var(--peek-border);
-  border-radius: 10px;
-  padding: 1px 3px 1px 10px;
-  color: var(--peek-muted);
-  font-size: 13px;
+  max-width: min(55%, 32ch);
+  height: var(--composer-line-height, 26px);
+  color: #186bc6;
+  font-size: 14px;
   line-height: 1.4;
+}
+:global(html:is([data-theme="dark"], [data-theme-mode="dark"]) .composer-reply) {
+  color: #68adff;
+}
+.composer-reply > svg {
+  flex: none;
 }
 .composer-reply span {
   flex: 1;
@@ -6109,8 +5942,8 @@ watch(
   display: grid;
   place-items: center;
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
   border-radius: 7px;
   color: inherit;
   cursor: pointer;

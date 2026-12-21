@@ -80,7 +80,7 @@ impl EventBus for TauriEventBus {
                     "chat-started",
                     ChatStartedEvent {
                         session_id,
-                        user_message: (!user_message.is_schedule_trigger()).then_some(user_message),
+                        user_message: user_message.filter(|m| !m.is_schedule_trigger()),
                         assistant_message,
                     },
                 );

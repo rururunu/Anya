@@ -485,7 +485,7 @@ export const settingsEn: Record<SettingsI18nKey, string> = {
     "Show model reasoning in chat when the provider supplies it.",
   "settings.fields.showExecutionProcess.title": "Show execution process",
   "settings.fields.showExecutionProcess.description":
-    "Show the “Worked” summary and live tool activity above replies.",
+    "Show live activity and a collapsible history of progress updates and their related actions above replies.",
   "settings.fields.showContextUsage.title": "Show context usage",
   "settings.fields.showContextUsage.description":
     "Show how much of the context window this conversation is using.",
@@ -837,7 +837,7 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.fields.showReasoning.description": "模型提供推理内容时，在聊天中显示思考过程。",
     "settings.fields.showExecutionProcess.title": "显示执行过程",
     "settings.fields.showExecutionProcess.description":
-      "在回复上方显示「已完成」以及工具、思考摘要。",
+      "实时显示执行过程。完成后，在回复上方展开可查看各阶段的说明和对应操作。",
     "settings.fields.showContextUsage.title": "显示上下文",
     "settings.fields.showContextUsage.description": "在输入框显示当前对话占用了多少上下文。",
     "settings.fields.showCacheHit.title": "显示缓存命中率",

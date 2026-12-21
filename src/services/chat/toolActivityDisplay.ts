@@ -75,28 +75,43 @@ export function categorizeActivity(activity: ToolActivity): "file" | "search" | 
   return "other";
 }
 
+export function isFileChange(activity: ToolActivity): boolean {
+  return ["edit", "create", "move", "delete"].includes(activity.kind);
+}
+
 export function summarizeProcessActivities(
   activities: ToolActivity[],
   language: AppLanguage,
 ): string {
   if (activities.length === 0) return tr(language, "processSummary");
+  const waiting = activities.find((a) => a.shellWait && a.status === "running");
+  if (waiting) return waiting.title;
   if (activities.length === 1) {
     const activity = activities[0];
     return activity?.title?.trim() || activity?.toolName?.trim() || tr(language, "processSummary");
   }
 
+  let commands = 0;
+  let waits = 0;
+  let changes = 0;
   let files = 0;
   let searches = 0;
   let others = 0;
 
   for (const activity of activities) {
     const category = categorizeActivity(activity);
-    if (category === "file") files += 1;
+    if (activity.shellWait) waits += 1;
+    else if (activity.kind === "shell") commands += 1;
+    else if (isFileChange(activity)) changes += 1;
+    else if (category === "file") files += 1;
     else if (category === "search") searches += 1;
     else others += 1;
   }
 
   const parts: string[] = [];
+  if (changes > 0) parts.push(tr(language, "processFileChanges", { count: changes }));
+  if (commands > 0) parts.push(tr(language, "processCommands", { count: commands }));
+  if (waits > 0) parts.push(tr(language, "processWaits", { count: waits }));
   if (files > 0) parts.push(tr(language, "processExploredFiles", { count: files }));
   if (searches > 0) parts.push(tr(language, "processExploredSearches", { count: searches }));
   if (others > 0) parts.push(tr(language, "processExploredSteps", { count: others }));
@@ -229,9 +244,11 @@ export function liveToolLabel(
     tool = activities.find((activity) => activity.id === latest.toolActivityId);
   }
   if (tool && showExecutionProcess) {
+    if (tool.shellWait) return tool.title;
     const action = toolVariantLabel(tool, language);
-    const subject = activitySummaryLine(tool).split(/\r?\n/, 1)[0].trim();
-    const preview = subject.length > 72 ? `${subject.slice(0, 71)}…` : subject;
+    // Keep multiline commands intact: PowerShell here-strings can start with just @'.
+    // The header collapses whitespace and ellipsizes to the available width.
+    const preview = activitySummaryLine(tool);
     const status =
       tool.status === "running"
         ? ""

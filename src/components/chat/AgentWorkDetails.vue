@@ -2,23 +2,22 @@
   <div
     v-if="segments.length"
     class="agent-work"
-    :class="{ 'has-running-subagent': hasRunningSubagent }"
+    :class="{
+      'has-running-subagent': hasRunningSubagent,
+      'has-duration': foldSegments.length && showDuration,
+    }"
   >
     <!-- Live turn: keep chronological interleaving for follow-along. -->
     <template v-if="streaming && !isCompact">
       <AgentWorkSegment
-        v-for="(segment, segmentIndex) in liveSegments"
+        v-for="segment in liveSegments"
         :key="segment.id"
         :segment="segment"
         :streaming="streaming"
         :follow="streaming && segment.id === lastSegmentId"
         :language="language"
-        :show-reasoning-summary="isFirstReasoningSegment(segmentIndex)"
-        :show-narration-summary="true"
         :all-activities="activityPool"
-        :collapsible="
-          !isCompact && segment.type === 'process' && processSegmentCollapsible(segment)
-        "
+        :collapsible="segment.type === 'process' && processSegmentCollapsible(segment)"
         :process-open="segment.type === 'process' && isProcessOpen(segment.id)"
         :headline="segment.type === 'process' ? processHeadline(segment) : ''"
         :cards-collapsed="displayMode === 'compact'"
@@ -29,11 +28,8 @@
       />
     </template>
 
-    <!-- Completed: fold thinking + tools; keep generated images and the final reply open. -->
+    <!-- Compact and settled turns share the same disclosure for internal work. -->
     <template v-else>
-      <p v-if="currentProgress" class="live-progress-line agent-progress" role="status">
-        {{ currentProgress.content }}
-      </p>
       <details
         v-if="foldSegments.length"
         class="agent-work-fold"
@@ -41,7 +37,9 @@
         @toggle="handleFoldToggle"
       >
         <summary class="agent-work-fold-summary" :class="{ pinned: foldOpen }">
-          <span class="agent-work-fold-label">{{ foldLabel }}</span>
+          <span class="agent-work-fold-label" :title="streaming ? foldLabel : undefined">
+            {{ foldLabel }}
+          </span>
           <ChevronRight class="agent-work-fold-chevron" :class="{ open: foldOpen }" :size="12" />
           <span v-if="foldMeta && !(streaming && isCompact)" class="agent-work-fold-meta">
             {{ foldMeta }}
@@ -55,13 +53,8 @@
             :streaming="false"
             :follow="false"
             :language="language"
-            :show-reasoning-summary="isCompact"
-            :show-narration-summary="isCompact"
-            :hide-text-preview="isCompact"
             :all-activities="activityPool"
-            :collapsible="
-              !isCompact && segment.type === 'process' && processSegmentCollapsible(segment)
-            "
+            :collapsible="segment.type === 'process' && processSegmentCollapsible(segment)"
             :process-open="segment.type === 'process' && isProcessOpen(segment.id)"
             :headline="segment.type === 'process' ? processHeadline(segment) : ''"
             :cards-collapsed="displayMode === 'compact'"
@@ -80,8 +73,6 @@
         :streaming="false"
         :follow="false"
         :language="language"
-        :show-reasoning-summary="true"
-        :show-narration-summary="false"
         :all-activities="activityPool"
         :collapsible="false"
         :process-open="false"
@@ -97,12 +88,9 @@
         v-for="segment in replySegments"
         :key="segment.id"
         :segment="segment"
-        :class="{ 'live-progress-line': showProgressLine && segment.type === 'content' }"
         :streaming="streaming"
         :follow="false"
         :language="language"
-        :show-reasoning-summary="true"
-        :show-narration-summary="true"
         :all-activities="activityPool"
         :collapsible="false"
         :process-open="false"
@@ -119,8 +107,15 @@
 
 <script setup lang="ts">
 import { ChevronRight } from "@lucide/vue";
+import { useShellWaits } from "@/composables/chat/useShellWaits";
 import { computed, inject, reactive, ref, watch } from "vue";
-import AgentWorkSegment, { type WorkSegment } from "@/components/chat/AgentWorkSegment.vue";
+import {
+  type WorkSegment,
+  groupWorkRuns,
+  isGeneratedImageSegment,
+  TASK_LIST_TOOLS,
+} from "@/services/chat/workSegments";
+import AgentWorkSegment from "@/components/chat/AgentWorkSegment.vue";
 import type { ChatMessage, ToolActivity } from "@/types/chat";
 import type { AgentWorkDisplay, AppLanguage } from "@/types/setting";
 import { askUserAnswersForActivity, isAskUserTool } from "@/services/chat/askUserAnswer";
@@ -129,6 +124,7 @@ import { SUBAGENT_TOOLS } from "@/services/chat/subagentTools";
 import {
   liveToolLabel,
   countReasoningSegments,
+  isFileChange,
   isProcessSegmentCollapsible,
   summarizeProcessActivities,
   summarizeWorkFoldMeta,
@@ -143,6 +139,7 @@ import { hasSynchronizedLiveTimeline } from "@/stores/chatStream";
 const props = withDefaults(
   defineProps<{
     message: ChatMessage;
+    duration?: string;
     language?: AppLanguage;
     showReasoning?: boolean;
     /** Show the completed-work summary and live tool activity. */
@@ -169,7 +166,6 @@ const emit = defineEmits<{
 type TimelineSegment = WorkSegment;
 
 const SHOWCASE_KINDS = new Set(["shell", "create", "edit", "delete", "move", "image"]);
-const TASK_LIST_TOOLS = new Set(["update_tasks", "todo_write"]);
 
 const processOpen = reactive(new Map<string, boolean>());
 const userToggledProcess = reactive(new Set<string>());
@@ -190,7 +186,11 @@ const waitingForAskUser = computed(
         askUserAnswersForActivity(activity, props.message.askUserAnswer).length === 0,
     ) ?? false,
 );
-const activityPool = computed(() => subagentActivitiesForMessage(props.message));
+const activityPool = useShellWaits(
+  computed(() => subagentActivitiesForMessage(props.message)),
+  () => props.language ?? "zh-CN",
+  () => streaming.value,
+);
 const recordedActivities = computed(() =>
   activityPool.value.filter((activity) => !activity.parentActivityId),
 );
@@ -213,14 +213,8 @@ const hasRunningSubagent = computed(() =>
 function isInlineActivity(activity: ToolActivity): boolean {
   if (isImageGenActivity(activity)) return true;
   if (TASK_LIST_TOOLS.has(activity.toolName)) return true;
-  if (props.displayMode === "compact") return false;
+  if (!streaming.value || isCompact.value) return false;
   return SHOWCASE_KINDS.has(activity.kind);
-}
-
-function isOperationsActivity(activity: ToolActivity): boolean {
-  return (
-    SHOWCASE_KINDS.has(activity.kind) && activity.kind !== "shell" && activity.kind !== "image"
-  );
 }
 
 function segmentKind(activity: ToolActivity): "inline" | "process" {
@@ -233,22 +227,27 @@ function canMergeActivities(last: ToolActivity, next: ToolActivity): boolean {
   if (isImageGenActivity(last) || isImageGenActivity(next)) {
     return isImageGenActivity(last) && isImageGenActivity(next);
   }
-  return isOperationsActivity(last) === isOperationsActivity(next);
+  if (!streaming.value) {
+    return ![last, next].some(
+      (item) => TASK_LIST_TOOLS.has(item.toolName) || SUBAGENT_TOOLS.has(item.toolName),
+    );
+  }
+  return isFileChange(last) === isFileChange(next);
 }
 
 function pushActivity(segments: TimelineSegment[], activity: ToolActivity) {
   const kind = segmentKind(activity);
-  const operations = isOperationsActivity(activity);
+  const operations = isFileChange(activity);
   const last = segments[segments.length - 1];
   if (
     last &&
     last.type === kind &&
-    last.operations === operations &&
     last.activities[0] &&
     canMergeActivities(last.activities[0], activity)
   ) {
     if (!last.activities.some((item) => item.id === activity.id)) {
       last.activities.push(activity);
+      last.operations &&= operations;
     }
     return;
   }
@@ -279,12 +278,17 @@ function considerAskUser(segments: TimelineSegment[], seen: Set<string>, activit
 
 /** Same parallel batch can be recorded under new activity ids on stream retry. */
 function parallelSubagentFingerprint(activity: ToolActivity): string | undefined {
-  if (activity.toolName !== "run_parallel_subagents") return undefined;
+  if (activity.toolName !== "run_parallel_subagents" && activity.toolName !== "subagent")
+    return undefined;
   const tasks = activity.arguments?.tasks;
-  if (!Array.isArray(tasks)) return activity.id;
+  if (!Array.isArray(tasks)) return undefined;
   const prompts = tasks.map((value) => {
     if (typeof value !== "object" || value == null) return "";
-    return String((value as Record<string, unknown>).prompt ?? "").trim();
+    const { name, prompt, model, subagent_type, mode, writable_paths } = value as Record<
+      string,
+      unknown
+    >;
+    return JSON.stringify([name, prompt, model, subagent_type, mode, writable_paths]);
   });
   return `${activity.toolName}:${prompts.join("\0")}`;
 }
@@ -359,104 +363,23 @@ function reconcileTrailingText(
   } as TimelineSegment);
 }
 
-/**
- * Once the turn is finished, fold every interleaved reasoning chunk into a
- * single entry so the completed fold stays short.
- */
-function coalesceCompletedReasoning(out: TimelineSegment[]): TimelineSegment[] {
-  if (streaming.value || isCompact.value) return out;
-  const fromMessage = props.message.reasoning?.trim() ?? "";
-  const fromSegments = out
-    .filter((segment): segment is Extract<TimelineSegment, { type: "reasoning" }> => {
-      return segment.type === "reasoning";
-    })
-    .map((segment) => segment.content)
-    .join("");
-  const combined = pickFullText(fromMessage, fromSegments);
-  const withoutReasoning = out.filter((segment) => segment.type !== "reasoning");
-  if (!combined || props.showReasoning === false) return withoutReasoning;
-
-  const firstIdx = out.findIndex((segment) => segment.type === "reasoning");
-  const block: TimelineSegment = {
-    type: "reasoning",
-    id: `${props.message.id}-reasoning-completed`,
-    content: combined,
-  };
-  if (firstIdx <= 0) return [block, ...withoutReasoning];
-
-  const before = out.slice(0, firstIdx).filter((segment) => segment.type !== "reasoning");
-  const after = out.slice(firstIdx).filter((segment) => segment.type !== "reasoning");
-  return [...before, block, ...after];
+/** A trailing tool or thought means there is no final prose to replace the updates. */
+function endsWithReply(items: TimelineSegment[]) {
+  return props.message.status === "done" && items[items.length - 1]?.type === "content";
 }
 
-function pickFullText(fromMessage: string, fromSegments: string): string {
-  if (!fromMessage) return fromSegments;
-  if (!fromSegments) return fromMessage;
-  if (fromMessage === fromSegments) return fromMessage;
-  if (fromMessage.startsWith(fromSegments)) return fromMessage;
-  if (fromSegments.startsWith(fromMessage)) return fromSegments;
-  return fromSegments.length >= fromMessage.length ? fromSegments : fromMessage;
-}
-
-/**
- * After tools finish, fold mid-turn narration (content before the last tool)
- * into a collapsed narration block. Only the final reply after the last tool
- * stays outside the completed fold.
- */
-function coalesceCompletedNarration(out: TimelineSegment[]): TimelineSegment[] {
-  if (streaming.value) return out;
-  let lastToolIdx = -1;
-  for (let i = 0; i < out.length; i++) {
-    if (out[i].type === "process" || out[i].type === "inline" || out[i].type === "ask-answer") {
-      lastToolIdx = i;
-    }
-  }
-  if (lastToolIdx < 0) return out;
-
-  const intermediate: string[] = [];
-  const kept: TimelineSegment[] = [];
-  let insertAt = 0;
-
-  for (let i = 0; i < out.length; i++) {
+function completedSegments(out: TimelineSegment[]): TimelineSegment[] {
+  if (!endsWithReply(out)) return out;
+  let inFinalReply = true;
+  for (let i = out.length - 1; i >= 0; i--) {
     const segment = out[i];
-    if (segment.type === "content" && i < lastToolIdx) {
-      if (segment.content.trim()) intermediate.push(segment.content.trim());
-      if (intermediate.length === 1) insertAt = kept.length;
-      continue;
+    if (segment.type !== "content") {
+      inFinalReply = false;
+    } else if (!inFinalReply) {
+      out[i] = { ...segment, type: "narration" };
     }
-    kept.push(segment);
   }
-
-  const joined = intermediate.join("\n\n").trim();
-  const hasVisibleReply = kept.some((segment) => segment.type === "content");
-
-  let visibleTail = "";
-  let folded = joined;
-  if (!hasVisibleReply && intermediate.length > 0) {
-    visibleTail = intermediate[intermediate.length - 1] ?? "";
-    folded = intermediate.slice(0, -1).join("\n\n").trim();
-  }
-
-  if (folded) {
-    if (kept[0]?.type === "reasoning") {
-      insertAt = Math.max(insertAt, 1);
-    }
-    kept.splice(insertAt, 0, {
-      type: "narration",
-      id: `${props.message.id}-narration-completed`,
-      content: folded,
-    });
-  }
-
-  if (visibleTail) {
-    kept.push({
-      type: "content",
-      id: `${props.message.id}-narration-tail`,
-      content: visibleTail,
-    });
-  }
-
-  return kept;
+  return out;
 }
 
 /** Single chronological stream with process-detail chunks interleaved. */
@@ -513,18 +436,11 @@ const segments = computed<TimelineSegment[]>(() => {
     }
     considerActivity(out, seen, activity);
   }
-  out = withoutRepeatedImages(coalesceCompletedNarration(coalesceCompletedReasoning(out)));
-  if (streaming.value && isCompact.value && !hasExplicitProgress.value) {
-    // Older updates remain available in the disclosure, in timeline order.
-    let foundLatest = false;
-    for (let index = out.length - 1; index >= 0; index--) {
-      const segment = out[index];
-      if (segment.type !== "content") continue;
-      if (foundLatest) out[index] = { ...segment, type: "narration" };
-      foundLatest = true;
-    }
-  }
-  return out;
+  out = withoutRepeatedImages(out);
+  // Only a finished answer can supersede earlier prose. More tool calls may
+  // follow any content chunk while streaming, including after a resume.
+  const ordered = completedSegments(out);
+  return props.showExecutionProcess && !streaming.value ? groupWorkRuns(ordered) : ordered;
 });
 
 /** The image card already shows generate_image output. Keep the caption, drop the copy. */
@@ -546,17 +462,10 @@ function withoutRepeatedImages(out: TimelineSegment[]): TimelineSegment[] {
   return next;
 }
 
-function isGeneratedImageSegment(segment: TimelineSegment): boolean {
-  return (
-    (segment.type === "inline" || segment.type === "process") &&
-    segment.activities.length > 0 &&
-    segment.activities.every((activity) => isImageGenActivity(activity))
-  );
-}
-
 /** After the turn completes, images stay next to the reply instead of inside the fold. */
 function isReplySegment(segment: TimelineSegment): boolean {
   return (
+    (segment.type === "progress" && !hasFinalReply.value) ||
     segment.type === "content" ||
     segment.type === "inject" ||
     segment.type === "ask-answer" ||
@@ -564,20 +473,9 @@ function isReplySegment(segment: TimelineSegment): boolean {
   );
 }
 
-const hasExplicitProgress = computed(() =>
-  props.message.workTimeline?.some((item) => item.type === "progress"),
-);
-const currentProgress = computed(() => {
-  if (!streaming.value || !isCompact.value || !hasExplicitProgress.value) return null;
-  for (let i = segments.value.length - 1; i >= 0; i--) {
-    const segment = segments.value[i];
-    if (segment.type === "content") return null;
-    if (segment.type === "progress") return segment;
-  }
-  return null;
-});
+const hasFinalReply = computed(() => endsWithReply(segments.value));
 const preambleSegments = computed(() =>
-  segments.value.filter((segment) => !isReplySegment(segment) && segment !== currentProgress.value),
+  segments.value.filter((segment) => !isReplySegment(segment)),
 );
 const latestEvent = computed(() => {
   const timeline = props.message.workTimeline ?? [];
@@ -587,20 +485,7 @@ const latestEvent = computed(() => {
   return undefined;
 });
 
-const showProgressLine = computed(() => {
-  if (!streaming.value || !isCompact.value || hasExplicitProgress.value) return false;
-  if (visibleActivities.value.some((activity) => activity.status === "running")) return true;
-  const phase = latestEvent.value?.type;
-  return phase === "tool" || phase === "reasoning";
-});
-
-const replySegments = computed(() =>
-  segments.value.filter(isReplySegment).map((segment) => {
-    if (!showProgressLine.value || segment.type !== "content") return segment;
-    const text = segment.content.trimEnd();
-    return { ...segment, content: text.slice(text.lastIndexOf("\n") + 1) };
-  }),
-);
+const replySegments = computed(() => segments.value.filter(isReplySegment));
 
 /** Tool timelines stay behind the execution-process switch. Image cards stay visible. */
 function isQuietSegment(segment: TimelineSegment): boolean {
@@ -622,6 +507,10 @@ const quietPreamble = computed(() =>
 
 const foldSegments = computed(() =>
   props.showExecutionProcess ? preambleSegments.value : isCompact.value ? quietPreamble.value : [],
+);
+
+const showDuration = computed(() =>
+  Boolean(props.duration && props.message.status === "done" && props.message.content.trim()),
 );
 
 const foldLabel = computed(() => {
@@ -646,7 +535,9 @@ const foldLabel = computed(() => {
   if (props.message.status === "done" && !props.message.content.trim()) {
     return language === "zh-CN" ? "思考过程（未输出正文）" : "Reasoning (No output)";
   }
-  return tr(language, "worked");
+  return showDuration.value
+    ? tr(language, "processedFor", { duration: props.duration! })
+    : tr(language, "worked");
 });
 
 const foldMeta = computed(() => {
@@ -660,15 +551,8 @@ const foldMeta = computed(() => {
 
 const lastSegmentId = computed(() => segments.value[segments.value.length - 1]?.id);
 
-function isFirstReasoningSegment(index: number) {
-  const list = liveSegments.value;
-  for (let i = 0; i < index; i++) {
-    if (list[i]?.type === "reasoning") return false;
-  }
-  return true;
-}
-
 function processSegmentCollapsible(segment: Extract<TimelineSegment, { type: "process" }>) {
+  if (segment.parts) return true;
   // The subagent card already shows title + child rows; wrapping it in another
   // "Subagents (N)" process chrome duplicates the same block.
   if (
@@ -682,7 +566,11 @@ function processSegmentCollapsible(segment: Extract<TimelineSegment, { type: "pr
 
 function processHeadline(segment: Extract<TimelineSegment, { type: "process" }>) {
   const language = props.language ?? "zh-CN";
-  return summarizeProcessActivities(segment.activities, language);
+  const summary = summarizeProcessActivities(segment.activities, language);
+  const thoughts = segment.parts?.filter((part) => part.type === "reasoning").length;
+  return thoughts
+    ? [summary, tr(language, "thinkingCount", { count: thoughts })].join(" · ")
+    : summary;
 }
 
 function isProcessOpen(id: string) {
@@ -704,6 +592,8 @@ function handleFoldToggle(event: Event) {
 /** Collapsed by default; only expand while showcase work is actively running. */
 function shouldAutoExpandProcess(segment: Extract<TimelineSegment, { type: "process" }>) {
   if (waitingForAskUser.value) return true;
+  if (streaming.value && segment.activities.some((a) => TASK_LIST_TOOLS.has(a.toolName)))
+    return true;
   return segment.activities.some(
     (activity) => activity.status === "running" && SHOWCASE_KINDS.has(activity.kind),
   );
@@ -718,7 +608,7 @@ watch(
       return;
     }
     // Always collapse the completed fold unless the user expands it afterward.
-    if (!foldPinned.value) {
+    if (!foldPinned.value || recordedActivities.value.length > 0) {
       foldOpen.value = false;
     }
   },
@@ -769,6 +659,13 @@ function segmentMatchesQuery(segment: TimelineSegment, query: string) {
         item.selected.some((value) => textIncludesQuery(value, query)),
     );
   }
+  if (
+    segment.type === "process" &&
+    segment.parts?.some(
+      (part) => part.type === "reasoning" && textIncludesQuery(part.content, query),
+    )
+  )
+    return true;
   return segment.activities.some((activity) => activityMatchesQuery(activity, query));
 }
 
@@ -782,7 +679,7 @@ watch(
     }
     for (const segment of segments.value) {
       if (segment.type !== "process") continue;
-      if (!segment.activities.some((activity) => activityMatchesQuery(activity, query))) continue;
+      if (!segmentMatchesQuery(segment, query)) continue;
       userToggledProcess.add(segment.id);
       processOpen.set(segment.id, true);
     }
@@ -800,15 +697,6 @@ watch(
   margin-bottom: 6px;
   box-sizing: border-box;
 }
-.live-progress-line {
-  order: -1;
-  min-width: 0;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  overflow: hidden;
-}
-
 .agent-work :deep(.shell-terminal-card),
 .agent-work :deep(.file-diff-card),
 .agent-work :deep(.task-list-card.embedded),
@@ -846,8 +734,8 @@ watch(
   border-radius: 6px;
   font-family: var(--peek-font-sans);
   font-size: var(--peek-font-sm, 12px);
-  font-weight: 500;
-  color: var(--peek-muted);
+  font-weight: 400;
+  color: color-mix(in srgb, var(--peek-muted) 35%, var(--peek-faint));
   list-style: none;
   user-select: none;
 }
@@ -924,8 +812,9 @@ watch(
 .agent-work-fold-body {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 4px 10px 6px;
+  gap: 6px;
+  padding: 4px 0 10px;
+  min-width: 0;
 }
 
 .agent-work-fold-body.compact {

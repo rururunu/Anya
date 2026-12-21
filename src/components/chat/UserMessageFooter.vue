@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Bot, ChevronDown, Paintbrush, Plus } from "@lucide/vue";
+import { Bot, Paperclip, Paintbrush, Plus } from "@lucide/vue";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
+import ComposerThinkingPanel from "./input/ComposerThinkingPanel.vue";
+import FastModeButton from "./input/FastModeButton.vue";
 import ContextUsageRing from "@/components/chat/ContextUsageRing.vue";
 import ModelPicker from "@/components/chat/input/ModelPicker.vue";
 import OptionPicker from "@/components/chat/input/OptionPicker.vue";
@@ -24,7 +26,8 @@ const emit = defineEmits<{
 
 const settingStore = useSettingStore();
 const modelOpen = ref(false);
-const thinkingOpen = ref(false);
+const attachOpen = ref(false);
+const choosingModel = ref(false);
 const approvalOpen = ref(false);
 const approvalConfirmDialogRef = ref<InstanceType<typeof AppConfirmDialog> | null>(null);
 
@@ -64,27 +67,23 @@ const {
     Boolean(await approvalConfirmDialogRef.value?.ask(fullApprovalConfirmOptions(language.value))),
 });
 
-const thinkingChipTitle = computed(() =>
-  tr(language.value, "currentThinkingTier", { tier: thinkingTierLabel.value }),
+const modelTitle = computed(() =>
+  showThinkingTier.value
+    ? [
+        modelDisplayName.value,
+        tr(language.value, "currentThinkingTier", { tier: thinkingTierLabel.value }),
+      ].join(" · ")
+    : modelDisplayName.value,
 );
 
 function onModelOpen(open: boolean) {
   modelOpen.value = open;
+  choosingModel.value = false;
   if (open) {
     pickerIndex.value = 0;
     ensureModels();
   } else {
     modelPickerProvider.value = null;
-  }
-}
-
-function onThinkingOpen(open: boolean) {
-  thinkingOpen.value = open;
-  if (open) {
-    pickerIndex.value = Math.max(
-      0,
-      thinkingOptions.value.findIndex((option) => option.id === thinkingSelectedId.value),
-    );
   }
 }
 </script>
@@ -93,30 +92,53 @@ function onThinkingOpen(open: boolean) {
   <div class="user-message-footer" data-tauri-drag-region="false" @mousedown.stop @click.stop>
     <AppConfirmDialog ref="approvalConfirmDialogRef" />
     <div class="input-footer-primary">
-      <button
-        type="button"
-        class="attach-trigger-btn"
-        data-tauri-drag-region="false"
-        :title="tr(language, 'chatInput.attachResources')"
-        :aria-label="tr(language, 'chatInput.attachResources')"
-        @click="emit('attach')"
-      >
-        <Plus :size="18" :stroke-width="2" aria-hidden="true" />
-      </button>
-
-      <button
-        v-if="chatMode !== 'image'"
-        type="button"
-        class="model-badge footer-chip"
-        data-tauri-drag-region="false"
-        :title="tr(language, 'chatModeImageDesc')"
-        :aria-label="tr(language, 'chatModeImage')"
-        @click="selectChatMode('image')"
-      >
-        <Paintbrush :size="13" class="footer-chip-icon" />
-        <span class="model-name">{{ tr(language, "chatModeImage") }}</span>
-      </button>
-
+      <PopoverRoot v-model:open="attachOpen">
+        <PopoverTrigger as-child>
+          <button
+            type="button"
+            class="attach-trigger-btn"
+            data-tauri-drag-region="false"
+            :title="tr(language, 'chatInput.attachPanelTitle')"
+            :aria-label="tr(language, 'chatInput.attachPanelTitle')"
+            :class="{ open: attachOpen }"
+          >
+            <Plus :size="18" :stroke-width="2" aria-hidden="true" />
+          </button>
+        </PopoverTrigger>
+        <PopoverPortal>
+          <PopoverContent
+            class="user-footer-picker user-footer-picker-attach"
+            side="bottom"
+            align="start"
+            :side-offset="6"
+          >
+            <div class="command-list">
+              <button
+                type="button"
+                @click="
+                  attachOpen = false;
+                  emit('attach');
+                "
+              >
+                <Paperclip :size="15" />
+                {{ tr(language, "chatInput.attachPickFiles") }}
+              </button>
+              <button
+                v-if="chatMode !== 'image'"
+                type="button"
+                :title="tr(language, 'chatModeImageDesc')"
+                @click="
+                  attachOpen = false;
+                  selectChatMode('image');
+                "
+              >
+                <Paintbrush :size="15" />
+                {{ tr(language, "chatModeImage") }}
+              </button>
+            </div>
+          </PopoverContent>
+        </PopoverPortal>
+      </PopoverRoot>
       <PopoverRoot v-if="showApproval" v-model:open="approvalOpen">
         <PopoverTrigger as-child>
           <button
@@ -154,6 +176,7 @@ function onThinkingOpen(open: boolean) {
           </PopoverContent>
         </PopoverPortal>
       </PopoverRoot>
+      <FastModeButton />
     </div>
 
     <div class="input-footer-actions">
@@ -165,14 +188,12 @@ function onThinkingOpen(open: boolean) {
               class="model-badge footer-chip model-control"
               :class="{ open: modelOpen }"
               data-tauri-drag-region="false"
-              :title="modelDisplayName"
-              :aria-label="modelDisplayName"
+              :title="modelTitle"
+              :aria-label="modelTitle"
             >
-              <span class="footer-chip-icon-slot" aria-hidden="true">
-                <component :is="modelProviderIcon || Bot" :size="13" class="footer-chip-icon" />
-              </span>
+              <component :is="modelProviderIcon || Bot" :size="16" aria-hidden="true" />
               <span class="model-name">{{ modelDisplayName }}</span>
-              <ChevronDown :size="11" class="model-chevron" />
+              <span v-if="showThinkingTier" class="model-effort">{{ thinkingTierLabel }}</span>
             </button>
           </PopoverTrigger>
           <PopoverPortal>
@@ -182,7 +203,24 @@ function onThinkingOpen(open: boolean) {
               align="start"
               :side-offset="6"
             >
+              <ComposerThinkingPanel
+                v-if="showThinkingTier && !choosingModel"
+                :options="thinkingOptions"
+                :selected-id="thinkingSelectedId"
+                :model-id="chatModel"
+                :model-icon="modelProviderIcon || Bot"
+                :model-name="modelDisplayName"
+                :model-title="tr(language, 'chooseModel')"
+                @choose-model="choosingModel = true"
+                @select="
+                  (id) => {
+                    applyThinkingTier(id);
+                    onModelOpen(false);
+                  }
+                "
+              />
               <ModelPicker
+                v-else
                 :models="availableModels"
                 :selected-model-id="chatModel"
                 :selected-provider="chatModelProvider"
@@ -197,58 +235,19 @@ function onThinkingOpen(open: boolean) {
                 :back-text="tr(language, 'backToProviders')"
                 :model-count-text="tr(language, 'providerModelCount')"
                 :ariaLabel="tr(language, 'chooseModel')"
-                :thinking-options="thinkingOptions"
+                :thinking-options="[]"
                 :thinking-selected-id="thinkingSelectedId"
                 :thinking-title="tr(language, 'thinkingTierLabel')"
                 @hover="pickerIndex = $event"
                 @select="
                   (entry) => {
                     selectModel(entry);
-                    modelOpen = false;
+                    onModelOpen(false);
                   }
                 "
                 @select-group="modelPickerProvider = $event"
                 @back="modelPickerProvider = null"
                 @refresh="void chatModelStore.reload()"
-                @select-thinking="applyThinkingTier"
-              />
-            </PopoverContent>
-          </PopoverPortal>
-        </PopoverRoot>
-
-        <PopoverRoot v-if="showThinkingTier" :open="thinkingOpen" @update:open="onThinkingOpen">
-          <PopoverTrigger as-child>
-            <button
-              type="button"
-              class="model-badge footer-chip thinking-control"
-              :class="{ open: thinkingOpen }"
-              data-tauri-drag-region="false"
-              :title="thinkingChipTitle"
-              :aria-label="thinkingChipTitle"
-            >
-              <span class="model-name">{{ thinkingTierLabel }}</span>
-            </button>
-          </PopoverTrigger>
-          <PopoverPortal>
-            <PopoverContent
-              class="user-footer-picker user-footer-picker-thinking"
-              side="bottom"
-              align="start"
-              :side-offset="6"
-            >
-              <OptionPicker
-                compact
-                :options="thinkingOptions"
-                :selected-id="thinkingSelectedId"
-                :selected-index="pickerIndex"
-                :ariaLabel="tr(language, 'chooseThinkingTier')"
-                @hover="pickerIndex = $event"
-                @select="
-                  (id) => {
-                    applyThinkingTier(id);
-                    thinkingOpen = false;
-                  }
-                "
               />
             </PopoverContent>
           </PopoverPortal>
@@ -335,21 +334,20 @@ function onThinkingOpen(open: boolean) {
   container-name: user-composer;
 }
 .input-footer-primary {
-  flex: 1;
-  min-width: 0;
+  flex: none;
   gap: 3px;
   flex-wrap: wrap;
   overflow: visible;
 }
 .input-footer-actions {
-  flex: none;
+  flex: 0 1 auto;
   min-width: 0;
   gap: 8px;
   flex-wrap: nowrap;
 }
 .composer-model-controls {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
   gap: 0;
   min-width: 0;
@@ -469,14 +467,6 @@ function onThinkingOpen(open: boolean) {
 .footer-chip.open .footer-chip-icon {
   opacity: 1;
 }
-.footer-chip-icon-slot {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
 .model-badge {
   display: inline-flex;
   align-items: center;
@@ -493,10 +483,18 @@ function onThinkingOpen(open: boolean) {
   max-width: none;
 }
 .model-control {
-  padding-right: 4px;
+  gap: 6px;
+  padding-inline: 6px;
+  color: var(--peek-text);
+  max-width: 100%;
 }
-.thinking-control {
-  padding-inline: 4px;
+.model-control > svg,
+.model-effort {
+  flex: none;
+}
+.model-effort {
+  color: var(--peek-muted);
+  font-weight: 400;
 }
 .model-name {
   display: block;
@@ -507,27 +505,14 @@ function onThinkingOpen(open: boolean) {
   line-height: 1.5;
   padding-block: 1px;
 }
-.model-chevron {
-  flex: none;
-  opacity: 0.45;
-}
-@container user-composer (max-width: 600px) {
-  .composer-model-controls {
-    gap: 4px;
-  }
-  .input-footer-primary .model-name,
-  .input-footer-primary .model-chevron,
-  .model-control .model-name,
-  .model-control .model-chevron {
+@container user-composer (max-width: 440px) {
+  .model-control .model-name {
     display: none;
   }
-  .input-footer-primary .footer-chip,
-  .model-control {
-    width: var(--peek-control-icon, 28px);
-    max-width: none;
-    padding: 0;
-    justify-content: center;
-    gap: 0;
+}
+@container user-composer (max-width: 340px) {
+  .input-footer-actions .conversation-token-meta {
+    display: none;
   }
 }
 .conversation-token-meta {
@@ -593,7 +578,24 @@ function onThinkingOpen(open: boolean) {
 .user-footer-picker-approval {
   width: min(160px, 70vw);
 }
-.user-footer-picker-thinking {
+.user-footer-picker-attach .command-list {
+  padding: 4px;
+}
+.user-footer-picker-attach button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--peek-text);
+  cursor: pointer;
+}
+.user-footer-picker-attach button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--peek-text) 8%, transparent);
+}
+.user-footer-picker-attach {
   width: min(160px, 70vw);
 }
 .user-footer-picker .command-list {

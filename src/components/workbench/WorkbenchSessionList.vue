@@ -522,6 +522,7 @@ function sessionStatusLabel(sessionId: string) {
   border-radius: var(--peek-radius-sm, 6px);
   background: transparent;
   color: var(--peek-sidebar-text, var(--peek-text));
+  font-weight: 400;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
@@ -622,7 +623,7 @@ function sessionStatusLabel(sessionId: string) {
   flex: 1;
   overflow: hidden;
   font-size: var(--peek-font-sm, 12px);
-  font-weight: 500;
+  font-weight: 400;
   color: color-mix(
     in srgb,
     var(--peek-sidebar-text, var(--peek-text)) 92%,
@@ -631,6 +632,10 @@ function sessionStatusLabel(sessionId: string) {
   user-select: none;
   -webkit-user-select: none;
   pointer-events: none;
+}
+.session-row.active > strong {
+  color: inherit;
+  font-weight: 500;
 }
 .session-preview {
   min-width: 0;

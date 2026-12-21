@@ -1,3 +1,4 @@
+mod roles;
 pub(crate) mod scope;
 
 use std::sync::Arc;
@@ -20,11 +21,10 @@ const SUBAGENT_RETURN_MAX_CHARS: usize = 6_000;
 
 pub fn register_all(registry: &mut ToolRegistry) {
     registry.register(Arc::new(RunSubagentTool));
-    registry.register(Arc::new(RunParallelSubagentsTool));
 }
 
 pub fn is_subagent_tool(name: &str) -> bool {
-    matches!(name, "run_subagent" | "run_parallel_subagents")
+    matches!(name, "subagent" | "run_subagent" | "run_parallel_subagents")
 }
 
 pub fn is_async_runtime_tool(name: &str) -> bool {
@@ -55,7 +55,7 @@ pub(crate) fn agent_name_schema() -> Value {
 }
 
 // Only a short display label may enter the child's system message.
-fn agent_name(args: &Value) -> Option<&str> {
+pub(crate) fn agent_name(args: &Value) -> Option<&str> {
     let name = args.get("name")?.as_str()?.trim();
     (!name.is_empty()
         && name.chars().count() <= 24
@@ -69,7 +69,7 @@ pub async fn run_subagent(
     read_only: bool,
     model: Option<&str>,
 ) -> Result<String, ToolError> {
-    run_subagent_with_scope(ctx, prompt, read_only, model, None, None).await
+    run_subagent_with_scope(ctx, prompt, read_only, model, None, None, None).await
 }
 
 async fn run_subagent_with_scope(
@@ -79,6 +79,7 @@ async fn run_subagent_with_scope(
     model: Option<&str>,
     in_scope_paths: Option<&[String]>,
     name: Option<&str>,
+    instructions: Option<&'static str>,
 ) -> Result<String, ToolError> {
     if !ctx.can_spawn_subagent() {
         return Err(ToolError::new("subagent depth limit reached"));
@@ -102,6 +103,7 @@ async fn run_subagent_with_scope(
         read_only,
         ctx.subagent_id.clone(),
         name,
+        instructions,
     )
     .await;
     finish_run(&child, 0, result)
@@ -243,6 +245,7 @@ pub async fn run_parallel_subagents(
         )));
     }
 
+    let roles = tasks.iter().map(roles::resolve).collect::<Result<Vec<_>, _>>()?;
     let scopes = scope::WriteScope::plan(ctx, &tasks)?;
     let has_writers = scopes.iter().any(Option::is_some);
     let registry = ctx
@@ -252,7 +255,7 @@ pub async fn run_parallel_subagents(
 
     let mut jobs = Vec::with_capacity(tasks.len());
     let parent_subagent_id = ctx.subagent_id.clone();
-    for (idx, (task, scope)) in tasks.into_iter().zip(scopes).enumerate() {
+    for (idx, ((task, scope), role)) in tasks.into_iter().zip(scopes).zip(roles).enumerate() {
         if !ctx.can_spawn_subagent() {
             return Err(ToolError::new("subagent depth limit reached"));
         }
@@ -305,6 +308,7 @@ pub async fn run_parallel_subagents(
                         scope.is_none(),
                         parent_subagent_id,
                         agent_name(&task),
+                        role.instructions,
                     )
                     .await
                 }
@@ -354,6 +358,7 @@ async fn execute_child(
     read_only: bool,
     parent_subagent_id: Option<String>,
     name: Option<&str>,
+    instructions: Option<&'static str>,
 ) -> Result<String, ToolError> {
     let dsh_parent = child
         .provider
@@ -386,6 +391,7 @@ async fn execute_child(
         full_prompt.clone(),
         read_only,
         name,
+        instructions,
     )
     .await;
     // The per-request HTTP retry already absorbs isolated 429/500s, but a
@@ -410,6 +416,7 @@ async fn execute_child(
                 full_prompt.clone(),
                 read_only,
                 name,
+                instructions,
             )
             .await
         };
@@ -417,7 +424,7 @@ async fn execute_child(
     if can_restart_child && !child.is_cancelled() && result.as_ref().err().is_some_and(is_unservable_model_error) {
         if let Some(fallback) = fallback {
             result =
-                AgentRunner::run_subagent(fallback, registry, child, full_prompt, read_only, name).await;
+                AgentRunner::run_subagent(fallback, registry, child, full_prompt, read_only, name, instructions).await;
         }
     }
 
@@ -630,9 +637,16 @@ pub async fn execute_async_tool(
     args: Value,
 ) -> Result<String, ToolError> {
     match name {
-        "run_subagent" => {
+        "subagent" | "run_subagent" => {
+            if name == "subagent" {
+                let batch = validate_delegation(&args)?;
+                if batch {
+                    return run_parallel_subagents(ctx, args["tasks"].as_array().unwrap().clone()).await;
+                }
+            }
+            let role = roles::resolve(&args)?;
             let prompt = args["prompt"].as_str().unwrap_or("");
-            let read_only = args["read_only"].as_bool().unwrap_or(false);
+            let read_only = role.read_only || args["read_only"].as_bool().unwrap_or(name == "subagent");
             let model = model_token(&args);
             let in_scope = args
                 .get("in_scope_paths")
@@ -649,6 +663,7 @@ pub async fn execute_async_tool(
                 model.as_deref(),
                 in_scope.as_deref(),
                 agent_name(&args),
+                role.instructions,
             )
             .await
         }
@@ -735,71 +750,67 @@ where
     }
 }
 
+pub(crate) fn delegation_contract() -> &'static Value {
+    &super::dsh::contracts().iter()
+        .find(|s| s["function"]["name"] == "subagent")
+        .expect("bundled DSH subagent contract")["function"]
+}
+
+pub(crate) fn delegation_schema(native: bool, parallel: bool) -> Value {
+    let mut schema = delegation_contract()["parameters"].clone();
+    let props = &mut schema["properties"];
+    props["name"] = agent_name_schema();
+    props["model"] = model_schema();
+    props["read_only"] = json!({"type":"boolean","default":true,
+        "description":"Read-only children run in the background without shell access. Set false for a single authorized implementation requiring write or shell access. Calls with writers wait for completion."});
+    if native {
+        props["subagent_type"] = roles::schema();
+        props["in_scope_paths"] = json!({"type":"array","items":{"type":"string"},
+            "description":"Optional paths the child should stay within."});
+    }
+    if parallel {
+        props["tasks"] = scope::tasks_schema(native);
+        schema["required"] = json!(["description"]);
+    }
+    schema
+}
+
+fn model_schema() -> Value {
+    json!({"type":"string","description":"Exact model ID selected by the coordinator when multi-model collaboration is enabled."})
+}
+
+pub(crate) fn validate_delegation(args: &Value) -> Result<bool, ToolError> {
+    super::dsh::string(args, "description")?;
+    if args.get("mode").is_some() || args.get("writable_paths").is_some() {
+        return Err(ToolError::new("Put mode and writable_paths inside each tasks[] entry"));
+    }
+    if let Some(tasks) = args.get("tasks") {
+        if args.get("prompt").is_some() || !tasks.as_array().is_some_and(|items| {
+            (1..=MAX_PARALLEL_SUBAGENTS).contains(&items.len())
+                && items.iter().all(|item| super::dsh::string(item, "prompt").is_ok())
+        }) {
+            return Err(ToolError::new(format!("Provide either prompt or 1-{MAX_PARALLEL_SUBAGENTS} independent task prompts")));
+        }
+        return Ok(true);
+    }
+    super::dsh::string(args, "prompt")?;
+    Ok(false)
+}
+
 struct RunSubagentTool;
 
 impl Tool for RunSubagentTool {
     fn name(&self) -> &str {
-        "run_subagent"
+        "subagent"
     }
     fn description(&self) -> &str {
-        "Run one bounded child task when delegation fits (difficulty, coupling, expertise). Only the child's final answer returns.
-
-Usage:
-- Delegate bounded work that benefits from isolation; keep tightly coupled edits on the parent.
-- Set read_only=true for research, exploration, review, or verification.
-- Give each child a short, distinct name based on its assignment.
-- Prefer run_parallel_subagents when up to 10 independent tasks can run concurrently. Assign scoped_write only to disjoint implementation work."
+        delegation_contract()["description"].as_str().unwrap()
     }
     fn parameters_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "description": { "type": "string" },
-                "name": agent_name_schema(),
-                "prompt": { "type": "string" },
-                "model": { "type": "string", "description": "Coordinator-selected exact model ID. Required by policy when multi-model collaboration is enabled; otherwise optional." },
-                "read_only": { "type": "boolean", "default": false, "description": "Restrict the child agent to read-only tools" },
-                "in_scope_paths": {
-                    "type": "array",
-                    "items": { "type": "string" },
-                    "description": "Optional paths the child should stay within"
-                }
-            },
-            "required": ["prompt"]
-        })
+        delegation_schema(true, true)
     }
     fn execute(&self, ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
-        let prompt = args["prompt"].as_str().unwrap_or("");
-        let read_only = args["read_only"].as_bool().unwrap_or(false);
-        let model = model_token(&args);
-        block_on_tool_future(run_subagent_with_scope(
-            ctx, prompt, read_only, model.as_deref(), None, agent_name(&args),
-        ))
-    }
-}
-
-struct RunParallelSubagentsTool;
-
-impl Tool for RunParallelSubagentsTool {
-    fn name(&self) -> &str {
-        "run_parallel_subagents"
-    }
-    fn description(&self) -> &str {
-        "Run up to 10 independent tasks concurrently. Default read_only. Give each implementer mode=scoped_write and non-overlapping writable_paths. Keep shared files, integration and final tests on the parent. Check for partial edits on failure."
-    }
-    fn parameters_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "tasks": scope::tasks_schema(true)
-            },
-            "required": ["tasks"]
-        })
-    }
-    // A batch may write. Keep separate batches serial, and never retry one as a read.
-    fn execute(&self, ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
-        let tasks = args["tasks"].as_array().cloned().unwrap_or_default();
-        block_on_tool_future(run_parallel_subagents(ctx, tasks))
+        block_on_tool_future(execute_async_tool(self.name(), ctx, args))
     }
 }
 
@@ -873,12 +884,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn specialists_receive_their_own_instructions_and_only_read_tools() {
+        struct InspectChild;
+        #[async_trait]
+        impl AIProvider for InspectChild {
+            fn id(&self) -> &'static str {
+                "inspect-child"
+            }
+
+            async fn stream(
+                &self,
+                request: ChatRequest,
+                tx: mpsc::Sender<StreamEvent>,
+            ) -> Result<(), ProviderError> {
+                let identity = request.messages.iter()
+                    .find(|m| m.id.starts_with("identity-"))
+                    .expect("child identity");
+                assert_eq!(identity.role, crate::core::runtime::Role::System);
+                let system = &identity.content;
+                let analyzing = request.messages.iter().any(|m| m.content.contains("measurements-42"));
+                assert_eq!(system.contains("Check units, totals"), analyzing);
+                assert_eq!(system.contains("Inspect the work independently"), !analyzing);
+                assert!(request.tools.iter().any(|t| t["function"]["name"] == "read_file"));
+                for tool in request.tools.iter() {
+                    let name = tool["function"]["name"].as_str().unwrap();
+                    assert!(!matches!(name, "write_file" | "run_shell" | "run_subagent"));
+                }
+                StubProvider.stream(request, tx).await
+            }
+        }
+        let (mut ctx, db_path) = test_ctx(Some(Arc::new(InspectChild)));
+        ctx.registry = Some(Arc::new(crate::core::tools::default_registry(
+            ctx.conversation.clone(),
+            ctx.event_bus.clone(),
+        )));
+        let single = json!({"prompt":"measurements-42","subagent_type":"Analyze","read_only":false});
+        let batch = json!({"tasks":[{"prompt":"check results","subagent_type":"Review"}]});
+        for (tool, args) in [("run_subagent", single), ("run_parallel_subagents", batch)] {
+            let result = execute_async_tool(tool, &ctx, args).await.unwrap();
+            assert!(result.contains("Finished test assignment"));
+        }
+        drop(ctx);
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn ordinary_role_catalog_is_shared_and_rejects_invalid_assignments() {
+        let single = RunSubagentTool.parameters_schema();
+        let batch = RunSubagentTool.parameters_schema();
+        let catalog = &single["properties"]["subagent_type"];
+        assert_eq!(catalog, &batch["properties"]["tasks"]["items"]["properties"]["subagent_type"]);
+        for id in ["Explore", "Plan", "Research", "Analyze", "Review", "general-purpose"] {
+            assert!(catalog["enum"].as_array().unwrap().iter().any(|v| v == id));
+            let role = roles::resolve(&json!({"subagent_type":id})).unwrap();
+            assert_eq!(role.read_only, id != "general-purpose");
+            assert!(role.instructions.is_some());
+        }
+        assert!(roles::resolve(&json!({"subagent_type":"invented"})).is_err());
+        assert!(roles::resolve(&json!({"subagent_type":"Plan","mode":"scoped_write"})).is_err());
+        assert!(roles::resolve(&json!({})).unwrap().instructions.is_none());
+    }
+
+    #[tokio::test]
     async fn ordinary_parallel_batch_accepts_ten_and_rejects_eleven() {
         let (ctx, db_path) = test_ctx(Some(Arc::new(StubProvider)));
-        let schema = RunParallelSubagentsTool.parameters_schema();
+        let schema = RunSubagentTool.parameters_schema();
         assert_eq!(schema["properties"]["tasks"]["maxItems"], 10);
-        assert!(RunParallelSubagentsTool.description().contains("up to 10"));
-        assert!(RunSubagentTool.description().contains("up to 10"));
+        assert!(RunSubagentTool.description().contains("independently managed subagent"));
         let task = json!({"prompt": "Inspect one independent module"});
         let error = run_parallel_subagents(&ctx, vec![task.clone(); 11])
             .await

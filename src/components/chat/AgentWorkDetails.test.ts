@@ -7,7 +7,7 @@ import AgentWorkDetails from "./AgentWorkDetails.vue";
 import AgentWorkSegment from "./AgentWorkSegment.vue";
 import type { ChatMessage, ToolActivity } from "@/types/chat";
 
-it("replaces explicit progress, keeps fast tool status visible and restores notes in history", async () => {
+it("keeps progress outside until completion and restores notes in history", async () => {
   const message: ChatMessage = {
     id: "a",
     sessionId: "s",
@@ -21,7 +21,9 @@ it("replaces explicit progress, keeps fast tool status visible and restores note
     props: { message, displayMode: "compact", showExecutionProcess: true },
     global: { plugins: [createPinia()] },
   });
-  expect(wrapper.get("[role=status]").text()).toBe("检查导航");
+  const visibleNotes = () =>
+    wrapper.findAllComponents(AgentWorkSegment).map((w) => w.props("segment").content);
+  expect(visibleNotes()).toEqual(["检查导航"]);
   const work: ChatMessage = {
     ...message,
     workTimeline: [
@@ -41,7 +43,7 @@ it("replaces explicit progress, keeps fast tool status visible and restores note
     ],
   };
   await wrapper.setProps({ message: work });
-  expect(wrapper.findAll(".live-progress-line").map((p) => p.text())).toEqual(["核对移动端样式"]);
+  expect(visibleNotes()).toEqual(["检查导航", "核对移动端样式"]);
   expect(wrapper.get("summary").text()).toContain("nav.css");
   const reply: ChatMessage = {
     ...work,
@@ -52,11 +54,7 @@ it("replaces explicit progress, keeps fast tool status visible and restores note
     ],
   };
   await wrapper.setProps({ message: reply });
-  expect(wrapper.find(".live-progress-line").exists()).toBe(false);
-  expect(wrapper.getComponent(AgentWorkSegment).props("segment")).toMatchObject({
-    type: "content",
-    content: reply.content,
-  });
+  expect(visibleNotes()).toEqual(["检查导航", "核对移动端样式", reply.content]);
   await wrapper.setProps({ message: JSON.parse(JSON.stringify({ ...reply, status: "done" })) });
   (wrapper.get("details").element as HTMLDetailsElement).open = true;
   await wrapper.get("details").trigger("toggle");
@@ -126,6 +124,17 @@ it("tracks the current work in a closed compact header as tools and reply chunks
   };
   await wrapper.setProps({ message: finished });
   expect(label()).toBe("已完成 · 工具 · describe_contract");
+  const command = [
+    "@'",
+    "import pathlib",
+    "print(pathlib.Path.cwd())",
+    "print(list(pathlib.Path.cwd().iterdir()))",
+    "'@ | python -",
+  ].join("\r\n");
+  const shell = { ...done, kind: "shell", toolName: "run_shell", arguments: { command } };
+  await wrapper.setProps({ message: { ...finished, toolActivities: [shell] } });
+  expect(label()).toBe("已完成 · 终端 · " + command);
+  expect(wrapper.get(".agent-work-fold-label").attributes("title")).toContain(command);
   await wrapper.setProps({
     message: {
       ...finished,
@@ -194,7 +203,6 @@ it("keeps streamed prose on screen across a tool call and the next reasoning ste
   expect(wrapper.get(".agent-work-content").element).toBe(paragraph);
   expect(wrapper.get(".agent-work-content").text()).toBe(progress);
   expect(wrapper.find(".agent-work-fold-body").exists()).toBe(false);
-  expect(wrapper.get(".live-progress-line").text()).toBe(progress);
 
   const update = "\n已读取导航组件。\n正在检查移动端断点。";
   const nextTool = { ...tool, id: "next-read" };
@@ -210,10 +218,18 @@ it("keeps streamed prose on screen across a tool call and the next reasoning ste
     toolActivities: [{ ...tool, status: "done" as const }, nextTool],
   };
   await wrapper.setProps({ message: nextMessage });
-  expect(wrapper.findAll(".agent-work-content")).toHaveLength(1);
-  expect(wrapper.get(".live-progress-line").text()).toBe("正在检查移动端断点。");
-  expect(wrapper.text()).not.toContain(progress);
-
+  const visibleText = () => wrapper.findAll(".agent-work-content").map((element) => element.text());
+  expect(visibleText()).toEqual([progress, update.trim()]);
+  await wrapper.setProps({ message: { ...nextMessage, status: "cancelled" } });
+  expect(visibleText()).toEqual([progress, update.trim()]);
+  await wrapper.setProps({
+    message: {
+      ...nextMessage,
+      status: "done",
+      toolActivities: nextMessage.toolActivities.map((item) => ({ ...item, status: "done" })),
+    },
+  });
+  expect(visibleText()).toEqual([progress, update.trim()]);
   const answer = "\n导航已修复。\n移动端已验证。";
   await wrapper.setProps({
     message: {
@@ -223,9 +239,9 @@ it("keeps streamed prose on screen across a tool call and the next reasoning ste
       workTimeline: [...nextTimeline, { type: "content", id: "answer", content: answer }],
     },
   });
-  expect(wrapper.find(".live-progress-line").exists()).toBe(false);
-  expect(wrapper.findAll(".agent-work-content")).toHaveLength(1);
-  expect(wrapper.get(".agent-work-fold + .agent-work-content").text()).toBe(answer.trim());
+  expect(visibleText()).toEqual([progress, update.trim(), answer.trim()]);
+  await wrapper.setProps({ message: { ...wrapper.props("message"), status: "done" } });
+  expect(visibleText()).toEqual([answer.trim()]);
   wrapper.unmount();
 });
 
@@ -362,6 +378,157 @@ it.each([true, false])(
     await wrapper.setProps({ message: { ...message, status: "done", content: "Final answer" } });
     expect(wrapper.get("details").element).toBe(details);
     expect(wrapper.find(".agent-work-fold-body").exists()).toBe(true);
+    wrapper.unmount();
+  },
+);
+
+it.each(["compact", "detailed"] as const)(
+  "restores each explanation above its own expandable actions in %s mode",
+  async (displayMode) => {
+    const tools: ToolActivity[] = ["shell", "edit", "shell", "shell"].map((kind, i) => ({
+      id: String(i),
+      toolName: kind === "shell" ? "run_shell" : "apply_patch",
+      kind,
+      title: "step " + i,
+      status: "done",
+      success: true,
+    }));
+    const marker = (id: string) => ({ type: "tool" as const, id: "t" + id, toolActivityId: id });
+    const message: ChatMessage = {
+      id: "history",
+      sessionId: "s",
+      role: "assistant",
+      status: "streaming",
+      timestamp: 1,
+      content: "接下来验证。完成了。",
+      toolActivities: tools,
+      workTimeline: [
+        { type: "progress", id: "p1", content: "先检查配置。" },
+        marker("0"),
+        marker("1"),
+        { type: "content", id: "p2", content: "接下来验证。" },
+        marker("2"),
+        marker("3"),
+        { type: "content", id: "answer", content: "完成了。" },
+      ],
+    };
+    const wrapper = shallowMount(AgentWorkDetails, {
+      props: {
+        message,
+        displayMode,
+        showExecutionProcess: true,
+        language: "zh-CN",
+        duration: "12 s",
+      },
+      global: {
+        plugins: [createPinia()],
+        stubs: {
+          AgentWorkSegment: false,
+          Markdown: { props: ["content"], template: "<p>{{ content }}</p>" },
+          ToolActivityList: {
+            props: ["activities"],
+            template: '<div class="steps">{{ activities.map(a => a.id).join(",") }}</div>',
+          },
+        },
+      },
+    });
+    async function openFold() {
+      const details = wrapper.get("details.agent-work-fold");
+      (details.element as HTMLDetailsElement).open = true;
+      await details.trigger("toggle");
+    }
+    if (displayMode === "compact") await openFold();
+    await wrapper.setProps({ message: JSON.parse(JSON.stringify({ ...message, status: "done" })) });
+    expect(wrapper.find(".agent-work-fold-body").exists()).toBe(false);
+    expect(wrapper.get("summary").text()).toContain("12 s");
+    expect(wrapper.get(".agent-work-fold + .agent-work-content").text()).toBe("完成了。");
+    await openFold();
+    const body = wrapper.get(".agent-work-fold-body");
+    expect(
+      body.findAll(".agent-progress, .agent-narration, .agent-work-label").map((el) => el.text()),
+    ).toEqual(["先检查配置。", "1 次文件操作，执行了 1 条命令", "接下来验证。", "执行了 2 条命令"]);
+    const toggles = body.findAll(".agent-work-toggle");
+    await toggles[1].trigger("click");
+    expect(body.get(".steps").text()).toBe("2,3");
+    await toggles[0].trigger("click");
+    expect(body.findAll(".steps").map((el) => el.text())).toEqual(["0,1", "2,3"]);
+    expect(body.text()).not.toContain("完成了。");
+    wrapper.unmount();
+  },
+);
+
+it.each(["compact", "detailed"] as const)(
+  "folds completed commands and reasoning into one chronological group in %s mode",
+  async (displayMode) => {
+    const message: ChatMessage = {
+      id: "grouped",
+      sessionId: "s",
+      role: "assistant",
+      timestamp: 1,
+      status: "streaming",
+      content: "",
+      toolActivities: ["a", "b"].map((id) => ({
+        id,
+        title: id,
+        toolName: "run_shell",
+        kind: "shell",
+        status: "done",
+        success: true,
+      })),
+      workTimeline: [
+        { type: "progress", id: "p", content: "检查磁盘" },
+        { type: "reasoning", id: "r1", content: "first" },
+        { type: "tool", id: "t1", toolActivityId: "a" },
+        { type: "reasoning", id: "r2", content: "second" },
+        { type: "tool", id: "t2", toolActivityId: "b" },
+        { type: "reasoning", id: "r3", content: "last" },
+      ],
+    };
+    const wrapper = shallowMount(AgentWorkDetails, {
+      props: { message, displayMode, showReasoning: true, showExecutionProcess: true },
+      global: {
+        plugins: [createPinia()],
+        stubs: {
+          AgentWorkSegment: false,
+          ReasoningBlock: false,
+          ToolActivityList: {
+            props: ["activities"],
+            template: '<div class="steps">{{activities[0].id}}</div>',
+          },
+        },
+      },
+    });
+    async function openFold() {
+      const fold = wrapper.get("details.agent-work-fold");
+      (fold.element as HTMLDetailsElement).open = true;
+      await fold.trigger("toggle");
+    }
+    if (displayMode === "compact") await openFold();
+    async function checkFlatReasoning() {
+      const blocks = wrapper.findAll("details.reasoning-block");
+      expect(blocks).toHaveLength(3);
+      expect(new Set(blocks.map((block) => block.element.parentElement)).size).toBe(1);
+      for (const block of blocks) {
+        (block.element as HTMLDetailsElement).open = true;
+        await block.trigger("toggle");
+      }
+      const rows = wrapper.findAll(".reasoning-body, .steps").map((el) => el.text());
+      expect(rows).toEqual(["first", "a", "second", "b", "last"]);
+    }
+    await checkFlatReasoning();
+    await wrapper.setProps({ message: { ...message, status: "done", content: "完成" } });
+    await openFold();
+    const toggles = wrapper.findAll(".agent-work-toggle");
+    expect(toggles).toHaveLength(1);
+    expect(toggles[0].attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find(".reasoning-block").exists()).toBe(false);
+    expect(wrapper.find(".steps").exists()).toBe(false);
+    await toggles[0].trigger("click");
+    await checkFlatReasoning();
+    await toggles[0].trigger("click");
+    expect(wrapper.find(".agent-work-body").exists()).toBe(false);
+    await wrapper.setProps({ showReasoning: false });
+    expect(wrapper.find(".reasoning-block").exists()).toBe(false);
     wrapper.unmount();
   },
 );

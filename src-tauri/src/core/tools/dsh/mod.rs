@@ -13,7 +13,6 @@ pub fn clear_session(session_id: &str) {
 mod tests;
 
 use crate::core::event::BusEvent;
-use crate::core::tools::agent::MAX_PARALLEL_SUBAGENTS;
 use crate::core::tools::context::{AskQuestion, TaskItem, Tool, ToolContext};
 use crate::core::tools::error::ToolError;
 use crate::core::tools::preview::ToolPreview;
@@ -70,7 +69,7 @@ pub fn tool_prompt(schemas: &[Value]) -> String {
         notes.push("`read_image` reads image files; include it when describing file and image capabilities.".into());
     }
     if names.contains("subagent") {
-        notes.push("Run up to 10 independent tasks concurrently in one subagent call. Tasks default to read_only. For independent implementation set mode=scoped_write and assign non-overlapping workspace-relative writable_paths to each writer. Keep shared files and checks on the parent. Use prompt for a single task. Choose a short, distinct name for each agent in the user's language. Set name for a single task or tasks[].name for parallel tasks. `subagent` runs intermediate work in a separate context. Its returned result is inserted into this conversation and consumes context tokens; do not claim it consumes no main-conversation context.".into());
+        notes.push(include_str!("../../../../prompts/delegation.md").into());
     }
     if names.contains("skill") {
         notes.push("`skill` loads skills from this session's available_skills catalog. These skills are supplied by the Anya host configuration, not a fixed set bundled with DeepSeek Harness. Name only skills present in the current catalog; do not infer availability from a vendor or tool name.".into());
@@ -167,7 +166,7 @@ pub fn registry(backing: Arc<ToolManager>) -> ToolRegistry {
             "skill" => supports("load_skill"),
             "web_search" => supports("web_search"),
             "web_fetch" => supports("browser_read"),
-            "subagent" => supports("run_subagent"),
+            "subagent" => supports("subagent"),
             "present" => supports("present"),
             "apply_patch" => supports("apply_patch"),
             "enter_worktree" | "exit_worktree" => supports("run_shell") && supports("write_file"),
@@ -219,17 +218,13 @@ impl Tool for DshTool {
         self.schema["function"]["description"].as_str().unwrap()
     }
     fn parameters_schema(&self) -> Value {
-        let mut schema = self.schema["function"]["parameters"].clone();
+        let schema = self.schema["function"]["parameters"].clone();
         if self.name() != "subagent" {
             return schema;
         }
-        let name = crate::core::tools::agent::agent_name_schema();
-        schema["properties"]["name"] = name;
-        if self.backing.registry().get("run_parallel_subagents").is_some_and(|tool| tool.available()) {
-            schema["required"] = json!(["description"]);
-            schema["properties"]["tasks"] = crate::core::tools::agent::scope::tasks_schema(false);
-        }
-        schema
+        let parallel = self.backing.registry().get("subagent")
+            .is_some_and(|tool| tool.parameters_schema()["properties"].get("tasks").is_some());
+        crate::core::tools::agent::delegation_schema(false, parallel)
     }
     fn single_write_path_key(&self) -> Option<&'static str> {
         matches!(self.name(), "write" | "edit").then_some("file_path")
@@ -283,29 +278,15 @@ impl Tool for DshTool {
             }
             "present" => crate::core::tools::present::execute(ctx, &args),
             "subagent" => {
-                string(&args, "description")?;
-                if args.get("mode").is_some() || args.get("writable_paths").is_some() {
-                    return Err(ToolError::new("Put mode and writable_paths inside each tasks[] entry"));
+                crate::core::tools::agent::validate_delegation(&args)?;
+                if args.get("subagent_type").is_some() || args["tasks"].as_array()
+                    .is_some_and(|tasks| tasks.iter().any(|task| task.get("subagent_type").is_some()))
+                {
+                    return Err(ToolError::new("DSH uses self-contained prompts without subagent_type"));
                 }
                 let mut child_context = ctx.clone();
-                // Each child chooses its contract from its own resolved model.
                 child_context.registry = Some(self.backing.registry());
-                if let Some(tasks) = args["tasks"].as_array() {
-                    if args.get("prompt").is_some() || tasks.is_empty() || tasks.len() > MAX_PARALLEL_SUBAGENTS
-                        || tasks.iter().any(|task| string(task, "prompt").map_or(true, |p| p.trim().is_empty()))
-                    {
-                        return Err(ToolError::new(format!("Provide either prompt or 1-{MAX_PARALLEL_SUBAGENTS} independent task prompts")));
-                    }
-                    return self.backing.dispatch(&child_context, "run_parallel_subagents", json!({"tasks":tasks}));
-                }
-                let mut task = json!({
-                    "prompt": string(&args, "prompt")?,
-                    "read_only": args["read_only"].as_bool().unwrap_or(false)
-                });
-                if let Some(name) = args.get("name") {
-                    task["name"] = name.clone();
-                }
-                self.backing.dispatch(&child_context, "run_subagent", task)
+                self.backing.dispatch(&child_context, "subagent", args)
             }
             "write" => files::mutate(ctx, &args, false),
             "edit" => files::mutate(ctx, &args, true),

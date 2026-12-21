@@ -68,10 +68,21 @@ impl StreamManager {
         } = input;
         let cancelled = Arc::new(AtomicBool::new(false));
         let soft_queue = Arc::new(Mutex::new(VecDeque::new()));
-        let content_ref = Arc::new(Mutex::new(String::new()));
-        let reasoning_ref = Arc::new(Mutex::new(String::new()));
         let epoch = self.epoch_counter.fetch_add(1, Ordering::Relaxed);
         let turn_id = Uuid::new_v4().to_string();
+        let mut content = String::new();
+        let mut reasoning = String::new();
+        let mut stable_timeline_len = 0;
+        if let Ok((_, message)) = conversation.find_message(&assistant_message_id) {
+            if !message.content.is_empty() || message.reasoning.is_some() {
+                conversation.journal().seed_stream(&turn_id, &message);
+            }
+            content = message.content;
+            reasoning = message.reasoning.unwrap_or_default();
+            stable_timeline_len = message.work_timeline.map_or(0, |items| items.len());
+        }
+        let content_ref = Arc::new(Mutex::new(content.clone()));
+        let reasoning_ref = Arc::new(Mutex::new(reasoning.clone()));
         let usage_pool = conversation.db_pool();
         let usage_session_id = session_id.clone();
         let usage_model = model.clone();
@@ -134,7 +145,8 @@ impl StreamManager {
                 cancelled: Arc::clone(&cancelled),
             };
 
-            let fast_mode = app_handle.as_ref()
+            let fast_mode = app_handle
+                .as_ref()
                 .and_then(|app| crate::services::settings_store::get_settings(app).ok())
                 .is_some_and(|settings| settings.fast_mode);
             let runner = AgentRunner::new(accounting_provider, tools)
@@ -153,15 +165,14 @@ impl StreamManager {
             });
             drop(tx);
 
-            let mut content = String::new();
-            let mut reasoning = String::new();
+            let resume_prefix_len = content.len();
+            let resume_reasoning_len = reasoning.len();
             let mut streaming_started = false;
             let mut finish_reason = None;
             // Text committed by completed provider rounds (after tools:N).
             // stream_retry must not wipe these — only the failed attempt.
-            let mut stable_content_len = 0usize;
-            let mut stable_reasoning_len = 0usize;
-            let mut stable_timeline_len = 0usize;
+            let mut stable_content_len = content.len();
+            let mut stable_reasoning_len = reasoning.len();
 
             while let Some(event) = rx.recv().await {
                 if !epoch_still_active(&active_tasks, &assistant_message_id, epoch) {
@@ -179,6 +190,8 @@ impl StreamManager {
                     assistant_message_id: &assistant_message_id,
                     turn_id: &turn_id,
                     turn_span: &mut turn_span,
+                    resume_prefix_len,
+                    resume_reasoning_len,
                     content: &mut content,
                     reasoning: &mut reasoning,
                     content_ref: &content_ref,

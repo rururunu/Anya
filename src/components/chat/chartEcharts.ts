@@ -34,6 +34,23 @@ const CORE_TYPES = new Set<ChartType>(["bar", "line", "scatter", "pie"]);
 /** 3D types — handled by ChartCard's echarts-gl loader. */
 const GL_TYPES = new Set<ChartType>(["bar3d", "scatter3d", "surface", "line3d"]);
 
+let glLoading: Promise<void> | undefined;
+/** Lazily registers the echarts-gl extension (kept out of the main bundle;
+ *  only loaded the first time a 3D chart is rendered). */
+async function ensureGlRegistered() {
+  const [charts, components] = await Promise.all([
+    import("echarts-gl/charts"),
+    import("echarts-gl/components"),
+  ]);
+  echarts.use([
+    charts.Bar3DChart,
+    charts.Line3DChart,
+    charts.Scatter3DChart,
+    charts.SurfaceChart,
+    components.Grid3DComponent,
+  ]);
+}
+
 let extraRegistered = false;
 let extraLoading: Promise<void> | null = null;
 
@@ -56,7 +73,13 @@ export async function ensureChartModules(
   type: ChartType,
   customSeriesTypes: readonly string[] = [],
 ): Promise<void> {
-  if (GL_TYPES.has(type)) return;
+  if (GL_TYPES.has(type)) {
+    glLoading ??= ensureGlRegistered().catch((error) => {
+      glLoading = undefined;
+      throw error;
+    });
+    return glLoading;
+  }
   const needsExtra =
     !CORE_TYPES.has(type) ||
     customSeriesTypes.some((seriesType) => {

@@ -51,6 +51,13 @@ export function hydrateChartBlocks(root: HTMLElement) {
       }
     })
     .catch((error) => {
+      chartCardLoading = null;
+      for (const node of nodes) {
+        if (!node.isConnected || node.hasChildNodes()) continue;
+        const fallback = document.createElement("pre");
+        fallback.textContent = node.dataset.chartSpec ?? "";
+        node.append(fallback);
+      }
       console.error("chart card load failed:", error);
     });
 }

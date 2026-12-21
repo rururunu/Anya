@@ -240,11 +240,13 @@ export type WorkTimelineItem =
   | { type: "tool"; id: string; toolActivityId: string }
   | { type: "inject"; id: string; content: string };
 
-export interface ChatSendRequest {
+export type ChatSendRequest = (
+  | { message: string; resumeMessageId?: never }
+  | { message?: never; resumeMessageId: string; sessionId: string }
+) & {
   stagedPhoneId?: string;
   /** Frozen overlay source; avoids reading a later window's global capture. */
   capturedContext?: CapturedContext;
-  message: string;
   sessionId?: string;
   workspaceId?: string;
   quickAsk?: boolean;
@@ -261,7 +263,7 @@ export interface ChatSendRequest {
     exampleImage?: string;
   };
   toolApprovalMode?: "ask" | "auto" | "alwaysAllow";
-}
+};
 
 /** 与 Rust `RequestContext` 对齐 — overlay 唤起时采集的上下文 */
 export interface CapturedContext {
@@ -625,6 +627,7 @@ export interface ToolActivityEvent {
 }
 
 export interface ToolActivity {
+  shellWait?: { id: string; command: string; label: string; duration: string };
   cancelled?: boolean;
   id: string;
   /** Child agent identity, when this tool was executed by a sub-agent. */

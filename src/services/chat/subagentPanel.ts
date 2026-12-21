@@ -131,7 +131,7 @@ function entriesForParent(
         shortTaskTitle(task, tr(language, "subagent.numbered", { count: index + 1 })),
       task,
       status,
-      model: models[index] ?? models[0],
+      model: models[index],
       children,
     };
   });

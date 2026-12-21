@@ -150,6 +150,10 @@ export function getAgentDebugSnapshot() {
   return ipcInvoke<AgentDebugEvent[]>(IPC_COMMANDS.agentDebugSnapshot);
 }
 
+export function takeInterruptedTurns() {
+  return ipcInvoke<Record<string, string>>(IPC_COMMANDS.takeInterruptedTurns);
+}
+
 export function chatHistory(request: ChatHistoryRequest = {}) {
   return ipcInvoke<ChatHistoryResponse>(IPC_COMMANDS.chatHistory, { request });
 }

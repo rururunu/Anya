@@ -5,23 +5,26 @@
     :streaming="streaming"
     :follow="follow"
     :language="language"
-    :hide-preview="hideTextPreview"
-    :show-summary="showReasoningSummary"
+    show-summary
+    hide-preview
     embedded
   />
 
-  <ReasoningBlock
+  <p
+    v-else-if="segment.type === 'progress'"
+    class="agent-progress"
+    :role="streaming ? 'status' : undefined"
+  >
+    {{ segment.content }}
+  </p>
+
+  <Markdown
     v-else-if="segment.type === 'narration'"
-    :reasoning="segment.content"
+    :content="segment.content"
     :streaming="false"
-    :language="language"
-    :hide-preview="hideTextPreview"
-    :show-summary="showNarrationSummary"
-    summary-key="executionDetails"
-    embedded
+    class="agent-work-content agent-narration"
+    @preview-image="emit('previewImage', $event)"
   />
-
-  <p v-else-if="segment.type === 'progress'" class="agent-progress">{{ segment.content }}</p>
 
   <Markdown
     v-else-if="segment.type === 'content'"
@@ -65,53 +68,60 @@
       :aria-expanded="processOpen"
       @click="emit('toggleProcess', segment.id)"
     >
-      <ChevronRight class="agent-work-chevron" :class="{ open: processOpen }" :size="12" />
+      <FilePenLine v-if="segment.activities.some(isFileChange)" :size="14" aria-hidden="true" />
+      <Terminal
+        v-else-if="segment.activities.some((a) => a.kind === 'shell')"
+        :size="14"
+        aria-hidden="true"
+      />
+      <ListChecks v-else :size="14" aria-hidden="true" />
       <span class="agent-work-label">{{ headline }}</span>
+      <ChevronRight class="agent-work-chevron" :class="{ open: processOpen }" :size="12" />
     </button>
     <div v-if="processOpen" class="agent-work-body">
-      <ToolActivityList
-        :activities="segment.activities"
-        :all-activities="allActivities"
-        :operations="segment.operations"
-        :cards-collapsed="cardsCollapsed"
-        flat
-        @inspect-subagent="emit('inspectSubagent', $event)"
-        @preview-image="emit('previewImage', $event)"
-        @edit-from-image="emit('editFromImage', $event)"
-      />
+      <template v-for="part in segment.parts ?? [segment]" :key="part.id">
+        <ReasoningBlock
+          v-if="part.type === 'reasoning'"
+          :reasoning="part.content"
+          :streaming="false"
+          :language="language"
+          show-summary
+          hide-preview
+          embedded
+        />
+        <ToolActivityList
+          v-else
+          :activities="part.activities"
+          :all-activities="allActivities"
+          :operations="part.operations"
+          :cards-collapsed="cardsCollapsed"
+          flat
+          @inspect-subagent="emit('inspectSubagent', $event)"
+          @preview-image="emit('previewImage', $event)"
+          @edit-from-image="emit('editFromImage', $event)"
+        />
+      </template>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { ChevronRight } from "@lucide/vue";
+import { ChevronRight, FilePenLine, ListChecks, Terminal } from "@lucide/vue";
+import { isFileChange } from "@/services/chat/toolActivityDisplay";
 import AskUserAnswerCard from "@/components/chat/AskUserAnswerCard.vue";
 import Markdown from "@/components/chat/Markdown.vue";
 import ReasoningBlock from "@/components/chat/ReasoningBlock.vue";
 import SoftInjectCard from "@/components/chat/SoftInjectCard.vue";
 import ToolActivityList from "@/components/chat/ToolActivityList.vue";
-import type { AskUserAnswerItem, ToolActivity } from "@/types/chat";
+import type { WorkSegment } from "@/services/chat/workSegments";
+import type { ToolActivity } from "@/types/chat";
 import type { AppLanguage } from "@/types/setting";
-
-export type WorkSegment =
-  | { type: "progress"; id: string; content: string }
-  | { type: "reasoning"; id: string; content: string }
-  | { type: "narration"; id: string; content: string }
-  | { type: "content"; id: string; content: string }
-  | { type: "inject"; id: string; content: string }
-  | { type: "ask-answer"; id: string; items: AskUserAnswerItem[] }
-  | { type: "inline"; id: string; activities: ToolActivity[]; operations: boolean }
-  | { type: "process"; id: string; activities: ToolActivity[]; operations: boolean };
 
 defineProps<{
   segment: WorkSegment;
   streaming: boolean;
   follow: boolean;
   language?: AppLanguage;
-  /** Hide nested "思考过程" chrome when already inside a completed fold. */
-  showReasoningSummary?: boolean;
-  showNarrationSummary?: boolean;
-  hideTextPreview?: boolean;
   allActivities: ToolActivity[];
   collapsible: boolean;
   processOpen: boolean;
@@ -128,6 +138,14 @@ const emit = defineEmits<{
 </script>
 
 <style scoped>
+.agent-progress,
+.agent-narration {
+  margin: 10px 0 2px;
+  color: var(--peek-text);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
 .agent-work-details {
   display: flex;
   flex-direction: column;
@@ -169,7 +187,6 @@ const emit = defineEmits<{
 }
 
 .agent-work-label {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -180,7 +197,8 @@ const emit = defineEmits<{
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 2px 0 2px 2px;
+  margin-inline-start: 7px;
+  padding: 2px 0 2px 12px;
   border-left: 1px solid color-mix(in srgb, var(--peek-border) 36%, transparent);
 }
 

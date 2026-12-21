@@ -156,3 +156,51 @@ describe("overlay queued conversation", () => {
     expect(wrapper.find(".message-item.inject").exists()).toBe(false);
   });
 });
+
+it("offers the selected excerpt without sending the whole message", async () => {
+  const wrapper = shallowMount(MessageList, {
+    attachTo: document.body,
+    props: { messages: [user, assistant], sessionId: user.sessionId },
+    global: {
+      stubs: {
+        teleport: false,
+        AgentWorkDetails: {
+          template: '<p class="quote-source">Before <code>ChartCard</code> after</p>',
+        },
+      },
+    },
+  });
+  wrappers.push(wrapper);
+  const source = wrapper.get(".quote-source").element;
+  const range = document.createRange();
+  range.setStart(source.firstChild!, 3);
+  range.setEnd(source.lastChild!, 3);
+  const selection = document.getSelection()!;
+  selection.removeAllRanges();
+  await nextTick();
+  source.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  selection.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+  await nextTick();
+  expect(document.querySelector(".add-selection-button")).toBeNull();
+  document.dispatchEvent(new Event("pointerup"));
+  await nextTick();
+  expect(document.querySelector(".add-selection-button")).not.toBeNull();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  await nextTick();
+  expect(document.querySelector(".add-selection-button")).toBeNull();
+  document.dispatchEvent(new Event("selectionchange"));
+  await nextTick();
+  const button = document.querySelector<HTMLButtonElement>(".add-selection-button");
+  expect(button?.textContent?.trim()).toBe("添加到对话");
+  expect(wrapper.emitted("reply")).toBeUndefined();
+  const press = new PointerEvent("pointerdown", { bubbles: true, cancelable: true });
+  button!.dispatchEvent(press);
+  expect(press.defaultPrevented).toBe(true);
+  expect(selection.toString()).toBe("ore ChartCard af");
+  button!.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  button!.click();
+  await nextTick();
+  expect(wrapper.emitted("reply")).toEqual([[{ id: assistant.id, text: "ore ChartCard af" }]]);
+  expect(document.querySelector(".add-selection-button")).toBeNull();
+});

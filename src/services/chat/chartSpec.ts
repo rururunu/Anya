@@ -58,6 +58,7 @@ export interface ChartSpec {
   type: ChartType;
   title?: string;
   unit?: string;
+  summary?: "sum" | "last" | "max";
   /** Category labels (bar/line/heatmap/candlestick/bar3d). */
   x?: string[];
   /** Second category axis (heatmap/bar3d). */
@@ -292,6 +293,7 @@ function parseTree(value: unknown): ChartTreeNode[] | null {
       if (!kids) return null;
       node.children = kids;
     }
+    if (node.value === undefined && !node.children) return null;
     nodes.push(node);
   }
   return nodes;
@@ -346,6 +348,12 @@ export function parseChartSpec(source: string): ChartSpec | null {
   switch (type) {
     case "bar":
     case "line": {
+      if (
+        candidate.summary === "sum" ||
+        candidate.summary === "last" ||
+        candidate.summary === "max"
+      )
+        spec.summary = candidate.summary;
       const x = parseStringArray(candidate.x);
       if (!x) return null;
       spec.x = x;
@@ -422,7 +430,10 @@ export function parseChartSpec(source: string): ChartSpec | null {
     }
 
     case "treemap": {
-      const data = parseTree(candidate.data);
+      // A single root with children is also a tree. ECharts expects an array
+      // of top-level nodes even when there is only one.
+      const roots = Array.isArray(candidate.data) ? candidate.data : [candidate.data];
+      const data = parseTree(roots);
       if (!data) return null;
       spec.data = data;
       return spec;

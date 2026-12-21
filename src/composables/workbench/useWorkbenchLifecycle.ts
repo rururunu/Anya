@@ -11,10 +11,12 @@ import {
   listenToolApproval,
   listenToolFinished,
   setWindowSessionView,
+  takeInterruptedTurns,
 } from "@/services/ipc";
 import { tr } from "@/services/i18n";
 import { useAppStore } from "@/stores/app";
 import { useChatStore } from "@/stores/chat";
+import { useChatModelStore } from "@/stores/chatModel";
 import { useSettingStore } from "@/stores/setting";
 import { useUpdaterStore } from "@/stores/updater";
 import type { Workspace } from "@/commands/workspace";
@@ -282,6 +284,38 @@ export function useWorkbenchLifecycle(options: UseWorkbenchLifecycleOptions) {
     globalThis.addEventListener("pointercancel", cancelWorkspacePointerDrag);
     handleLayoutResize();
     useUpdaterStore().startPolling();
+
+    // Claim once, after chat listeners and the session/workspace catalog are ready.
+    const interrupted = await takeInterruptedTurns().catch((error) => {
+      console.warn("Could not load interrupted tasks", error);
+      return {} as Record<string, string>;
+    });
+    if (Object.keys(interrupted).length === 0) return;
+    const models = useChatModelStore();
+    if (models.loading && !models.models.length) {
+      await new Promise<void>((resolve) => {
+        const stop = watch(
+          () => models.loading,
+          (loading) => {
+            if (!loading) {
+              stop();
+              resolve();
+            }
+          },
+        );
+      });
+    }
+    if (!models.models.length) await models.fetch();
+    // Leave the manual action available if providers are unavailable at startup.
+    if (!models.models.length) return;
+    for (const [sessionId, messageId] of Object.entries(interrupted)) {
+      const session = sessions.value.find((item) => item.sessionId === sessionId);
+      if (!session || session.archived || chatStore.sending[sessionId]) continue;
+      if (session.workspaceId && !workspaces.value.some((w) => w.id === session.workspaceId))
+        continue;
+      await chatStore.loadHistory(sessionId);
+      await chatStore.resumeTask(sessionId, messageId);
+    }
   });
 
   onUnmounted(() => {

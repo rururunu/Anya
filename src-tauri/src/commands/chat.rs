@@ -103,6 +103,13 @@ fn slice_history_page(
 }
 
 #[tauri::command]
+pub fn take_interrupted_turns(
+    state: State<'_, AppState>,
+) -> std::collections::HashMap<String, String> {
+    state.core.chat().conversation().take_interrupted_turns()
+}
+
+#[tauri::command]
 pub async fn chat_history(
     state: State<'_, AppState>,
     request: ChatHistoryRequest,

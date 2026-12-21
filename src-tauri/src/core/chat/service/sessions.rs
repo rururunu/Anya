@@ -192,11 +192,10 @@ mod tests {
         }
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn scheduled_chats_survive_their_source_and_end_with_their_own_chat() {
+    fn test_chat() -> ChatService {
         let db = std::env::temp_dir().join(format!("anya-schedule-{}.db", uuid::Uuid::new_v4()));
         let tools = Arc::new(ToolManager::new(ToolRegistry::new()));
-        let chat = ChatService {
+        ChatService {
             provider: Arc::new(TestHost),
             event_bus: Arc::new(TestHost),
             conversation: Arc::new(ConversationManager::new(db.clone())),
@@ -208,7 +207,57 @@ mod tests {
             path_permission_store: Arc::new(PathPermissionStore::new()),
             tasks: Default::default(),
             app_handle: None,
-        };
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn resume_reuses_the_original_assistant_and_preserves_progress() {
+        let chat = test_chat();
+        let session = format!("session-{}", uuid::Uuid::new_v4());
+        let user = create_message(&session, Role::User, "original".into(), MessageStatus::Done);
+        let partial = create_message(
+            &session,
+            Role::Assistant,
+            "progress".into(),
+            MessageStatus::Cancelled,
+        );
+        chat.conversation.append(&session, user.clone());
+        chat.conversation.append(&session, partial.clone());
+        let result = chat
+            .send(
+                Some(session.clone()),
+                String::new(),
+                Default::default(),
+                None,
+                true,
+                crate::models::chat::ChatSendOverrides {
+                    resume_message_id: Some(partial.id.clone()),
+                    ..Default::default()
+                },
+                crate::core::chat::session_origin::RequestOrigin::Desktop,
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while chat.history(&session).unwrap().last().unwrap().status != MessageStatus::Done {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let history = chat.history(&session).unwrap();
+        assert_eq!(result.user_message_id, user.id);
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].id, user.id);
+        assert_eq!(history[1].id, partial.id);
+        assert_eq!(history[1].role, Role::Assistant);
+        assert_eq!(history[1].id, result.assistant_message_id);
+        assert_eq!(history[1].content, "progress\n\nscheduled reply");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn scheduled_chats_survive_their_source_and_end_with_their_own_chat() {
+        let chat = test_chat();
         let source = format!("source-{}", uuid::Uuid::new_v4());
         chat.conversation.append(
             &source,

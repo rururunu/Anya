@@ -15,6 +15,12 @@ function longestLabel(labels: string[]): number {
   return labels.reduce((max, label) => Math.max(max, label.length), 0);
 }
 
+/** ECharts assigns colors at the first level. Skip an enclosing total node only for display. */
+export function treemapSeriesData(spec: ChartSpec) {
+  const roots = spec.data ?? [];
+  return roots.length === 1 && roots[0].children ? roots[0].children : roots;
+}
+
 export function shouldUseHorizontalBar(spec: ChartSpec): boolean {
   const labels = spec.x ?? [];
   if (labels.length === 0) return false;

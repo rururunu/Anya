@@ -98,6 +98,35 @@ impl CheckpointStore {
         self.write_checkpoint(session_id, &Self::checkpoint_from_turn(turn))
     }
 
+    /// Keep the original before-images when more tools run for the same user turn.
+    pub fn resume_turn(&self, session_id: &str, user_message_id: &str) -> bool {
+        let Some(checkpoint) = self.list(session_id).ok().and_then(|items| {
+            items
+                .into_iter()
+                .find(|item| item.user_message_id.as_deref() == Some(user_message_id))
+        }) else {
+            return false;
+        };
+        let Ok(mut active) = self.active.lock() else {
+            return false;
+        };
+        active.insert(
+            session_id.to_string(),
+            ActiveTurn {
+                turn: checkpoint.turn,
+                prompt: checkpoint.prompt,
+                user_message_id: checkpoint.user_message_id,
+                workspace_root: checkpoint.workspace_root,
+                snapped: checkpoint
+                    .files
+                    .into_iter()
+                    .map(|file| (file.path.clone(), file))
+                    .collect(),
+            },
+        );
+        true
+    }
+
     pub fn begin_turn(
         &self,
         session_id: &str,
@@ -436,6 +465,8 @@ mod tests {
             .unwrap();
         store.finish_turn("session").unwrap();
 
+        assert!(store.resume_turn("session", "user-1"));
+        store.finish_turn("session").unwrap();
         fs::write(workspace.join("one.txt"), "new one\n").unwrap();
         fs::write(workspace.join("two.txt"), "new two\n").unwrap();
         fs::write(workspace.join("new.txt"), "created\n").unwrap();

@@ -40,18 +40,8 @@ impl ConversationManager {
             }
             dirty
         };
-        if !dirty.is_empty() {
-            let pool = self.db_pool.clone();
-            let journal = self.journal.clone();
-            tauri::async_runtime::spawn(async move {
-                for message in dirty {
-                    if let Err(e) = super::super::db::save_message(&pool, &message).await {
-                        eprintln!("Failed to settle interrupted message {}: {}", message.id, e);
-                    } else {
-                        journal.discard_message(&message.id);
-                    }
-                }
-            });
+        for message in dirty {
+            self.queue_write(message, true);
         }
 
         let mut checkpoint_map = HashMap::new();
@@ -97,13 +87,49 @@ impl ConversationManager {
             loaded.insert(session_id.to_string());
         }
 
-        // Save to database asynchronously
-        let pool = self.db_pool.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(e) = super::super::db::save_message(&pool, &message).await {
-                eprintln!("Failed to save message to SQLite: {}", e);
-            }
-        });
+        self.queue_write(message, false);
+    }
+
+    /// Claim the cancelled tail atomically and clear its persisted completion time
+    /// before any new deltas arrive. The transcript retains its original identity.
+    pub async fn resume_assistant(
+        &self,
+        session_id: &str,
+        id: &str,
+    ) -> Result<ChatMessage, ChatError> {
+        let (finished, saved) = tokio::sync::oneshot::channel();
+        let resumed = {
+            let mut sessions = self.sessions.lock().map_err(lock_error)?;
+            let message = sessions
+                .get_mut(session_id)
+                .and_then(|messages| messages.last_mut())
+                .filter(|m| {
+                    m.id == id
+                        && m.role == crate::core::runtime::Role::Assistant
+                        && m.status == MessageStatus::Cancelled
+                })
+                .ok_or(ChatError::MessageNotFound)?;
+            let mut resumed = message.clone();
+            resumed.status = MessageStatus::Pending;
+            resumed.estimated_tokens = None;
+            self.writes
+                .send(super::MessageWrite {
+                    message: resumed.clone(),
+                    discard_journal: true,
+                    finished: Some(finished),
+                })
+                .map_err(|_| ChatError::Internal("message writer unavailable".into()))?;
+            *message = resumed.clone();
+            resumed
+        };
+        if let Err(error) = saved
+            .await
+            .unwrap_or_else(|_| Err("message writer stopped".into()))
+        {
+            self.update_message(session_id, id, MessageStatus::Cancelled, None, None);
+            return Err(ChatError::Internal(error));
+        }
+        Ok(resumed)
     }
 
     /// Insert a compaction summary before `before_id` (or at the end).
@@ -263,16 +289,7 @@ impl ConversationManager {
             MessageStatus::Pending | MessageStatus::Streaming
         );
         if should_persist {
-            let pool = self.db_pool.clone();
-            let journal = self.journal.clone();
-            let msg_to_save = updated.clone();
-            tauri::async_runtime::spawn(async move {
-                if let Err(e) = super::super::db::save_message(&pool, &msg_to_save).await {
-                    eprintln!("Failed to save updated message to SQLite: {}", e);
-                } else {
-                    journal.discard_message(&msg_to_save.id);
-                }
-            });
+            self.queue_write(updated.clone(), true);
         }
 
         Some(updated)
@@ -362,13 +379,7 @@ impl ConversationManager {
                 return None;
             }
             let updated = message.clone();
-            let pool = self.db_pool.clone();
-            let msg_to_save = updated.clone();
-            tauri::async_runtime::spawn(async move {
-                if let Err(e) = super::super::db::save_message(&pool, &msg_to_save).await {
-                    eprintln!("Failed to save settled message {}: {}", msg_to_save.id, e);
-                }
-            });
+            self.queue_write(updated.clone(), true);
             return Some((session_id.clone(), updated));
         }
         None

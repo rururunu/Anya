@@ -18,7 +18,16 @@ use helpers::{
     block_on_compat, ensure_conversation_checkpoints_for_sessions, settle_orphaned_in_sessions,
 };
 
+struct MessageWrite {
+    message: ChatMessage,
+    discard_journal: bool,
+    finished: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
+}
+
 pub struct ConversationManager {
+    writes: tokio::sync::mpsc::UnboundedSender<MessageWrite>,
+    // Only the startup scan can distinguish an interrupted turn from a user stop.
+    interrupted_turns: Mutex<HashMap<String, String>>,
     sessions: Arc<Mutex<HashMap<String, Vec<ChatMessage>>>>,
     /// Sessions whose message list has been loaded from SQLite (or created fresh).
     loaded_sessions: Arc<Mutex<HashSet<String>>>,
@@ -96,20 +105,31 @@ impl ConversationManager {
 
         // Crash / force-quit can leave pending/streaming messages and running tools.
         // Nothing is still executing after process start, so finalize them now.
+        let interrupted_ids: HashSet<_> = sessions
+            .values()
+            .flatten()
+            .filter(|m| m.role == crate::core::runtime::Role::Assistant)
+            .map(|m| m.id.clone())
+            .collect();
         let dirty = settle_orphaned_in_sessions(&mut sessions);
-        let pool_for_settle = db_pool.clone();
-        let journal_for_settle = journal.clone();
-        if !dirty.is_empty() {
-            tauri::async_runtime::spawn(async move {
-                for message in dirty {
-                    if let Err(e) = super::db::save_message(&pool_for_settle, &message).await {
-                        eprintln!("Failed to settle interrupted message {}: {}", message.id, e);
-                    } else {
-                        journal_for_settle.discard_message(&message.id);
-                    }
+        // A cancelled row can reopen under the same ID. Serialize full-row writes
+        // so a late cancellation cannot overwrite the resumed stream or its journal.
+        let (writes, mut pending) = tokio::sync::mpsc::unbounded_channel::<MessageWrite>();
+        let pool = db_pool.clone();
+        let writer_journal = journal.clone();
+        tauri::async_runtime::spawn(async move {
+            while let Some(write) = pending.recv().await {
+                let result = super::db::save_message(&pool, &write.message).await;
+                if let Err(error) = &result {
+                    eprintln!("Failed to save message {}: {error}", write.message.id);
+                } else if write.discard_journal {
+                    writer_journal.discard_message(&write.message.id);
                 }
-            });
-        }
+                if let Some(done) = write.finished {
+                    let _ = done.send(result);
+                }
+            }
+        });
 
         // Orphans only contain mid-turn rows. Reload each touched session fully
         // so reopen does not show a partial transcript.
@@ -180,7 +200,27 @@ impl ConversationManager {
             }
         });
 
-        Self {
+        let interrupted_turns = sessions
+            .iter()
+            .filter_map(|(id, messages)| {
+                let last = messages.last()?;
+                if !id.starts_with("session-")
+                    || id.starts_with("session-task-")
+                    || id.contains("-sub-")
+                    || session_archived.contains(id)
+                    || !interrupted_ids.contains(&last.id)
+                    || !messages
+                        .iter()
+                        .any(|m| m.role == crate::core::runtime::Role::User)
+                {
+                    return None;
+                }
+                Some((id.clone(), last.id.clone()))
+            })
+            .collect();
+        let manager = Self {
+            writes,
+            interrupted_turns: Mutex::new(interrupted_turns),
             sessions: Arc::new(Mutex::new(sessions)),
             loaded_sessions: Arc::new(Mutex::new(loaded_sessions)),
             session_workspaces: Arc::new(Mutex::new(session_workspaces)),
@@ -190,7 +230,26 @@ impl ConversationManager {
             session_consumed_tokens: Arc::new(Mutex::new(session_consumed_tokens)),
             db_pool,
             journal,
+        };
+        for message in dirty {
+            manager.queue_write(message, true);
         }
+        manager
+    }
+
+    fn queue_write(&self, message: ChatMessage, discard_journal: bool) {
+        let _ = self.writes.send(MessageWrite {
+            message,
+            discard_journal,
+            finished: None,
+        });
+    }
+
+    pub fn take_interrupted_turns(&self) -> HashMap<String, String> {
+        self.interrupted_turns
+            .lock()
+            .map(|mut turns| std::mem::take(&mut *turns))
+            .unwrap_or_default()
     }
 
     pub fn journal(&self) -> &super::journal::SessionJournal {
@@ -328,6 +387,67 @@ mod work_timeline_tests {
         let _ = std::fs::remove_file(&db_path);
         let _ = std::fs::remove_file(db_path.with_extension("db-shm"));
         let _ = std::fs::remove_file(db_path.with_extension("db-wal"));
+    }
+
+    #[tokio::test]
+    async fn restart_only_claims_interrupted_tail_once() {
+        use crate::core::chat::db::save_message;
+        let (manager, path) = temp_manager();
+        let pool = manager.db_pool();
+        for (id, status) in [
+            ("session-active", MessageStatus::Streaming),
+            ("session-pending", MessageStatus::Pending),
+            ("session-stopped", MessageStatus::Cancelled),
+            ("session-finished", MessageStatus::Done),
+            ("session-newer", MessageStatus::Streaming),
+            ("plugin:test", MessageStatus::Streaming),
+            ("session-task-news", MessageStatus::Streaming),
+            ("session-1-sub-2", MessageStatus::Streaming),
+        ] {
+            let user = create_message(id, Role::User, "task".into(), MessageStatus::Done);
+            let mut reply = create_message(id, Role::Assistant, "partial".into(), status);
+            reply.timestamp = user.timestamp;
+            save_message(&pool, &reply).await.unwrap();
+            save_message(&pool, &user).await.unwrap();
+            if id == "session-newer" {
+                let mut newer = create_message(id, Role::User, "new".into(), MessageStatus::Done);
+                newer.timestamp += 10;
+                save_message(&pool, &newer).await.unwrap();
+            }
+        }
+        drop(manager);
+        let restarted = ConversationManager::new(path.clone());
+        let turns = restarted.take_interrupted_turns();
+        assert_eq!(turns.len(), 2);
+        for id in ["session-active", "session-pending"] {
+            let messages = restarted.messages(id);
+            assert_eq!(turns[id], messages.last().unwrap().id);
+            assert_eq!(messages.last().unwrap().content, "partial");
+        }
+        assert!(restarted.take_interrupted_turns().is_empty());
+        let id = &turns["session-active"];
+        let reopened = restarted
+            .resume_assistant("session-active", id)
+            .await
+            .unwrap();
+        assert_eq!(reopened.status, MessageStatus::Pending);
+        assert!(restarted
+            .resume_assistant("session-active", id)
+            .await
+            .is_err());
+        let saved = crate::core::chat::db::load_messages_for_session(&pool, "session-active")
+            .await
+            .unwrap();
+        assert_eq!(saved.len(), 2);
+        assert_eq!(saved[1].id, *id);
+        assert_eq!(saved[1].status, MessageStatus::Pending);
+        let again = ConversationManager::new(path.clone());
+        assert_eq!(again.take_interrupted_turns()["session-active"], *id);
+        assert_eq!(again.messages("session-active")[1].content, "partial");
+        drop(again);
+        drop(restarted);
+        drop(pool);
+        cleanup(path);
     }
 
     /// Reasoning text, then a tool call, then reply text must land in that

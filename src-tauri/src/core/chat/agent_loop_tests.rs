@@ -20,6 +20,78 @@ use crate::runtime::ToolManager;
 
 struct NullEventBus;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn named_subagents_run_in_background_and_wake_parent_in_both_modes() {
+    struct Parent {
+        dsh: bool,
+        rounds: AtomicUsize,
+        release: tokio::sync::Semaphore,
+    }
+    #[async_trait]
+    impl AIProvider for Parent {
+        fn id(&self) -> &'static str { "test" }
+        fn uses_dsh_tools(&self) -> bool { self.dsh }
+        async fn stream(&self, request: ChatRequest, tx: mpsc::Sender<StreamEvent>) -> Result<(), ProviderError> {
+            let mut tool_calls = vec![];
+            let content = if request.session_id.contains("-sub-") {
+                assert!(!request.tools.iter().any(|t| t["function"]["name"] == "subagent"));
+                self.release.acquire().await.unwrap().forget();
+                let identity = request.messages.iter().find(|m| m.id.starts_with("identity-")).unwrap();
+                if identity.content.contains("星河") {
+                    "result-alpha"
+                } else {
+                    assert!(identity.content.contains("海洋"));
+                    "result-beta"
+                }
+            } else if self.rounds.fetch_add(1, Ordering::SeqCst) == 0 {
+                for (id, name) in [("a", "星河"), ("b", "海洋")] {
+                    let args = serde_json::json!({"name":name,"description":"check evidence","prompt":"Check the supplied data."});
+                    tool_calls.push(tool_call_args(id, "subagent", &args.to_string()));
+                }
+                ""
+            } else {
+                let text = request.messages.iter().map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n");
+                assert!(text.contains("Started: 星河") && text.contains("Started: 海洋"));
+                if text.contains("result-alpha") && text.contains("result-beta") {
+                    "combined results"
+                } else {
+                    self.release.add_permits(2);
+                    tx.send(StreamEvent::Delta("premature".into())).await.unwrap();
+                    "premature"
+                }
+            };
+            tx.send(StreamEvent::TurnComplete {
+                content: content.into(), reasoning: None, tool_calls, finish_reason: Some("stop".into()),
+            }).await.unwrap();
+            Ok(())
+        }
+    }
+    for dsh in [false, true] {
+        let mut registry = ToolRegistry::new();
+        crate::core::tools::agent::register_all(&mut registry);
+        let tools = Arc::new(ToolManager::new(registry));
+        let (mut ctx, db) = make_ctx(tools.registry());
+        let provider = Arc::new(Parent { dsh, rounds: AtomicUsize::new(0), release: tokio::sync::Semaphore::new(0) });
+        ctx.provider = Some(provider.clone());
+        ctx.max_subagent_depth = 1;
+        let runner = AgentRunner::new(provider.clone(), tools);
+        let (tx, mut rx) = mpsc::channel(128);
+        let run = runner.run(base_request(), ctx.clone(), tx, ctx.cancelled.clone(), Default::default());
+        tokio::time::timeout(std::time::Duration::from_secs(12), run).await.unwrap().unwrap();
+        let mut answer = String::new();
+        while let Some(event) = rx.recv().await {
+            match event {
+                StreamEvent::Delta(text) => assert!(!text.contains("premature")),
+                StreamEvent::TurnComplete { content, .. } => answer = content,
+                _ => {}
+            }
+        }
+        assert_eq!(answer, "combined results");
+        drop(ctx);
+        let _ = std::fs::remove_file(db);
+    }
+}
+
 struct RecoveringProvider {
     calls: AtomicUsize,
     fail_forever: bool,

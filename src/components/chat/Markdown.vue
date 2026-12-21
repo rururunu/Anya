@@ -82,11 +82,18 @@ const renderer = new marked.Renderer();
 renderer.code = ({ text, lang }) => {
   const requestedLanguage = (lang ?? "").trim().split(/\s+/)[0]?.toLowerCase() || "";
 
-  if (requestedLanguage === "chart") {
+  // Some older replies used a JSON fence for a titled treemap. Leave
+  // ordinary JSON examples and arbitrary ECharts options as code.
+  const jsonTree = requestedLanguage === "json" && text.includes('"treemap"');
+  if (requestedLanguage === "chart" || jsonTree) {
     const spec = parseChartSpec(text ?? "");
-    if (spec) {
+    if (spec && (!jsonTree || (spec.type === "treemap" && spec.title))) {
       return `<div class="chart-block" data-chart-spec="${escapeHtmlAttribute(JSON.stringify(spec))}"></div>\n`;
     }
+  }
+
+  if (props.streaming && requestedLanguage === "chart") {
+    return '<div class="chart-block" role="status" aria-busy="true"></div>\n';
   }
 
   if (shouldRenderMermaidBlock(requestedLanguage, text ?? "")) {
@@ -472,17 +479,47 @@ function showCopyResult(button: HTMLButtonElement, label: string, success: boole
 </script>
 
 <style scoped>
+.markdown-body :deep(.chart-block:empty) {
+  display: grid;
+  place-items: center;
+  height: 294px;
+  margin: 0.65em 0;
+  border: 1px solid var(--peek-border);
+  border-radius: var(--peek-radius-lg, 12px);
+}
+.markdown-body :deep(.chart-canvas.loading) {
+  display: grid;
+  place-items: center;
+}
+.markdown-body :deep(.chart-canvas.loading)::before,
+.markdown-body :deep(.chart-block:empty)::before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--peek-border);
+  border-top-color: var(--peek-chart-1);
+  border-radius: 50%;
+  animation: chart-loading 1s linear infinite;
+}
+@keyframes chart-loading {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .markdown-body {
   font-size: var(--peek-agent-font-size, 13px);
-  font-weight: 500;
-  line-height: 1.7;
+  font-weight: 400;
+  line-height: 1.75;
   color: var(--peek-assistant-text, var(--peek-text));
   overflow-wrap: break-word;
   word-break: normal;
 }
 
+.markdown-body :deep(strong) {
+  font-weight: 600;
+}
+
 .markdown-body.agent-work-content {
-  font-weight: 400;
   line-height: 1.8;
 }
 
@@ -492,7 +529,7 @@ function showCopyResult(button: HTMLButtonElement, label: string, success: boole
 
 .markdown-body.agent-work-content :deep(:is(h1, h2, h3, h4)) {
   margin: 1.35em 0 0.5em;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .markdown-body.agent-work-content :deep(:is(h1, h2, h3, h4):first-child) {
@@ -536,7 +573,7 @@ function showCopyResult(button: HTMLButtonElement, label: string, success: boole
 }
 
 .markdown-body :deep(p) {
-  margin: 0 0 0.65em;
+  margin: 0 0 0.85em;
 }
 
 .markdown-body :deep(p:last-child) {
@@ -549,7 +586,7 @@ function showCopyResult(button: HTMLButtonElement, label: string, success: boole
 .markdown-body :deep(h4) {
   margin: 0.8em 0 0.35em;
   color: var(--peek-assistant-text, var(--peek-text));
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.35;
 }
 
@@ -786,13 +823,15 @@ function showCopyResult(button: HTMLButtonElement, label: string, success: boole
 }
 
 .markdown-body :deep(:not(pre) > code) {
-  padding: 0.1em 0.32em;
-  border: 1px solid color-mix(in srgb, var(--peek-code-border) 80%, transparent);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--peek-code-body-bg) 76%, var(--peek-surface));
+  padding: 0.1em 0.4em;
+  border-radius: 0.4em;
+  background: color-mix(in srgb, currentColor 7%, transparent);
   color: var(--peek-code-fg);
   font-size: 0.9em;
-  font-weight: 500;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   vertical-align: 0.04em;
 }
 

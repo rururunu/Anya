@@ -237,7 +237,7 @@ fn build_title(tool_name: &str, args: &Value) -> String {
             }
         }
 
-        "run_subagent" => {
+        "run_subagent" | "subagent" if !args["tasks"].is_array() => {
             let desc = args["description"].as_str().unwrap_or("").trim();
             if desc.is_empty() {
                 "Subagent".into()
@@ -245,7 +245,7 @@ fn build_title(tool_name: &str, args: &Value) -> String {
                 format!("Subagent {}", truncate(desc, 80))
             }
         }
-        "run_parallel_subagents" => {
+        "run_parallel_subagents" | "subagent" => {
             let n = args["tasks"].as_array().map(|a| a.len()).unwrap_or(0);
             if n == 0 {
                 "Subagents".into()
@@ -393,10 +393,10 @@ fn build_detail_from_args(tool_name: &str, args: &Value) -> Option<String> {
             "删除符号：`{}`",
             args["symbol"].as_str().unwrap_or("")
         )),
-        "run_subagent" => args["prompt"]
+        "run_subagent" | "subagent" if !args["tasks"].is_array() => args["prompt"]
             .as_str()
             .map(|prompt| truncate(prompt, 1_200)),
-        "run_parallel_subagents" => args["tasks"].as_array().map(|tasks| {
+        "run_parallel_subagents" | "subagent" => args["tasks"].as_array().map(|tasks| {
             let descriptions = tasks
                 .iter()
                 .enumerate()

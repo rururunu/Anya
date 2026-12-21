@@ -369,7 +369,7 @@ impl CompletionGate {
                 self.note_subagent_mutations(paths);
             }
         }
-        if outcome.success && matches!(outcome.tool_name.as_str(), "run_subagent" | "run_skill") {
+        if outcome.success && matches!(outcome.tool_name.as_str(), "subagent" | "run_subagent" | "run_skill") && crate::core::tools::agent::parallel_paths(&outcome.result).is_none() {
             let paths = crate::core::tools::agent::extract_touched_paths_from_subagent_result(
                 &outcome.result,
             );

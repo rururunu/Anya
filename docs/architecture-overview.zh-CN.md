@@ -10,7 +10,7 @@
 |            |                                    |
 | ---------- | ---------------------------------- |
 | **产品**   | Anya — 将你的工作&疑问随手交给Anya |
-| **版本**   | v0.3.7                             |
+| **版本**   | v0.3.8                             |
 | **运行时** | Tauri 2（WebView2 + Rust）         |
 | **界面**   | Vue 3 · Vite · Pinia · TypeScript  |
 | **领域**   | Rust（`src-tauri/src`）            |
@@ -437,7 +437,7 @@ flowchart LR
 有限的长 Shell 命令可以后台执行，并须轮询到真实退出后才能确认完成。前台命令仅在
 进程退出、用户取消或达到明确的运行上限时结束；模型判断和静默 I/O 等待不会杀进程。
 旧的非受限 Shell 120 秒默认值一次性迁移到 3600 秒，保留自定义和受限模式限额。
-恢复保留内存中的请求和现有执行日志、检查点；不提供应用重启后的自动执行续接。
+流式重试保留内存中的请求和现有执行日志、检查点。应用异常退出后，启动扫描会把仍停在助手回复上的普通会话记为中断回合；工作台就绪后自动用同一条助手消息续跑。用户主动停止的回复不会自动续跑，末尾提供 **继续任务**。定时任务对话、子 Agent 对话和已归档会话不进入自动续跑。续跑沿用原用户回合和检查点，不重放已提交的工具调用。
 
 ### 6.3 调用栈（检索用）
 
@@ -450,6 +450,7 @@ commands/chat.rs::chat
               → agent_loop::collect_stream_turn
               → AIProvider::stream
               → agent_loop::tools::ToolExecutor::execute_batch
+              → agent_loop::tools::Delegations（只读子任务可后台完成）
               → agent_loop::{challenge, mid_turn_compact, post_edit_verify, soft_inject, failure}
 ```
 
@@ -478,16 +479,17 @@ stateDiagram-v2
   StopBreaker --> [*]
 ```
 
-| 模块               | 关注点                                                                                            |
-| ------------------ | ------------------------------------------------------------------------------------------------- |
-| `stream_turn`      | 将一轮 Provider 流折叠为 content / reasoning / tool_calls                                         |
-| `tools`            | 串行 / 并行调度；工具 activity 事件                                                               |
-| `challenge`        | 空完成 / 目标路径全覆盖 / 未验证修改 / 未完成 checklist / stall；验证须读回已改路径或成功检查命令 |
-| `mid_turn_compact` | 上下文窗口压力下的压缩（机械摘要钉住目标与路径；可折叠只追加的 agent-state）                      |
-| `task_state`       | 运行时任务记忆；以只追加的 `agent-state-*` 用户 tip 注入（从不中途搬移历史）                      |
-| `post_edit_verify` | 成功改文件后做轻量检查；仅 `exit_code=0` 算成功；结果以 **system 文本**回灌（不是 `role=tool`）   |
-| `soft_inject`      | 循环里仍会排空内部追问队列。排队消息的「立即发送」不走这里：先取消当前回合，再作为新回合发出      |
-| `failure`          | 连续失败 / 同错重复的熔断                                                                         |
+| 模块               | 关注点                                                                                             |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `stream_turn`      | 将一轮 Provider 流折叠为 content / reasoning / tool_calls                                          |
+| `tools`            | 串行 / 并行调度；工具 activity 事件                                                                |
+| `delegations`      | 只读 `subagent` 立即返回启动回执，父回合继续；完成后把结果作为工具数据回灌。写入型子任务仍等待结束 |
+| `challenge`        | 空完成 / 目标路径全覆盖 / 未验证修改 / 未完成 checklist / stall；验证须读回已改路径或成功检查命令  |
+| `mid_turn_compact` | 上下文窗口压力下的压缩（机械摘要钉住目标与路径；可折叠只追加的 agent-state）                       |
+| `task_state`       | 运行时任务记忆；以只追加的 `agent-state-*` 用户 tip 注入（从不中途搬移历史）                       |
+| `post_edit_verify` | 成功改文件后做轻量检查；仅 `exit_code=0` 算成功；结果以 **system 文本**回灌（不是 `role=tool`）    |
+| `soft_inject`      | 循环里仍会排空内部追问队列。排队消息的「立即发送」不走这里：先取消当前回合，再作为新回合发出       |
+| `failure`          | 连续失败 / 同错重复的熔断                                                                          |
 
 整轮工具 Schema 在**第一次** Provider 调用时冻结（`AgentRunner` 保留首步
 `focused_schemas`）。中途重建 `tools` 会失效前缀缓存（DeepSeek 磁盘缓存尤甚）。
@@ -576,7 +578,7 @@ flowchart TB
 | `content`   | 流式正文增量                   | 同上                               |
 | `tool`      | 某 activity id **首次** upsert | 锚定在开始时刻；状态更新不重复插入 |
 
-前端 `AgentWorkDetails` 渲染时间线；对旧历史或缺增量的整块回复做 trailing reconcile。
+前端 `AgentWorkDetails` 渲染时间线；对旧历史或缺增量的整块回复做 trailing reconcile。进行中按时间顺序展开思考和工具。完成后把内部过程收进可展开摘要，显示处理时长，并按阶段列出说明和对应操作。
 
 ---
 
@@ -598,7 +600,7 @@ flowchart TB
 | 会话元数据            | 标题、工作区绑定                                                                   |
 | Token 用量记录        | Provider 上报时的按 run 记账；DeepSeek 缓存命中 / reasoning token                  |
 
-启动时对孤儿 `pending` / `streaming` 消息做 journal 回填并结算到终态，避免 UI 卡在「执行中」。
+启动时对孤儿 `pending` / `streaming` 消息做 journal 回填并结算到终态，避免 UI 卡在「执行中」。结算后，若普通会话的最后一条仍是这次被中断的助手回复，工作台会领取这些回合并自动续跑。消息写入走串行队列，避免迟到的取消覆盖续跑后的正文。
 
 ---
 
@@ -674,7 +676,7 @@ flowchart TB
   Exec -->|update_tasks| Tasks[TaskListCard]
 ```
 
-Agent 使用完整注册表并整轮冻结。`update_tasks` 始终可用。子 Agent 仍可按只读启动。
+Agent 使用完整注册表并整轮冻结。`update_tasks` 始终可用。普通 Agent 与 DeepSeek dsh 都通过 `subagent` 委派：单个 `prompt` 或最多 10 个 `tasks`。普通 Agent 可用 `subagent_type` 选择 Explore、Plan、Analyze、Research、Review 或 general-purpose；除 general-purpose 外均为只读。只读子任务默认后台运行，父回合可继续其他工作，完成结果自动回灌。带写入或 Shell 的子任务仍等待结束。旧名 `run_subagent` 和 `run_parallel_subagents` 会归一到 `subagent`。
 
 Skills 位于 `src-tauri/prompts/skills/`（含厂商资源）。调用时常注入 playbook，并可按子 Agent 执行（可选 `read_only`）。内置 `bid_tech` Python 工具包已不再随应用发布，文档生成技能改走外部技能流程。
 
@@ -791,7 +793,7 @@ Companion 不得再长出第二套 Agent 运行时。
 
 `core/tools/skills/office_runtime.rs` 承接保存文件工作流，`scripts/build-office-runtime.mjs` 生成打包资源。Office 渲染是技能执行能力，当前交付卡片没有 Office/PDF 内置预览侧栏。
 
-调用诊断写入配置目录的 JSONL，`scripts/deepseek-metrics-report.mjs` 汇总用量、耗时和独立验收结果。reasoning 与工具调用配对、请求副本裁剪及模型阶段重试保留已完成工具边界；这不代表进程崩溃后能自动续跑全部任务。此前提出的 journal 队列可靠性、生命周期治理及进一步虚拟化尚不属于此次版本新增能力。
+调用诊断写入配置目录的 JSONL，`scripts/deepseek-metrics-report.mjs` 汇总用量、耗时和独立验收结果。reasoning 与工具调用配对、请求副本裁剪及模型阶段重试保留已完成工具边界。进程异常退出后，工作台会自动续跑符合条件的普通对话；定时任务、子 Agent 和用户主动停止的回合不在此列。此前提出的 journal 队列可靠性、生命周期治理及进一步虚拟化尚不属于此次版本新增能力。
 
 ### 15.2 v0.2.27 输入栏、窗口、设置与更新
 

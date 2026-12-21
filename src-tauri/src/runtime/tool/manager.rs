@@ -107,14 +107,20 @@ impl ToolManager {
         context.ensure_not_cancelled()?;
         let effective = crate::core::tools::dsh::worktree::context(context)?;
         let context = &effective;
-        if crate::core::tools::agent::is_async_runtime_tool(name) {
+        if crate::core::tools::agent::is_async_runtime_tool(name)
+            || (name == "subagent" && !self.is_dsh())
+        {
             let registry = Arc::clone(&self.registry);
             let auth_ctx = context.clone();
             let auth_name = name.to_string();
             let auth_args = arguments.clone();
             let tool_name = tauri::async_runtime::spawn_blocking(move || {
                 let tool = registry.prepare_execution(&auth_ctx, &auth_name, &auth_args)?;
-                Ok::<String, ToolError>(tool.name().to_string())
+                Ok::<String, ToolError>(if matches!(auth_name.as_str(), "run_subagent" | "run_parallel_subagents") {
+                    auth_name
+                } else {
+                    tool.name().to_string()
+                })
             })
             .await
             .unwrap_or_else(|error| Err(ToolError::new(format!("tool task failed: {error}"))))?;

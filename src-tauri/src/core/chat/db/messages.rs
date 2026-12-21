@@ -234,7 +234,7 @@ pub async fn load_messages_for_session(
         "SELECT {MESSAGE_SELECT_COLUMNS}
          FROM chat_messages
          WHERE session_id = ?
-         ORDER BY timestamp ASC;"
+         ORDER BY timestamp ASC, CASE role WHEN 'user' THEN 0 ELSE 1 END, rowid;"
     );
     let rows = sqlx::query(&query)
         .bind(session_id)

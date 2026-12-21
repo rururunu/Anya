@@ -26,6 +26,7 @@ fn normalize_tool_name(name: &str) -> &str {
         "WebSearch" | "websearch" | "google_search" | "search_web" | "bing_search" => "web_search",
         "WebFetch" | "fetch_page" | "read_url" | "browse_url" => "browser_read",
         "generate_image" | "GenerateImage" | "dall_e" | "dalle" | "text2img" => "generate_image",
+        "run_subagent" | "run_parallel_subagents" => "subagent",
         // Task / ask aliases
         "todo_write" | "TodoWrite" | "todoWrite" | "update_task_list" => "update_tasks",
         "AskQuestion" | "ask_question" | "AskUser" => "ask_user",

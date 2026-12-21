@@ -464,6 +464,7 @@ pub fn run() {
             chat::chat_cancel,
             chat::agent_debug_snapshot,
             chat::chat_history,
+            chat::take_interrupted_turns,
             chat::list_chat_sessions,
             chat::list_archived_chat_sessions,
             chat::list_chat_models,

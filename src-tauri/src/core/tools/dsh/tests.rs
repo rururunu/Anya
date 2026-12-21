@@ -119,6 +119,9 @@ fn added_contracts_follow_the_backing_registry_and_mode() {
     let dsh = backing.dsh_contract();
     let schema = dsh.registry().get("subagent").unwrap().parameters_schema();
     assert_eq!(schema["properties"]["tasks"]["maxItems"], 10);
+    assert_eq!(schema["properties"]["read_only"]["type"], "boolean");
+    assert!(tool_prompt(&dsh.schemas()).contains("concurrency limit of all the subagents is 10"));
+    assert!(schema["properties"]["tasks"]["items"]["properties"].get("subagent_type").is_none());
     for name in [
         "list_session",
         "list_workspace",
@@ -253,6 +256,7 @@ fn schemas_reject_legacy_arguments_and_prompt_filters_platform() {
     )
     .is_ok());
     let prompt = tool_prompt(&[read.clone()]);
+    assert!(!prompt.contains("Start independent delegations"));
     assert!(prompt.contains("read tool"));
     assert!(!prompt.contains("pwsh"));
     assert!(!prompt.contains("write tool"));
@@ -284,7 +288,7 @@ fn manager() -> Arc<ToolManager> {
         "load_skill",
         "web_search",
         "browser_read",
-        "run_subagent",
+        "subagent",
         "present",
     ] {
         registry.register(Arc::new(BackTool(name)));
@@ -311,8 +315,11 @@ fn dsh_registry_is_separate_preserves_exact_schemas_and_plan_gate() {
         }
         if name == "subagent" {
             let mut original = schema.clone();
+            assert!(original["function"]["description"].as_str().unwrap().contains("immediately returns its name"));
             let properties = original["function"]["parameters"]["properties"].as_object_mut().unwrap();
             assert_eq!(properties.remove("name"), Some(crate::core::tools::agent::agent_name_schema()));
+            assert!(properties.remove("read_only").is_some());
+            assert!(properties.remove("model").is_some());
             assert!(contracts().contains(&original));
             continue;
         }
@@ -590,8 +597,11 @@ async fn agent_selects_dsh_prompts_and_tools_only_for_enabled_deepseek_models() 
             dsh: crate::core::ai::registry::use_dsh_tools(&settings, model),
             request: Mutex::new(None),
         });
-        let tools = manager();
         let ctx = context();
+        let tools = Arc::new(ToolManager::new(crate::core::tools::default_registry(
+            ctx.conversation.clone(),
+            ctx.event_bus.clone(),
+        )));
         let preferences = PromptPreferences::default();
         let builder = if provider.uses_dsh_tools() {
             PromptBuilder::build_dsh
@@ -631,6 +641,24 @@ async fn agent_selects_dsh_prompts_and_tools_only_for_enabled_deepseek_models() 
             captured.messages.iter().any(|m| m.id.starts_with("dsh-identity-")),
             expect_dsh
         );
+        let delegation = include_str!("../../../../prompts/delegation.md").trim();
+        assert_eq!(
+            captured.messages.iter().filter(|m| m.content.contains(delegation)).count(),
+            1,
+            "expected one delegation policy for {model}, DSH enabled={enabled}"
+        );
+        assert!(names.contains(&"subagent"));
+        assert!(!names.contains(&"run_subagent") && !names.contains(&"run_parallel_subagents"));
+        assert_eq!(captured.messages.iter().any(|m| m.content.contains("subagent_type")), !expect_dsh);
+        let tool = captured.tools.iter().find(|s| s["function"]["name"] == "subagent").unwrap();
+        assert_eq!(tool["function"]["description"], crate::core::tools::agent::delegation_contract()["description"]);
+        let props = &tool["function"]["parameters"]["properties"];
+        assert_eq!(props["tasks"]["maxItems"], 10);
+        for key in ["model", "name"] {
+            assert_eq!(props[key]["type"], "string");
+            assert_eq!(props[key], props["tasks"]["items"]["properties"][key]);
+        }
+        assert_eq!(tool["function"]["parameters"]["properties"].get("subagent_type").is_some(), !expect_dsh);
         if expect_dsh {
             assert!(names.contains(&"read"));
             assert!(!names.contains(&"read_file"));

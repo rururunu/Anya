@@ -294,7 +294,7 @@ fn read_only_effect(tool: &dyn Tool, args: &Value) -> bool {
     if matches!(tool.name(), "run_shell" | "pwsh" | "bash") {
         return false;
     }
-    if tool.name() == "run_parallel_subagents" {
+    if tool.name() == "run_parallel_subagents" || (tool.name() == "subagent" && args.get("tasks").is_some()) {
         return args["tasks"].as_array().is_some_and(|tasks| {
             tasks.iter().all(|task| {
                 task.get("writable_paths").is_none()

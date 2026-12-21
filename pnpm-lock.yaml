@@ -125,6 +125,9 @@ importers:
       driver.js:
         specifier: ^1.14.0
         version: 1.14.0
+      d3-scale:
+        specifier: ^4.0.2
+        version: 4.0.2
       echarts:
         specifier: ^6.1.0
         version: 6.1.0
@@ -186,6 +189,9 @@ importers:
       '@tauri-apps/cli':
         specifier: ^2
         version: 2.11.4
+      '@types/d3-scale':
+        specifier: ^4.0.9
+        version: 4.0.9
       '@types/dompurify':
         specifier: ^3.2.0
         version: 3.2.0

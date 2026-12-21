@@ -10,7 +10,7 @@ Only these exact API model IDs may be passed as `model` (for example `deepseek-v
 
 ## Routing policy
 
-- Before delegation, assess difficulty, breadth, coupling, specialization, context size, risk, and parallelism. Delegate substantial bounded work when it improves speed, coverage, or quality; handle trivial or tightly coupled work directly.
+- Follow the delegation defaults above. Use difficulty, breadth, coupling, specialization, context size, risk, and parallelism to decide how to divide the work. A dependency on the findings does not prevent delegating the investigation.
 - Good child tasks include exploration, focused review, verification, research, independent diagnosis, and isolated implementation. Keep final integration here and use only as many children as justified.
 - Infer each child's needs, compare enabled models, and choose the best fit yourself. The user-selected list defines eligibility only; do not ask the user to assign models.
 - Route by reasoning, coding, tool use, context, vision, language, speed, and cost. Use capable tiers for difficult or risky work and fast tiers for reconnaissance and summaries.
