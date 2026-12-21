@@ -42,6 +42,32 @@ function effortLevels(
 }
 
 describe("resolveReasoningControl", () => {
+  it("uses the built-in provider's saved levels", () => {
+    expect(
+      effortLevels("deepseek-flash", "deepseek", {
+        deepseekModels: [
+          { id: "deepseek-flash", disabled: false, custom: false, efforts: ["low", "high"] },
+        ],
+      }),
+    ).toEqual(["low", "high"]);
+  });
+  it("scopes overrides by provider and distinguishes empty from inherited", () => {
+    const modelId = "gpt-6.3-astra";
+    const customProviders = [
+      custom({ id: "a", models: modelId, modelEfforts: { [modelId]: ["low", "max"] } }),
+      custom({ id: "b", models: modelId, modelEfforts: { [modelId]: [] } }),
+    ];
+    expect(
+      effortLevels(modelId, "a", {
+        customProviders,
+        entry: { id: modelId, provider: "a", ownedBy: "a", reasoning: { supported: false } },
+      }),
+    ).toEqual(["low", "max"]);
+    expect(resolveReasoningControl({ modelId, providerId: "b", customProviders }).kind).toBe(
+      "none",
+    );
+    expect(effortLevels(modelId, "c", { customProviders })).not.toContain("max");
+  });
   it("prefers Gemini-style model variants over effort", () => {
     expect(
       resolveReasoningControl({
@@ -73,16 +99,36 @@ describe("resolveReasoningControl", () => {
     expect(effortLevels("grok-4.5", "xai")).toEqual(["low", "medium", "high"]);
   });
 
-  it("uses GPT-5 official names including none and minimal", () => {
-    expect(effortLevels("gpt-5.1", "openai")).toEqual([
-      "none",
+  it("selects GPT levels by version and per-model protocol", () => {
+    const id = "vendor/GPT-6.3-Astra";
+    const levels = ["low", "medium", "high", "xhigh"];
+    expect(effortLevels(id, "custom")).toEqual(levels);
+    expect(
+      effortLevels(id, "custom", {
+        customProviders: [custom({ id: "custom", modelProtocols: { [id]: "responses" } })],
+      }),
+    ).toEqual([...levels, "max"]);
+    expect(effortLevels("gpt-5.1", "openai")).toEqual(["none", "low", "medium", "high"]);
+    expect(effortLevels("gpt-5.4", "openai")).toEqual(["none", ...levels]);
+  });
+  it("uses model-specific levels across vendors", () => {
+    expect(effortLevels("qwen4-max", "custom")).toEqual(["none", "low", "high", "xhigh"]);
+    expect(effortLevels("gemini-helium", "custom")).toEqual([
       "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+    expect(effortLevels("MiniMax-M4-Highspeed", "custom")).toEqual([
       "low",
       "medium",
       "high",
       "xhigh",
       "max",
     ]);
+    expect(effortLevels("claude-opus-4-6", "custom")).not.toContain("xhigh");
+    expect(effortLevels("kimi-k3.1-pro", "custom")).toEqual(["low", "high", "max"]);
   });
 
   it("uses o-series low/medium/high", () => {

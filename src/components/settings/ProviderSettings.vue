@@ -137,6 +137,9 @@
 
           <ProviderModelList
             :models="deepseekModelIds"
+            supports-effort-select
+            :model-efforts="deepseekEfforts"
+            @effort-change="onDeepSeekEffortChange"
             :disabled-models="deepseekDisabledIds"
             :fetching="fetchingDeepSeekModels"
             :can-fetch="canFetchDeepSeekModels"
@@ -275,6 +278,9 @@
             :can-fetch="canFetchModels"
             :fetch-error="fetchModelsError"
             :supports-protocol-select="true"
+            :model-efforts="customModelEfforts"
+            :api-protocol="customApiProtocol"
+            @effort-change="onEffortChange"
             :model-protocols="customModelProtocols"
             @fetch="fetchRemoteModels"
             @add="addCustomModel"
@@ -325,6 +331,7 @@ import type { SettingsI18nKey } from "@/services/locales/settings";
 import type {
   CustomProviderConfig,
   ModelWireProtocol,
+  ReasoningEffort,
   ProviderApiProtocol,
   ProviderModelEntry,
 } from "@/types/setting";
@@ -442,6 +449,7 @@ const customKey = ref("");
 const customApiProtocol = ref<ProviderApiProtocol>(DEFAULT_PROVIDER_API_PROTOCOL);
 const customModelList = ref<string[]>([]);
 const customDisabledModels = ref<Set<string>>(new Set());
+const customModelEfforts = ref<Record<string, ReasoningEffort[]>>({});
 const customModelProtocols = ref<Record<string, ModelWireProtocol>>({});
 
 const protocolHint = computed(() => {
@@ -577,6 +585,19 @@ async function onDeepSeekKeyBlur() {
   }
 }
 
+const deepseekEfforts = computed(() =>
+  Object.fromEntries(
+    deepseekModels.value.flatMap((entry) =>
+      entry.efforts ? [[entry.id, entry.efforts] as const] : [],
+    ),
+  ),
+);
+function onDeepSeekEffortChange(model: string, levels: ReasoningEffort[] | undefined) {
+  const entry = deepseekModels.value.find((item) => item.id === model);
+  if (!entry) return;
+  entry.efforts = levels;
+  void saveDeepSeek();
+}
 function toggleDeepSeekModelDisabled(model: string) {
   const entry = deepseekModels.value.find((item) => item.id === model);
   if (!entry) return;
@@ -673,6 +694,7 @@ function startEditCustom(id: string) {
     customApiProtocol.value = normalizeProviderApiProtocol(provider.apiProtocol);
     customModelList.value = parseProviderModels(provider.models);
     customDisabledModels.value = new Set(parseProviderModels(provider.disabledModels ?? ""));
+    customModelEfforts.value = { ...provider.modelEfforts };
     customModelProtocols.value = cloneModelProtocols(provider.modelProtocols);
     fetchModelsError.value = "";
     currentView.value = "custom";
@@ -694,6 +716,7 @@ function addBlankCustomProvider() {
   customApiProtocol.value = DEFAULT_PROVIDER_API_PROTOCOL;
   customModelList.value = [];
   customDisabledModels.value = new Set();
+  customModelEfforts.value = {};
   customModelProtocols.value = {};
   fetchModelsError.value = "";
   currentView.value = "custom";
@@ -724,6 +747,7 @@ async function removeCustomModel(index: number) {
     next.delete(removed);
     customDisabledModels.value = next;
   }
+  if (removed) delete customModelEfforts.value[removed];
   if (removed && customModelProtocols.value[removed]) {
     const next = { ...customModelProtocols.value };
     delete next[removed];
@@ -776,6 +800,9 @@ async function saveCustom() {
   const nextDisabledModels = serializeProviderModels([...customDisabledModels.value]);
   const nextPresetId = customPresetId.value;
   const nextProtocol = customApiProtocol.value;
+  const nextEfforts = Object.fromEntries(
+    Object.entries(customModelEfforts.value).filter(([id]) => customModelList.value.includes(id)),
+  );
   const nextModelProtocols = serializeModelProtocols(
     customModelProtocols.value,
     customModelList.value,
@@ -794,6 +821,7 @@ async function saveCustom() {
       disabledModels: nextDisabledModels,
       presetId: nextPresetId,
       apiProtocol: nextProtocol,
+      modelEfforts: Object.keys(nextEfforts).length ? nextEfforts : undefined,
       modelProtocols: nextModelProtocols,
     };
 
@@ -808,6 +836,7 @@ async function saveCustom() {
         (current.disabledModels ?? "") === nextDisabledModels &&
         current.presetId === nextPresetId &&
         normalizeProviderApiProtocol(current.apiProtocol) === nextProtocol &&
+        JSON.stringify(current.modelEfforts ?? {}) === JSON.stringify(nextEfforts) &&
         modelProtocolsEqual(current.modelProtocols, nextModelProtocols)
       ) {
         return;
@@ -828,6 +857,12 @@ async function saveCustomAndGoBack() {
 
 function onProtocolChange(value: unknown) {
   customApiProtocol.value = normalizeProviderApiProtocol(value);
+  void saveCustom();
+}
+
+function onEffortChange(id: string, levels: ReasoningEffort[] | undefined) {
+  if (levels) customModelEfforts.value = { ...customModelEfforts.value, [id]: levels };
+  else delete customModelEfforts.value[id];
   void saveCustom();
 }
 

@@ -7,6 +7,15 @@ import {
 } from "./providerPresets";
 
 describe("providerPresets", () => {
+  it("retains effort overrides when refreshing existing models", () => {
+    const entry = {
+      id: "deepseek-flash",
+      custom: false,
+      disabled: false,
+      efforts: ["low" as const],
+    };
+    expect(syncRemoteModels([entry], [entry.id])).toEqual([entry]);
+  });
   it("resolves favicon candidates from the official website, not an API path", () => {
     expect(faviconUrlsForWebsite("https://commandcode.ai/")).toEqual([
       "https://www.google.com/s2/favicons?sz=64&domain=commandcode.ai",

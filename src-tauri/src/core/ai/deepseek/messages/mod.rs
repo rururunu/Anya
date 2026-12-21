@@ -61,7 +61,12 @@ pub(crate) fn build_api_body(
         body.insert("temperature".into(), json!(temperature));
     }
     if let Some(max_tokens) = request.max_tokens {
-        body.insert("max_tokens".into(), json!(max_tokens));
+        let field = if model.to_ascii_lowercase().contains("gpt-6") {
+            "max_completion_tokens"
+        } else {
+            "max_tokens"
+        };
+        body.insert(field.into(), json!(max_tokens));
     }
 
     if !request.tools.is_empty() {
@@ -71,7 +76,7 @@ pub(crate) fn build_api_body(
         );
     }
 
-    if include_thinking {
+    if include_thinking || model.to_ascii_lowercase().contains("gemini-") {
         apply_chat_reasoning(&mut body, model, is_deepseek, effective_effort);
     }
 
@@ -96,7 +101,29 @@ pub(crate) fn build_responses_body(
     body.insert("model".into(), json!(model));
     body.insert("input".into(), Value::Array(input));
     body.insert("stream".into(), json!(stream));
-    apply_xai_reasoning(&mut body, effective_effort);
+    if let Some((wire, level)) = super::efforts::resolve(model, effective_effort, true) {
+        if wire == super::efforts::Wire::Toggle {
+            let mode = if is_thinking_off(level) {
+                "disabled"
+            } else {
+                "enabled"
+            };
+            body.insert("thinking".into(), json!({"type": mode}));
+        } else {
+            let level = if is_thinking_off(level) {
+                ReasoningEffort::None
+            } else {
+                level
+            };
+            let mut reasoning = json!({"effort": level});
+            if model.to_ascii_lowercase().contains("grok") {
+                reasoning["summary"] = json!("auto");
+            }
+            body.insert("reasoning".into(), reasoning);
+        }
+    } else {
+        apply_xai_reasoning(&mut body, effective_effort);
+    }
 
     if let Some(temperature) = request.temperature {
         body.insert("temperature".into(), json!(temperature));

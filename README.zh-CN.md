@@ -14,7 +14,7 @@
   &nbsp;·&nbsp; <a href="./docs/README.zh-CN.md">使用文档</a>
 </p>
 
-<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.8 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.9 &nbsp;·&nbsp; MIT</sub></p>
 <p align="center"><sub>English · 简体中文 · 日本語 · Русский · Deutsch · Français · 한국어</sub></p>
 
 ---
@@ -35,15 +35,13 @@
 
 DeepSeek 模型默认使用原生集成的 dsh 核心工具与提示词，并保留已启用的 Anya 插件、MCP 工具和插件管理，同时记录缓存用量、响应耗时和重试信息。其他模型使用 Anya 通用工具集。打开生图标签后，DeepSeek 这一轮只进行图像生成。详细说明见 [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)。
 
-## v0.3.8 中断续跑、子任务与图表
+## v0.3.9 按模型选择思考强度
 
-应用异常退出后，工作台会自动继续被中断的普通对话。你主动停止的回复末尾会出现 **继续任务**，从已保存的进度接着做。定时任务对话和子 Agent 对话不会自动续跑。
+输入栏的思考强度会按当前模型显示可用档位。GPT-6、Claude 5、Gemini 4、Grok 4.6/4.7、Qwen4、Kimi K3、MiniMax M4、MiMo 和 GLM-5 等模型使用各自的档位，不再套用同一套通用选项。
 
-普通 Agent 用统一的 `subagent` 派出子任务，可指定 Explore、Plan、Analyze、Research、Review 或 general-purpose。只读子任务可以在后台运行，主对话继续工作，完成后自动送回结果。一次最多 10 个。DeepSeek dsh 的 `subagent` 同样立即返回，完成后再通知主对话。
+在 **设置 → 供应商** 打开内置 DeepSeek 或自定义供应商，点击模型行的 **思考强度**，可以勾选该模型实际接受的档位。配置按供应商和模型分开保存。全部取消后，输入栏隐藏控件，请求不再发送思考参数。
 
-对话里的图表卡片会显示摘要数值。简单柱状图用轻量绘制，其余图表可下载图片。选中一段对话文字后，可以点 **添加到对话**。等待后台终端任务时，执行过程会显示目标和已等待时间。
-
-急速模式仍是实验开关：点击输入框权限图标右侧的闪电，或打开 **设置 → 代理 → 能力 → 急速模式**。详见[急速模式](./docs/fast-mode.zh-CN.md)。
+详见[对话模型思考强度](./docs/model-efforts.zh-CN.md)。急速模式仍是实验开关，见[急速模式](./docs/fast-mode.zh-CN.md)。
 
 ## 开始使用
 
@@ -118,6 +116,7 @@ pnpm tauri:build
 - [文档索引](./docs/README.zh-CN.md)
 - [技术架构](./docs/architecture-overview.zh-CN.md)
 - [急速模式](./docs/fast-mode.zh-CN.md)
+- [对话模型思考强度](./docs/model-efforts.zh-CN.md)
 - [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)
 - [Office 工作流](./docs/office.zh-CN.md)
 - [文件交付](./docs/file-delivery.zh-CN.md)

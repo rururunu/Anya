@@ -4,6 +4,7 @@ mod anthropic;
 mod balance;
 pub(crate) mod files;
 mod image_fallback;
+mod efforts;
 mod messages;
 mod models;
 mod multimodal;

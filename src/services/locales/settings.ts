@@ -206,6 +206,10 @@ export type SettingsI18nKey =
   | "settings.provider.apiProtocolAnthropic"
   | "settings.provider.modelProtocol"
   | "settings.provider.modelProtocolUnset"
+  | "settings.provider.effort"
+  | "settings.provider.effortHint"
+  | "settings.provider.effortReset"
+  | "settings.provider.effortApply"
   | "settings.provider.modelProtocolChatCompletions"
   | "settings.provider.modelProtocolResponses"
   | "settings.provider.modelProtocolAnthropic"
@@ -284,6 +288,11 @@ export const settingsEn: Record<SettingsI18nKey, string> = {
   "settings.provider.apiProtocolAnthropic": "Anthropic (/v1/messages)",
   "settings.provider.modelProtocol": "Model protocol",
   "settings.provider.modelProtocolUnset": "Unset",
+  "settings.provider.effort": "Thinking levels",
+  "settings.provider.effortHint":
+    "Select supported levels. Disabled uses a thinking switch. None sends the value none. Clear all to hide the control and omit thinking parameters.",
+  "settings.provider.effortReset": "Use automatic detection",
+  "settings.provider.effortApply": "Apply",
   "settings.provider.modelProtocolChatCompletions": "Chat Completions",
   "settings.provider.modelProtocolResponses": "Responses",
   "settings.provider.modelProtocolAnthropic": "Anthropic",
@@ -683,6 +692,11 @@ export const settingsLocales: Record<AppLanguage, Partial<Record<SettingsI18nKey
     "settings.provider.apiProtocolAnthropic": "Anthropic（/v1/messages）",
     "settings.provider.modelProtocol": "模型协议",
     "settings.provider.modelProtocolUnset": "未设定",
+    "settings.provider.effort": "思考强度",
+    "settings.provider.effortHint":
+      "勾选模型支持的档位。disabled 使用思考开关，none 发送 none。全部取消后隐藏控件，不发送思考参数。",
+    "settings.provider.effortReset": "恢复自动识别",
+    "settings.provider.effortApply": "应用",
     "settings.provider.modelProtocolChatCompletions": "Chat Completions",
     "settings.provider.modelProtocolResponses": "Responses",
     "settings.provider.modelProtocolAnthropic": "Anthropic",

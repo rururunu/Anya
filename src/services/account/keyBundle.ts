@@ -1,4 +1,5 @@
 import {
+  reasoningEffortOptions,
   normalizeModelProtocol,
   normalizeProviderApiProtocol,
   type CustomProviderConfig,
@@ -128,6 +129,23 @@ function readProvider(value: unknown): CustomProviderConfig | null {
     presetId: clip(row.presetId, 80) || undefined,
     apiProtocol: normalizeProviderApiProtocol(row.apiProtocol),
     modelProtocols: protocols,
+    modelEfforts:
+      row.modelEfforts && typeof row.modelEfforts === "object" && !Array.isArray(row.modelEfforts)
+        ? Object.fromEntries(
+            Object.entries(row.modelEfforts).flatMap(([id, levels]) =>
+              Array.isArray(levels)
+                ? [
+                    [
+                      id,
+                      reasoningEffortOptions
+                        .map((option) => option.value)
+                        .filter((value) => levels.includes(value)),
+                    ],
+                  ]
+                : [],
+            ),
+          )
+        : undefined,
   };
 }
 

@@ -79,6 +79,22 @@
             </SelectContent>
           </Select>
           <div class="model-item-actions">
+            <Button
+              v-if="supportsProtocolSelect || supportsEffortSelect"
+              type="button"
+              size="sm"
+              variant="outline"
+              class="h-7 gap-1 text-xs"
+              :aria-expanded="editing === model"
+              :aria-label="model + ' ' + t('settings.provider.effort')"
+              @click="editLevels(model)"
+            >
+              <BrainCircuit class="size-3.5" />
+              {{ t("settings.provider.effort") }}
+              <span v-if="Array.isArray(modelEfforts[model])" class="text-primary">
+                {{ modelEfforts[model].length }}
+              </span>
+            </Button>
             <SettingsToggle
               compact
               :model-value="!isModelDisabled(model)"
@@ -103,6 +119,33 @@
               <X class="size-3.5" />
             </button>
           </div>
+          <div v-if="editing === model" class="effort-editor basis-full border-t pt-2 text-xs">
+            <p class="mb-2 text-muted-foreground">{{ t("settings.provider.effortHint") }}</p>
+            <div class="flex flex-wrap gap-2">
+              <label
+                v-for="option in reasoningEffortOptions"
+                :key="option.value"
+                class="flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1.5 has-checked:border-primary"
+              >
+                <input
+                  type="checkbox"
+                  v-model="draftLevels"
+                  :value="option.value"
+                  class="accent-primary"
+                />
+                {{ localizedOptionLabel(option, settingStore.language) }}
+                <code class="text-muted-foreground">{{ option.value }}</code>
+              </label>
+            </div>
+            <div class="mt-3 flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" @click="applyLevels(model, true)">
+                {{ t("settings.provider.effortReset") }}
+              </Button>
+              <Button type="button" size="sm" @click="applyLevels(model, false)">
+                {{ t("settings.provider.effortApply") }}
+              </Button>
+            </div>
+          </div>
         </li>
       </ul>
       <p v-else class="models-empty">{{ t("settings.provider.modelsEmpty") }}</p>
@@ -112,7 +155,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
-import { Plus, RefreshCw, X } from "@lucide/vue";
+import { BrainCircuit, Plus, RefreshCw, X } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -126,7 +169,14 @@ import SettingsToggle from "@/components/settings/SettingsToggle.vue";
 import { useSettingStore } from "@/stores/setting";
 import { tr } from "@/services/i18n";
 import type { SettingsI18nKey } from "@/services/locales/settings";
-import { normalizeModelProtocol, type ModelWireProtocol } from "@/types/setting";
+import { profileForModel } from "@/lib/reasoningProfiles";
+import {
+  localizedOptionLabel,
+  reasoningEffortOptions,
+  type ReasoningEffort,
+  normalizeModelProtocol,
+  type ModelWireProtocol,
+} from "@/types/setting";
 import { getModelIcon } from "@/lib/providerIcons";
 
 const props = withDefaults(
@@ -137,6 +187,9 @@ const props = withDefaults(
     canFetch?: boolean;
     fetchError?: string;
     supportsProtocolSelect?: boolean;
+    supportsEffortSelect?: boolean;
+    modelEfforts?: Record<string, ReasoningEffort[]>;
+    apiProtocol?: ModelWireProtocol;
     modelProtocols?: Record<string, ModelWireProtocol>;
   }>(),
   {
@@ -144,6 +197,7 @@ const props = withDefaults(
     canFetch: false,
     fetchError: "",
     supportsProtocolSelect: false,
+    modelEfforts: () => ({}),
     modelProtocols: () => ({}),
   },
 );
@@ -153,6 +207,7 @@ const emit = defineEmits<{
   add: [modelId: string];
   remove: [index: number];
   toggleDisabled: [modelId: string];
+  effortChange: [id: string, levels: ReasoningEffort[] | undefined];
   protocolChange: [modelId: string, protocol: ModelWireProtocol | undefined];
 }>();
 
@@ -161,6 +216,30 @@ const modelDraft = ref("");
 const modelDraftInputRef = ref<{ $el?: HTMLElement } | null>(null);
 
 const t = (key: string) => tr(settingStore.language, key as SettingsI18nKey);
+
+const editing = ref("");
+const draftLevels = ref<ReasoningEffort[]>([]);
+function editLevels(model: string) {
+  editing.value = editing.value === model ? "" : model;
+  const saved = props.modelEfforts[model];
+  const responses = (props.modelProtocols[model] ?? props.apiProtocol) === "responses";
+  draftLevels.value = Array.isArray(saved)
+    ? [...saved]
+    : (profileForModel(model, "", responses)?.levels ??
+      (responses ? ["low", "medium", "high", "xhigh"] : []));
+}
+function applyLevels(model: string, reset: boolean) {
+  emit(
+    "effortChange",
+    model,
+    reset
+      ? undefined
+      : reasoningEffortOptions
+          .map((o) => o.value)
+          .filter((level) => draftLevels.value.includes(level)),
+  );
+  editing.value = "";
+}
 
 function modelBrandIcon(modelId: string) {
   return getModelIcon({ id: modelId, displayName: undefined });
@@ -267,6 +346,7 @@ async function onAdd() {
 
 .model-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

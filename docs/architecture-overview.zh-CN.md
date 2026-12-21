@@ -10,7 +10,7 @@
 |            |                                    |
 | ---------- | ---------------------------------- |
 | **产品**   | Anya — 将你的工作&疑问随手交给Anya |
-| **版本**   | v0.3.8                             |
+| **版本**   | v0.3.9                             |
 | **运行时** | Tauri 2（WebView2 + Rust）         |
 | **界面**   | Vue 3 · Vite · Pinia · TypeScript  |
 | **领域**   | Rust（`src-tauri/src`）            |
@@ -697,7 +697,7 @@ flowchart LR
   Stream --> Cache[记忆模型协议]
 ```
 
-`reasoningProfiles` 为模型族提供支持的档位；`reasoningControl` 优先使用 Provider 广告的能力，其次根据模型和服务商推断。请求层会限制不支持的值，并按协议发送 `thinking`、`enable_thinking`、`reasoning.effort` 或 `reasoning_effort`。
+`src/lib/modelEfforts.json` 按模型 ID 给出档位、默认值和线路写法，前端 `reasoningProfiles` 与 Rust `efforts` 共用这份规则。`reasoningControl` 先采用供应商里保存的手动档位，再看 Provider 声明，最后按模型和服务商推断。请求层会把不支持的值限制到该模型可用档位，并按协议发送 `thinking`、`enable_thinking`、`output_config.effort`、`reasoning.effort` 或 `reasoning_effort`。GPT-6 的 Chat Completions 使用 `max_completion_tokens`。详见[对话模型思考强度](./model-efforts.zh-CN.md)。
 
 自定义服务商可以选择 Chat Completions、Responses 或 Anthropic Messages。识别到格式不兼容时，注册表会尝试剩余线路协议，并按服务商和模型记住成功协议。禁用模型会在网络请求前被拒绝。
 

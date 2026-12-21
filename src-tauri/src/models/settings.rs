@@ -312,6 +312,8 @@ pub struct CustomProviderConfig {
     /// Per-model protocol override. Missing keys inherit `api_protocol`.
     #[serde(default, skip_serializing_if = "model_protocols_is_empty")]
     pub model_protocols: HashMap<String, ModelWireProtocol>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub model_efforts: HashMap<String, Vec<ReasoningEffort>>,
 }
 
 /// User-defined image style template (Settings → Image).
@@ -332,6 +334,8 @@ pub struct ImageStyleTemplate {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderModelEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efforts: Option<Vec<ReasoningEffort>>,
     pub id: String,
     /// Switched off by the user; hidden from pickers and refused at send time.
     #[serde(default)]
@@ -362,6 +366,7 @@ where
             .map(|id| ProviderModelEntry {
                 id: id.to_string(),
                 disabled: false,
+                efforts: None,
                 custom: false,
             })
             .collect(),
@@ -1331,6 +1336,7 @@ mod tests {
             disabled_models: String::new(),
             preset_id: None,
             api_protocol: super::ProviderApiProtocol::Responses,
+            model_efforts: Default::default(),
             model_protocols: Default::default(),
         };
         let empty = serde_json::to_value(&provider).expect("serialize");
@@ -1339,6 +1345,8 @@ mod tests {
         let legacy: super::CustomProviderConfig =
             serde_json::from_value(empty).expect("deserialize old provider");
         assert_eq!(legacy.website_url, None);
+        assert!(legacy.model_efforts.is_empty());
+        provider.model_efforts.insert("alias".into(), vec![super::ReasoningEffort::Max]);
 
         provider.model_protocols.insert(
             "minimax-m3".into(),
@@ -1355,6 +1363,7 @@ mod tests {
             restored.website_url.as_deref(),
             Some("https://commandcode.ai/")
         );
+        assert_eq!(restored.model_efforts, provider.model_efforts);
         assert_eq!(
             restored.model_protocols.get("minimax-m3"),
             Some(&super::ModelWireProtocol::AnthropicMessages)
@@ -1381,11 +1390,13 @@ mod tests {
                 super::ProviderModelEntry {
                     id: "deepseek-chat".into(),
                     disabled: false,
+                    efforts: None,
                     custom: false,
                 },
                 super::ProviderModelEntry {
                     id: "my-finetune".into(),
                     disabled: true,
+                    efforts: None,
                     custom: true,
                 },
             ]),
@@ -1442,16 +1453,19 @@ mod tests {
                 super::ProviderModelEntry {
                     id: "deepseek-chat".into(),
                     disabled: false,
+                    efforts: None,
                     custom: false,
                 },
                 super::ProviderModelEntry {
                     id: "deepseek-flash".into(),
                     disabled: false,
+                    efforts: None,
                     custom: false,
                 },
                 super::ProviderModelEntry {
                     id: "deepseek-reasoner".into(),
                     disabled: true,
+                    efforts: None,
                     custom: true,
                 },
             ],

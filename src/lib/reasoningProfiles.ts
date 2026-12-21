@@ -1,20 +1,12 @@
 import type { ReasoningEffort } from "@/types/setting";
 
-/**
- * Official thinking ladders differ by family:
- * DeepSeek: disabled / low / high / max
- * OpenAI GPT-5: none / minimal / low / medium / high / xhigh / max
- * OpenAI o-series: low / medium / high
- * Grok 4.6: low / medium / high / xhigh (cannot disable)
- * Grok 4.5: low / medium / high
- * Claude: low / medium / high / xhigh / max
- * Kimi K3: low / high / max (always on)
- * Kimi K2: thinking on/off
- * Qwen 3.8 Max: disabled / low / medium / xhigh
- * other Qwen: thinking on/off
- * GLM-5.2+: none / minimal / low / medium / high / xhigh / max
- * MiniMax: on/off
- */
+import rules from "./modelEfforts.json";
+
+const modelRules = rules.map((rule) => ({ ...rule, match: new RegExp(rule.pattern) }));
+function modelRule(id: string) {
+  const model = id.trim().toLowerCase();
+  return modelRules.find((rule) => rule.match.test(model));
+}
 export type ReasoningFamily =
   | "deepseek"
   | "openai"
@@ -30,6 +22,8 @@ export type ReasoningFamily =
   | "glm51"
   | "glm"
   | "minimax"
+  | "mimo"
+  | "gemini"
   | "generic";
 
 export type ReasoningProfile = {
@@ -88,6 +82,8 @@ const PROFILES: Record<ReasoningFamily, ReasoningProfile> = {
   },
   glm: { family: "glm", levels: ["disabled", "high"], defaultLevel: "high" },
   minimax: { family: "minimax", levels: ["disabled", "high"], defaultLevel: "high" },
+  mimo: { family: "mimo", levels: ["disabled", "high"], defaultLevel: "high" },
+  gemini: { family: "gemini", levels: ["low", "medium", "high"], defaultLevel: "high" },
   generic: {
     family: "generic",
     levels: ["disabled", "low", "medium", "high", "max"],
@@ -124,6 +120,7 @@ export function clampReasoningEffort(
   let best = profile.defaultLevel;
   let bestDist = Number.POSITIVE_INFINITY;
   for (const level of profile.levels) {
+    if (OFF_LEVELS.includes(level)) continue;
     const dist = Math.abs(RANK.indexOf(level) - target);
     if (dist < bestDist || (dist === bestDist && RANK.indexOf(level) > RANK.indexOf(best))) {
       bestDist = dist;
@@ -136,6 +133,8 @@ export function clampReasoningEffort(
 export function resolveReasoningFamily(modelId: string, providerId = ""): ReasoningFamily | null {
   const model = modelId.trim().toLowerCase();
   const provider = providerId.trim().toLowerCase();
+  const rule = modelRule(model);
+  if (rule) return rule.family as ReasoningFamily;
   if (!model && !provider) {
     return null;
   }
@@ -158,7 +157,7 @@ export function resolveReasoningFamily(modelId: string, providerId = ""): Reason
   if (/qwen3[.-]?8/.test(model)) {
     return "qwen38";
   }
-  if (/(^|[-_./])(qwen|qwq|qvq)\b/.test(model) || provider === "qwen") {
+  if (/(^|[-_./])(qwen[34]?|qwq|qvq)\b/.test(model) || provider === "qwen") {
     return "qwen";
   }
 
@@ -190,7 +189,21 @@ export function resolveReasoningFamily(modelId: string, providerId = ""): Reason
   return null;
 }
 
-export function profileForModel(modelId: string, providerId = ""): ReasoningProfile | null {
+export function profileForModel(
+  modelId: string,
+  providerId = "",
+  responses = false,
+): ReasoningProfile | null {
+  const rule = modelRule(modelId);
+  if (rule) {
+    const levels = [...rule.levels] as ReasoningEffort[];
+    if (responses && rule.responsesMax) levels.push("max");
+    return {
+      family: rule.family as ReasoningFamily,
+      levels,
+      defaultLevel: rule.defaultLevel as ReasoningEffort,
+    };
+  }
   const family = resolveReasoningFamily(modelId, providerId);
   return family ? { ...PROFILES[family], levels: [...PROFILES[family].levels] } : null;
 }

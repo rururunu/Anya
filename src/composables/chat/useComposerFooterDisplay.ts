@@ -120,6 +120,7 @@ export function useComposerFooterDisplay(
       modelId: chatModel.value,
       providerId: chatModelProvider.value,
       entry: currentModelEntry.value,
+      deepseekModels: settingStore.deepseekModels,
       customProviders: settingStore.customProviders,
     }),
   );

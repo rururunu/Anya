@@ -191,10 +191,26 @@ impl DeepSeekProvider {
         )
         .map(WireProtocol::from);
         let primary_wire = resolve_wire_protocol(primary_protocol, cached);
-        let configured_policy = std::env::var("ANYA_DEEPSEEK_REASONING_POLICY")
-            .ok()
-            .as_deref()
-            == Some("configured");
+        let mut custom_levels = match crate::core::ai::registry::custom_provider_for_selection(
+            &settings,
+            &primary_model,
+            &self.provider_id,
+        ) {
+            Some(provider) => provider
+                .model_efforts
+                .get(primary_model.trim())
+                .map(Vec::as_slice),
+            None => settings
+                .deepseek_models
+                .iter()
+                .find(|entry| entry.id == primary_model.trim())
+                .and_then(|entry| entry.efforts.as_deref()),
+        };
+        let configured_policy = custom_levels.is_some()
+            || std::env::var("ANYA_DEEPSEEK_REASONING_POLICY")
+                .ok()
+                .as_deref()
+                == Some("configured");
         let effort = effort_for_round(
             &request,
             if self.uses_dsh_tools() && !configured_policy {
@@ -257,6 +273,7 @@ impl DeepSeekProvider {
                 effort,
                 pass_tool_reasoning,
                 continue_thinking_after_tools,
+                custom_levels,
                 include_thinking,
                 primary_wire,
                 endpoint_base.as_deref(),
@@ -291,6 +308,7 @@ impl DeepSeekProvider {
                             url: mm_url,
                             protocol: mm_protocol,
                         }) => {
+                            custom_levels = None;
                             model = mm_model;
                             api_key = mm_key;
                             endpoint_base = Some(mm_url.clone());
@@ -318,6 +336,7 @@ impl DeepSeekProvider {
             effort,
             pass_tool_reasoning,
             continue_thinking_after_tools,
+            custom_levels,
             include_thinking,
             protocol,
             endpoint_base.as_deref(),
@@ -460,6 +479,7 @@ async fn dispatch_configured_protocol(
     effort: ReasoningEffort,
     pass_tool_reasoning: bool,
     continue_thinking_after_tools: bool,
+    custom_levels: Option<&[ReasoningEffort]>,
     include_thinking: bool,
     protocol: WireProtocol,
     base_url: Option<&str>,
@@ -476,6 +496,7 @@ async fn dispatch_configured_protocol(
         effort,
         pass_tool_reasoning,
         continue_thinking_after_tools,
+        custom_levels,
         include_thinking,
         protocol,
         language,
@@ -493,16 +514,28 @@ async fn dispatch_stream(
     effort: ReasoningEffort,
     pass_tool_reasoning: bool,
     continue_thinking_after_tools: bool,
+    custom_levels: Option<&[ReasoningEffort]>,
     include_thinking: bool,
     protocol: WireProtocol,
     language: crate::models::settings::AppLanguage,
     tx: &Sender<StreamEvent>,
 ) -> Result<(), ProviderError> {
     let reminders = !matches!(protocol, WireProtocol::Responses);
+    let apply_levels = |body: &mut serde_json::Value| {
+        if let Some(levels) = custom_levels {
+            let requested = super::messages::resolve_round_effort(
+                effort,
+                super::messages::is_tool_continuation(&request.messages),
+                continue_thinking_after_tools,
+            );
+            super::efforts::apply_custom(body, model, protocol, levels, requested);
+        }
+    };
     match protocol {
         WireProtocol::Responses => {
             let mut body =
                 build_responses_body(request, model, true, effort, continue_thinking_after_tools);
+            apply_levels(&mut body);
             super::messages::stamp_official_request(
                 &mut body, request, model, url, language, reminders,
             );
@@ -511,6 +544,7 @@ async fn dispatch_stream(
         WireProtocol::AnthropicMessages => {
             let mut body =
                 build_anthropic_body(request, model, true, effort, continue_thinking_after_tools);
+            apply_levels(&mut body);
             super::messages::stamp_official_request(
                 &mut body, request, model, url, language, reminders,
             );
@@ -526,6 +560,7 @@ async fn dispatch_stream(
                 continue_thinking_after_tools,
                 include_thinking,
             );
+            apply_levels(&mut body);
             super::messages::stamp_official_request(
                 &mut body, request, model, url, language, reminders,
             );

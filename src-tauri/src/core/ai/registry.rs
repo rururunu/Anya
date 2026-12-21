@@ -307,6 +307,7 @@ mod tests {
             disabled_models: String::new(),
             preset_id: None,
             api_protocol: Default::default(),
+            model_efforts: Default::default(),
             model_protocols: Default::default(),
         }
     }
@@ -464,11 +465,13 @@ mod tests {
             crate::models::settings::ProviderModelEntry {
                 id: "deepseek-chat".into(),
                 disabled: false,
+                efforts: None,
                 custom: false,
             },
             crate::models::settings::ProviderModelEntry {
                 id: "deepseek-reasoner".into(),
                 disabled: true,
+                efforts: None,
                 custom: false,
             },
         ];
@@ -486,6 +489,7 @@ mod tests {
             .push(crate::models::settings::ProviderModelEntry {
                 id: "my-custom-model".into(),
                 disabled: false,
+                efforts: None,
                 custom: true,
             });
         assert!(super::deepseek_has_model(&settings, "my-custom-model"));

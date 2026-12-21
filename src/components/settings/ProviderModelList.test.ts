@@ -6,6 +6,20 @@ import ProviderModelList from "./ProviderModelList.vue";
 
 describe("ProviderModelList.vue", () => {
   setActivePinia(createPinia());
+  it("edits supported levels and resets to automatic", async () => {
+    const wrapper = mount(ProviderModelList, {
+      props: { models: ["alias"], disabledModels: new Set<string>(), supportsProtocolSelect: true },
+    });
+    const open = () => wrapper.get(".model-item-actions button[aria-expanded]").trigger("click");
+    await open();
+    await wrapper.get('input[value="max"]').setValue(true);
+    await wrapper.get('input[value="low"]').setValue(true);
+    await wrapper.findAll(".effort-editor button")[1].trigger("click");
+    expect(wrapper.emitted("effortChange")?.[0]).toEqual(["alias", ["low", "max"]]);
+    await open();
+    await wrapper.get(".effort-editor button").trigger("click");
+    expect(wrapper.emitted("effortChange")?.[1]).toEqual(["alias", undefined]);
+  });
 
   it("renders model list and emits toggleDisabled on toggle switch", async () => {
     const wrapper = mount(ProviderModelList, {

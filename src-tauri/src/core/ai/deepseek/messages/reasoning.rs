@@ -3,6 +3,7 @@ use serde_json::{json, Map, Value};
 
 use crate::models::settings::ReasoningEffort;
 
+use super::super::efforts::{resolve, Wire};
 use super::is_thinking_off;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,6 +72,25 @@ pub(super) fn apply_chat_reasoning(
     is_deepseek: bool,
     effort: ReasoningEffort,
 ) {
+    if model.to_ascii_lowercase().contains("kimi-k2.7-code") {
+        return;
+    }
+    if let Some((wire, level)) = resolve(model, effort, false) {
+        match wire {
+            Wire::DeepSeek => apply_deepseek_thinking(body, level),
+            Wire::Qwen => apply_qwen38_effort(body, level),
+            Wire::Toggle => {
+                let mode = if is_thinking_off(level) {
+                    "disabled"
+                } else {
+                    "enabled"
+                };
+                body.insert("thinking".into(), json!({"type": mode}));
+            }
+            Wire::Effort | Wire::Adaptive => apply_openai_reasoning_effort(body, level),
+        }
+        return;
+    }
     if is_deepseek {
         apply_deepseek_thinking(body, effort);
         return;
@@ -163,9 +183,6 @@ fn apply_qwen_thinking(body: &mut Map<String, Value>, effort: ReasoningEffort) {
         return;
     }
     body.insert("enable_thinking".into(), json!(true));
-    if let Some(value) = openai_effort_wire(effort) {
-        body.insert("reasoning_effort".into(), json!(value));
-    }
 }
 
 fn apply_glm52_effort(body: &mut Map<String, Value>, effort: ReasoningEffort) {

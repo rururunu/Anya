@@ -779,7 +779,7 @@ fn build_responses_body_maps_disabled_effort_to_high() {
 fn build_api_body_skips_deepseek_thinking_for_custom_models() {
     let body = build_api_body(
         &sample_request(vec![]),
-        "grok-4.6",
+        "unknown-custom",
         true,
         ReasoningEffort::High,
         true,
@@ -820,6 +820,52 @@ fn build_api_body_sends_deepseek_low_effort() {
     );
     assert_eq!(body["thinking"], json!({ "type": "enabled" }));
     assert_eq!(body["reasoning_effort"], json!("low"));
+}
+
+#[test]
+fn model_effort_respects_protocol_and_stored_preferences() {
+    let req = sample_request(vec![]);
+    let chat = |id, level| build_api_body(&req, id, true, level, true, true, true);
+    let grok = chat("grok-4.6", ReasoningEffort::High);
+    assert_eq!(grok["reasoning_effort"], "high");
+    assert!(grok.get("thinking").is_none());
+    assert_eq!(
+        chat("mimo-v2.6-pro", ReasoningEffort::Low)["thinking"]["type"],
+        "enabled"
+    );
+    let id = "vendor/GPT-6.3-Astra";
+    assert_eq!(
+        chat(id, ReasoningEffort::Disabled)["reasoning_effort"],
+        "medium"
+    );
+    assert_eq!(chat(id, ReasoningEffort::Max)["reasoning_effort"], "xhigh");
+    let responses = build_responses_body(&req, id, true, ReasoningEffort::Max, true);
+    assert_eq!(responses["reasoning"]["effort"], "max");
+    assert_eq!(
+        chat("qwen4-max", ReasoningEffort::Medium)["reasoning_effort"],
+        "high"
+    );
+    assert_eq!(
+        chat("MiniMax-M4", ReasoningEffort::Disabled)["reasoning_effort"],
+        "max"
+    );
+    assert_eq!(
+        chat("MiniMax-M3", ReasoningEffort::Disabled)["thinking"]["type"],
+        "disabled"
+    );
+    assert_eq!(
+        chat("gemini-helium", ReasoningEffort::Xhigh)["reasoning_effort"],
+        "xhigh"
+    );
+    let claude = super::anthropic::build_anthropic_body(
+        &req,
+        "claude-opus-5-5",
+        true,
+        ReasoningEffort::Max,
+        true,
+    );
+    assert_eq!(claude["output_config"]["effort"], "max");
+    assert_eq!(claude["thinking"]["type"], "adaptive");
 }
 
 #[test]
@@ -1034,6 +1080,7 @@ fn resolve_multimodal_endpoint_uses_custom_provider() {
             disabled_models: String::new(),
             preset_id: None,
             api_protocol: Default::default(),
+            model_efforts: Default::default(),
             model_protocols: Default::default(),
         });
     let endpoint = resolve_multimodal_endpoint(&settings, "gpt-4o", "openai").unwrap();
@@ -1053,6 +1100,7 @@ fn resolve_multimodal_endpoint_disambiguates_duplicate_model_ids() {
         disabled_models: String::new(),
         preset_id: None,
         api_protocol: Default::default(),
+        model_efforts: Default::default(),
         model_protocols: Default::default(),
     };
     let settings = crate::models::settings::AppSettings {

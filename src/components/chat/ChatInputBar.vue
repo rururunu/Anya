@@ -1465,6 +1465,7 @@ const reasoningControl = computed(() =>
     modelId: chatModel.value,
     providerId: chatModelProvider.value,
     entry: currentModelEntry.value,
+    deepseekModels: settingStore.deepseekModels,
     customProviders: settingStore.customProviders,
   }),
 );
@@ -2338,6 +2339,7 @@ function selectModel(entry: ChatModelInfo) {
       modelId: nextId,
       providerId: nextProvider,
       entry,
+      deepseekModels: settingStore.deepseekModels,
       customProviders: settingStore.customProviders,
     }).kind === "none"
   ) {

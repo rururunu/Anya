@@ -10,6 +10,7 @@ const sample: KeyBundle = {
       baseUrl: "https://openrouter.ai/api/v1",
       apiKey: "sk-chat",
       models: "gpt-4o",
+      modelEfforts: { "gpt-4o": ["low", "max"] },
     },
   ],
   imageProviders: [

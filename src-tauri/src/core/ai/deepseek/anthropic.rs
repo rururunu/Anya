@@ -72,7 +72,12 @@ pub(super) fn build_anthropic_body(
     let prepared = prepared_messages(request);
     let (system, messages) = anthropic_messages(&prepared);
 
-    let thinking_budget = anthropic_thinking_budget(model, effective_effort);
+    let rule = super::efforts::resolve(model, effective_effort, false);
+    let thinking_budget = if rule.is_none() {
+        anthropic_thinking_budget(model, effective_effort)
+    } else {
+        None
+    };
     let mut max_tokens = request.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
     if let Some(budget) = thinking_budget {
         max_tokens = max_tokens.max(budget.saturating_add(4_096));
@@ -95,7 +100,31 @@ pub(super) fn build_anthropic_body(
             Value::Array(anthropic_tools(&request.tools)),
         );
     }
-    apply_anthropic_thinking(&mut body, model, effective_effort);
+    if let Some((wire, level)) = rule {
+        if is_thinking_off(level) {
+            body.insert("thinking".into(), json!({"type":"disabled"}));
+        } else {
+            if matches!(
+                wire,
+                super::efforts::Wire::Adaptive | super::efforts::Wire::Toggle
+            ) {
+                let mode = if wire == super::efforts::Wire::Toggle
+                    && !model.to_ascii_lowercase().contains("minimax")
+                {
+                    "enabled"
+                } else {
+                    "adaptive"
+                };
+                body.insert("thinking".into(), json!({"type":mode}));
+                body.remove("temperature");
+            }
+            if wire != super::efforts::Wire::Toggle {
+                body.insert("output_config".into(), json!({"effort":level}));
+            }
+        }
+    } else {
+        apply_anthropic_thinking(&mut body, model, effective_effort);
+    }
     Value::Object(body)
 }
 

@@ -12,7 +12,7 @@ to locate code paths and reason about change impact.
 |             |                                                    |
 | ----------- | -------------------------------------------------- |
 | **Product** | Anya — Hand your work & questions to Anya anytime. |
-| **Version** | v0.3.8                                             |
+| **Version** | v0.3.9                                             |
 | **Runtime** | Tauri 2 (WebView2 + Rust)                          |
 | **UI**      | Vue 3 · Vite · Pinia · TypeScript                  |
 | **Domain**  | Rust (`src-tauri/src`)                             |
@@ -756,10 +756,14 @@ flowchart LR
   Stream --> Cache[Remember model protocol]
 ```
 
-`reasoningProfiles` maps model families to supported levels. `reasoningControl`
-uses advertised capabilities first and provider/model inference second. The
-request layer clamps unsupported values and emits the provider-specific fields:
-`thinking`, `enable_thinking`, or `reasoning.effort` / `reasoning_effort`.
+`src/lib/modelEfforts.json` lists levels, defaults, and wire style by model ID.
+The frontend `reasoningProfiles` module and Rust `efforts` share that file.
+`reasoningControl` uses a saved provider override first, then advertised
+capabilities, then model and provider inference. The request layer clamps
+unsupported values to the model's ladder and emits `thinking`,
+`enable_thinking`, `output_config.effort`, `reasoning.effort`, or
+`reasoning_effort`. GPT-6 Chat Completions uses `max_completion_tokens`. See
+[model thinking levels](./model-efforts.md).
 
 Custom providers may select Chat Completions, Responses, or Anthropic Messages.
 When a format rejection is recognizable, the registry tries the remaining wire

@@ -2,7 +2,7 @@
 
 [简体中文](./file-delivery.zh-CN.md)
 
-Applies to Anya v0.3.8. Cards deliver final artifacts; source-code change summaries are separate.
+Applies to Anya v0.3.9. Cards deliver final artifacts; source-code change summaries are separate.
 
 ## Selection and display
 

@@ -762,6 +762,7 @@ mod tests {
             disabled_models: String::new(),
             preset_id: None,
             api_protocol: Default::default(),
+            model_efforts: Default::default(),
             model_protocols: Default::default(),
         }
     }

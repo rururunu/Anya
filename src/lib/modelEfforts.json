@@ -1,0 +1,241 @@
+[
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-6[.]3-astra)\\b",
+    "levels": ["low", "medium", "high", "xhigh"],
+    "defaultLevel": "medium",
+    "wire": "effort",
+    "responsesMax": true
+  },
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-6[.]2-sol)\\b",
+    "levels": ["low", "medium", "high", "xhigh", "max"],
+    "defaultLevel": "medium",
+    "wire": "effort"
+  },
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-6(?:[.]1-terra|-luna))\\b",
+    "levels": ["none", "low", "medium", "high", "xhigh", "max"],
+    "defaultLevel": "medium",
+    "wire": "effort"
+  },
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-5[.][245]-pro)\\b",
+    "levels": ["medium", "high", "xhigh"],
+    "defaultLevel": "high",
+    "wire": "effort"
+  },
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-5-pro)\\b",
+    "levels": ["high"],
+    "defaultLevel": "high",
+    "wire": "effort"
+  },
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-5[.]1-codex-max|gpt-5[.][234]-codex)\\b",
+    "levels": ["low", "medium", "high", "xhigh"],
+    "defaultLevel": "medium",
+    "wire": "effort"
+  },
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-5(?:[.]1)?-codex)\\b",
+    "levels": ["low", "medium", "high"],
+    "defaultLevel": "medium",
+    "wire": "effort"
+  },
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-5[.]1)\\b",
+    "levels": ["none", "low", "medium", "high"],
+    "defaultLevel": "none",
+    "wire": "effort"
+  },
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-5[.][245])\\b",
+    "levels": ["none", "low", "medium", "high", "xhigh"],
+    "defaultLevel": "none",
+    "wire": "effort"
+  },
+  {
+    "family": "openai",
+    "pattern": "(?:^|[-_./])(?:gpt-5)\\b",
+    "levels": ["minimal", "low", "medium", "high"],
+    "defaultLevel": "medium",
+    "wire": "effort"
+  },
+  {
+    "family": "openai-o",
+    "pattern": "(?:^|[-_./])(?:o[134])\\b",
+    "levels": ["low", "medium", "high"],
+    "defaultLevel": "medium",
+    "wire": "effort"
+  },
+  {
+    "family": "grok",
+    "pattern": "(?:^|[-_./])(?:grok-4[.]3)\\b",
+    "levels": ["none", "low", "medium"],
+    "defaultLevel": "low",
+    "wire": "effort"
+  },
+  {
+    "family": "grok45",
+    "pattern": "(?:^|[-_./])(?:grok-4[.]5)\\b",
+    "levels": ["low", "medium", "high"],
+    "defaultLevel": "high",
+    "wire": "effort"
+  },
+  {
+    "family": "grok",
+    "pattern": "(?:^|[-_./])(?:grok-4[.][67])\\b",
+    "levels": ["low", "medium", "high", "xhigh"],
+    "defaultLevel": "high",
+    "wire": "effort"
+  },
+  {
+    "family": "gemini",
+    "pattern": "(?:^|[-_./])(?:gemini-helium)\\b",
+    "levels": ["minimal", "low", "medium", "high", "xhigh"],
+    "defaultLevel": "high",
+    "wire": "effort"
+  },
+  {
+    "family": "gemini",
+    "pattern": "(?:^|[-_./])(?:gemini-4-(?:neon|hydrogen))\\b",
+    "levels": ["low", "medium", "high", "xhigh"],
+    "defaultLevel": "high",
+    "wire": "effort"
+  },
+  {
+    "family": "gemini",
+    "pattern": "(?:^|[-_./])(?:gemini-4-carbon|gemini-3[.]8-flash)\\b",
+    "levels": ["low", "medium", "high"],
+    "defaultLevel": "medium",
+    "wire": "effort"
+  },
+  {
+    "family": "gemini",
+    "pattern": "(?:^|[-_./])(?:gemini-3[.]1-pro)\\b",
+    "levels": ["low", "medium", "high"],
+    "defaultLevel": "high",
+    "wire": "effort"
+  },
+  {
+    "family": "gemini",
+    "pattern": "(?:^|[-_./])(?:gemini-3[.][56]-flash)\\b",
+    "levels": ["minimal", "low", "medium", "high"],
+    "defaultLevel": "medium",
+    "wire": "effort"
+  },
+  {
+    "family": "claude",
+    "pattern": "(?:^|[-_./])(?:claude-(?:opus|sonnet)-4[-.]6)\\b",
+    "levels": ["low", "medium", "high", "max"],
+    "defaultLevel": "high",
+    "wire": "adaptive"
+  },
+  {
+    "family": "claude",
+    "pattern": "(?:^|[-_./])(?:claude-(?:opus|haiku)-5[-.]5)\\b",
+    "levels": ["low", "medium", "high", "xhigh", "max"],
+    "defaultLevel": "medium",
+    "wire": "adaptive"
+  },
+  {
+    "family": "claude",
+    "pattern": "(?:^|[-_./])(?:claude-(?:(?:opus|sonnet|haiku|fable)-5|opus-4[-.][789]))\\b",
+    "levels": ["low", "medium", "high", "xhigh", "max"],
+    "defaultLevel": "high",
+    "wire": "adaptive"
+  },
+  {
+    "family": "minimax",
+    "pattern": "(?:^|[-_./])(?:minimax-m(?:4|3[.]1-flash))\\b",
+    "levels": ["low", "medium", "high", "xhigh", "max"],
+    "defaultLevel": "max",
+    "wire": "adaptive"
+  },
+  {
+    "family": "minimax",
+    "pattern": "(?:^|[-_./])(?:minimax-m3)\\b",
+    "levels": ["disabled", "high"],
+    "defaultLevel": "high",
+    "wire": "toggle"
+  },
+  {
+    "family": "qwen",
+    "pattern": "(?:^|[-_./])(?:qwen4-(?:max|35b-a3b))\\b",
+    "levels": ["none", "low", "high", "xhigh"],
+    "defaultLevel": "high",
+    "wire": "effort"
+  },
+  {
+    "family": "qwen38",
+    "pattern": "(?:^|[-_./])(?:qwen3[.]8-(?:27b|2[.]4t-a95b))\\b",
+    "levels": ["low", "medium", "xhigh"],
+    "defaultLevel": "xhigh",
+    "wire": "effort"
+  },
+  {
+    "family": "qwen38",
+    "pattern": "(?:^|[-_./])(?:qwen3[.]8|qwen3[.]6-flash)\\b",
+    "levels": ["disabled", "low", "medium", "xhigh"],
+    "defaultLevel": "xhigh",
+    "wire": "qwen"
+  },
+  {
+    "family": "kimi-k3",
+    "pattern": "(?:^|[-_./])(?:kimi[-_.]?k3)\\b",
+    "levels": ["low", "high", "max"],
+    "defaultLevel": "max",
+    "wire": "effort"
+  },
+  {
+    "family": "glm52",
+    "pattern": "(?:^|[-_./])(?:glm-5[.]3-flashx?)\\b",
+    "levels": ["low", "medium", "high", "xhigh", "max"],
+    "defaultLevel": "max",
+    "wire": "effort"
+  },
+  {
+    "family": "deepseek",
+    "pattern": "(?:^|[-_./])(?:deepseek-(?:flash|v4))\\b",
+    "levels": ["disabled", "low", "high", "max"],
+    "defaultLevel": "high",
+    "wire": "deepseek"
+  },
+  {
+    "family": "mimo",
+    "pattern": "(?:^|[-_./])(?:mimo-v2[.]6)\\b",
+    "levels": ["disabled", "high"],
+    "defaultLevel": "high",
+    "wire": "toggle"
+  },
+  {
+    "family": "kimi-k2",
+    "pattern": "(?:^|[-_./])(?:kimi-k2[.][56])\\b",
+    "levels": ["disabled", "high"],
+    "defaultLevel": "high",
+    "wire": "toggle"
+  },
+  {
+    "family": "glm52",
+    "pattern": "(?:^|[-_./])(?:glm-5[.][234])\\b",
+    "levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+    "defaultLevel": "max",
+    "wire": "effort"
+  },
+  {
+    "family": "glm51",
+    "pattern": "(?:^|[-_./])(?:glm-5[.]1)\\b",
+    "levels": ["none", "minimal", "low", "medium", "high", "xhigh"],
+    "defaultLevel": "xhigh",
+    "wire": "effort"
+  }
+]

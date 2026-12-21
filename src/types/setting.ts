@@ -156,6 +156,8 @@ export interface CustomProviderConfig {
   presetId?: string;
   /** Provider default: Chat Completions, Responses, or Anthropic Messages. */
   apiProtocol?: ProviderApiProtocol;
+  /** Missing inherits detection. An empty list disables effort parameters. */
+  modelEfforts?: Record<string, ReasoningEffort[]>;
   /** Per-model protocol override. Missing or empty means inherit `apiProtocol`. */
   modelProtocols?: Record<string, ModelWireProtocol>;
 }
@@ -171,6 +173,7 @@ export interface ImageStyleTemplate {
 
 /** A model entry on the built-in DeepSeek provider (id + enabled state + origin). */
 export interface ProviderModelEntry {
+  efforts?: ReasoningEffort[];
   id: string;
   /** Switched off by the user; hidden from pickers and refused at send time. */
   disabled: boolean;

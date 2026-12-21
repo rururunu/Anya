@@ -11,6 +11,7 @@ import {
   isReasoningEffort as isKnownReasoningEffort,
   normalizeProviderApiProtocol,
   reasoningEffortOptions,
+  type ProviderModelEntry,
   type CustomProviderConfig,
   type ReasoningEffort,
 } from "@/types/setting";
@@ -31,6 +32,7 @@ export type ResolveReasoningControlInput = {
   providerId: string;
   entry?: ChatModelInfo | null;
   customProviders?: CustomProviderConfig[];
+  deepseekModels?: ProviderModelEntry[];
 };
 
 export function isReasoningEffort(value: string): value is ReasoningEffort {
@@ -39,6 +41,24 @@ export function isReasoningEffort(value: string): value is ReasoningEffort {
 
 export function resolveReasoningControl(input: ResolveReasoningControlInput): ReasoningControl {
   const entry = input.entry ?? null;
+  const custom = findCustomProvider(
+    input.customProviders,
+    entry?.provider ?? input.providerId,
+    entry?.id ?? input.modelId,
+  );
+  const id = entry?.id ?? input.modelId;
+  const pid = entry?.provider || input.providerId;
+  const override =
+    pid === "deepseek" || (!pid && !custom)
+      ? input.deepseekModels?.find((item) => item.id === id)?.efforts
+      : !pid || custom?.id === pid
+        ? custom?.modelEfforts?.[id]
+        : undefined;
+  if (Array.isArray(override)) {
+    const levels = reasoningEffortOptions.map((o) => o.value).filter((v) => override.includes(v));
+    if (!levels.length) return { kind: "none" };
+    return { kind: "effort", profile: { family: "generic", levels, defaultLevel: levels[0] } };
+  }
   if (entry && modelHasThinkingVariants(entry)) {
     return { kind: "variants" };
   }
@@ -51,7 +71,12 @@ export function resolveReasoningControl(input: ResolveReasoningControlInput): Re
     return { kind: "none" };
   }
 
-  const profile = profileForModel(model, provider);
+  const responses =
+    normalizeProviderApiProtocol(
+      custom?.modelProtocols?.[entry?.id ?? input.modelId] ?? custom?.apiProtocol,
+    ) === "responses";
+  if (/(?:^|[-_./])kimi-k2[.]7-code\b/.test(model)) return { kind: "none" };
+  const profile = profileForModel(model, provider, responses);
   if (profile) {
     return { kind: "effort", profile };
   }
@@ -60,12 +85,7 @@ export function resolveReasoningControl(input: ResolveReasoningControlInput): Re
     return { kind: "effort", profile: genericReasoningProfile() };
   }
 
-  const custom = findCustomProvider(
-    input.customProviders,
-    entry?.provider ?? input.providerId,
-    model,
-  );
-  if (custom && normalizeProviderApiProtocol(custom.apiProtocol) === "responses") {
+  if (custom && responses) {
     return { kind: "effort", profile: responsesReasoningProfile() };
   }
 
