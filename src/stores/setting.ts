@@ -70,7 +70,6 @@ const defaultSettings: AppSettings = {
   agentWorkDisplay: "detailed",
   chatPageStyle: "chat",
   overlayPageStyle: "chat",
-  fastMode: false,
   deepseekDshEnabled: true,
   multiModelCollaboration: false,
   collaborationModels: [],

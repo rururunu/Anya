@@ -233,25 +233,7 @@ pub(super) async fn handle_text(
             let Some(state) = app.try_state::<AppState>() else {
                 return send_msg(ws, &ServerMessage::rpc_err(request_id, "app not ready")).await;
             };
-            let bound = state
-                .core
-                .chat()
-                .conversation()
-                .workspace_for_session(&session_id);
-            let workspace_root = bound.and_then(|id| {
-                state
-                    .core
-                    .workspaces()
-                    .list()
-                    .into_iter()
-                    .find(|w| w.id == id)
-                    .map(|w| w.root)
-            });
-            crate::core::remote::upload::cleanup_session_uploads(
-                app,
-                &session_id,
-                workspace_root.as_deref(),
-            );
+            crate::core::remote::cleanup_session_uploads(app, &session_id);
             if let Err(message) = state.core.chat().delete_session(&session_id).await {
                 return send_msg(ws, &ServerMessage::rpc_err(request_id, &message)).await;
             }

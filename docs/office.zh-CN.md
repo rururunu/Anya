@@ -16,7 +16,7 @@ Office 能力使用已保存的文件、按需加载的技能以及有独立版�
 
 从桌面版 0.3.2 起，MSI 内置所需组件的版本清单。首次使用时，Anya 会复用已安装的匹配组件，或校验从旧安装中保留的文件。缺少所需版本时，应用下载对应的 Office 或 Deno 组件并按清单校验。需要离线办公时，请提前联网打开**设置 → 组件 → 立即下载**并等待安装完成。两个组件就绪后可离线使用，后续应用升级也会复用内容相同的组件。
 
-Office 组件包含 docx、ExcelJS、PptxGenJS、JSZip、fast-xml-parser、LibreOffice Kit 及其专用 Node 运行时。`pnpm build:office-runtime` 在 `src-tauri/resources/office/` 中准备文档库、引擎和第三方许可声明。桌面构建会分别生成 Office 和 Deno 的 ZIP。应用把脚本入口和 API 文档写入 `{workspace}/.anya/office-runtime/v1/`，使用已安装组件中的引擎和依赖运行脚本。[桌面端发布流程](./release.zh-CN.md)
+Office 组件包含 docx、ExcelJS、PptxGenJS、JSZip、fast-xml-parser、LibreOffice Kit 及其专用 Node 运行时。`pnpm build:office-runtime` 在 `src-tauri/resources/office/` 中准备文档库、引擎和第三方许可声明。桌面构建会分别生成 Office 和 Deno 的 ZIP。应用把脚本入口和 API 文档写入 `{app-local-data}/runtimes/office/v1/`，使用已安装组件中的引擎和依赖运行脚本。[桌面端发布流程](./release.zh-CN.md)
 
 Agent 编写可复用 JavaScript 任务脚本，使用返回的 Deno 路径和现有 Shell 生命周期执行，检查文件包、回读内容，再渲染预览进行检查。长命令使用后台作业并等待真实退出。脚本和输出可供任务恢复使用，但不意味着应用重启后自动续跑。
 
@@ -39,3 +39,5 @@ Windows 原生引擎使用系统字体，并需要 Microsoft VC++ v14 运行库�
 ## 交付生成文件
 
 生成并完成必要验证后，使用 `present` 声明最终 DOCX/XLSX/PPTX、PDF 或图片文件；可一并交付可编辑源文件和阅读版。脚本与中间产物仅在用户需要时交付。转换与渲染不会自动创建卡片，`present` 成功也不代表文档版式或公式已经验证。见 [文件交付卡片](./file-delivery.zh-CN.md)。
+
+同一份已保存文件的多个区间可以通过 read_office_file 的 windows 参数一次读取。每批接受 1–64 个区间，在批次内共用一次解析结果。运行 node scripts/office/benchmark.mjs 可测量本地读取和校验耗时。ANYA_BENCH_ROWS 指定行数，ANYA_OFFICE_TIMING=1 开启桌面端 Office 进程耗时日志。

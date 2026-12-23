@@ -39,7 +39,7 @@ fn bot_memory_store(bot_id: &str) -> Arc<crate::core::tools::memory::MemoryStore
     }
     let path = crate::core::tools::memory::user_data_dir()
         .join("bot-memory")
-        .join(format!("{}.json", safe_id(bot_id)));
+        .join(format!("{}.jsonl", safe_id(bot_id)));
     let store = Arc::new(crate::core::tools::memory::MemoryStore::new(path));
     guard.insert(bot_id.to_string(), Arc::clone(&store));
     store

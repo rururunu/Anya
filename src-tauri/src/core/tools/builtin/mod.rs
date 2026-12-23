@@ -4,9 +4,10 @@ mod chat_history;
 mod discovery;
 mod files;
 pub(crate) mod image_gen;
-mod memory_tools;
+pub(crate) mod memory_tools;
 mod misc;
 mod plugin;
+pub(crate) mod personal;
 mod schedule;
 mod shell;
 mod tasks;
@@ -23,7 +24,6 @@ use crate::core::tools::task_list::shared_task_list;
 use chat_history::*;
 use files::*;
 use image_gen::*;
-use memory_tools::*;
 use misc::*;
 use plugin::*;
 use shell::*;
@@ -79,9 +79,9 @@ pub fn register_all(
     registry.register(Arc::new(AskUserTool {
         event_bus: Arc::clone(&event_bus),
     }));
-    registry.register(Arc::new(SaveMemoryTool));
-    registry.register(Arc::new(SearchMemoryTool));
-    registry.register(Arc::new(DeleteMemoryTool));
+    memory_tools::register(registry, Arc::new(crate::core::bots::memory_for_session));
+    reg!(personal::GetUserProfile);
+    reg!(personal::GetTokenUsage);
     registry.register(Arc::new(schedule::ManageScheduleTool));
 
     registry.register(Arc::new(ListChatsTool));

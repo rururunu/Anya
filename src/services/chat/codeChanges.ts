@@ -32,6 +32,13 @@ export function lastRoundMessages(messages: ChatMessage[]): ChatMessage[] {
 /** Parse a unified / git diff into one entry per file. */
 export function codeChangesFromUnifiedDiff(diff: string): CodeChangeEntry[] {
   if (!diff.trim()) return [];
+  diff = diff.replace(
+    /^Binary files (a\/.*|\/dev\/null) and (b\/.*|\/dev\/null) differ\r?$/gm,
+    (line, left, right) =>
+      /\.(docx|dotx|xlsx|xlsm|pptx)$/i.test(right === "/dev/null" ? left : right)
+        ? "--- " + left + "\n+++ " + right
+        : line,
+  );
   return mergeChangesByPath(
     splitUnifiedDiff(diff, "")
       .filter((section) => section.path)
@@ -225,7 +232,20 @@ export function findActivityForChange(
   return undefined;
 }
 
-export function resolveChangeFilePath(change: CodeChangeEntry, messages: ChatMessage[]): string {
+export function resolveChangeFilePath(
+  change: CodeChangeEntry,
+  messages: ChatMessage[],
+  root?: string,
+): string {
+  const path = recordedChangePath(change, messages);
+  if (!root || !path || /^(?:[A-Za-z]:|[\\/])/.test(path)) return path;
+  return (
+    root.replace(/[\\/]+$/, "") +
+    (root.includes("\\") ? "\\" : "/") +
+    (root.includes("\\") ? path.split("/").join("\\") : path)
+  );
+}
+function recordedChangePath(change: CodeChangeEntry, messages: ChatMessage[]): string {
   const activity = findActivityForChange(change, messages);
   const fromPreview = activity?.preview?.path?.trim();
   if (fromPreview) return sanitizeDiffPath(fromPreview);

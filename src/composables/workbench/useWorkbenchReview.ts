@@ -41,7 +41,7 @@ export {
 };
 
 const REVIEW_MEMORY_STORAGE_KEY = "anya.workbenchReviewBySession.v1";
-const DEFAULT_REVIEW_VIEW = "diff";
+const DEFAULT_REVIEW_VIEW = "new";
 const TRANSIENT_REVIEW_VIEWS = new Set(["agents", "image"]);
 const MAX_REVIEW_MEMORY_ENTRIES = 80;
 

@@ -119,15 +119,15 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      d3-scale:
+        specifier: ^4.0.2
+        version: 4.0.2
       dompurify:
         specifier: ^3.4.11
         version: 3.4.11
       driver.js:
         specifier: ^1.14.0
         version: 1.14.0
-      d3-scale:
-        specifier: ^4.0.2
-        version: 4.0.2
       echarts:
         specifier: ^6.1.0
         version: 6.1.0
@@ -178,11 +178,11 @@ importers:
         version: 5.1.0(@vue/compiler-sfc@3.5.39)(esbuild@0.25.12)(pinia@3.0.4(typescript@5.6.3)(vue@3.5.39(typescript@5.6.3)))(rollup@4.62.2)(vite@6.4.3(@types/node@26.1.2)(jiti@2.7.0)(lightningcss@1.32.0)(stylus@0.57.0)(yaml@2.9.0))(vue@3.5.39(typescript@5.6.3))
     devDependencies:
       '@deepseek-ai/libreoffice-kit':
-        specifier: 0.2.3
-        version: 0.2.3
+        specifier: 0.2.5
+        version: 0.2.5
       '@deepseek-ai/libreoffice-kit-win32-x64':
-        specifier: 0.2.3
-        version: 0.2.3
+        specifier: 0.2.4
+        version: 0.2.4
       '@eslint/js':
         specifier: ^9.22.0
         version: 9.39.5
@@ -558,36 +558,44 @@ packages:
     resolution: {integrity: sha512-QxULHAm7cNu72w97JUNCBFODFaXpbDg+dP8b/oWFAZ2MTRppA3U00Y2L1HqaS4J6yBqxwa/Y3nMBaxVKbB/NsA==}
     engines: {node: '>=20.19.0'}
 
-  '@deepseek-ai/libreoffice-kit-darwin-arm64@0.2.3':
-    resolution: {integrity: sha512-0dfiEQR6SqAQjh9hxyY8x77Sj3r+AGC+Xn2A/zF+bag9g40leYPL/c2UirSqYR6xUwE9a/5YgWFIHjw1eOh+3A==}
+  '@deepseek-ai/libreoffice-kit-darwin-arm64@0.2.4':
+    resolution: {integrity: sha512-j7ubpGbUrLvQailTkV4c4mwuMweStBsqW//BkIfD65ytW2rLrfRGhzHIO2wcg9Vq4kB+xv2VgQATc+mOVO0DjQ==}
     engines: {node: '>=22.19.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@deepseek-ai/libreoffice-kit-darwin-x64@0.2.3':
-    resolution: {integrity: sha512-vq0Fp7MTlZwV/yxLpmvQmx1uiiozLTjjODmgrOa9WC5WhrSQYZ+M1OiQKI0qbPAjpMZVBzcZvxlAGnDiTrG4jA==}
+  '@deepseek-ai/libreoffice-kit-darwin-x64@0.2.4':
+    resolution: {integrity: sha512-MR82Kj/1Pb8C98kDRM8CX+5aHvdo07ocupQV1rWlNA/b7UdO97nEy03wc267dCnLoH2G4lNmw5O6hRzphQ7kzw==}
     engines: {node: '>=22.19.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@deepseek-ai/libreoffice-kit-wasm@0.2.3':
-    resolution: {integrity: sha512-g81zHATxolq/HKRglfrSO2gQgj4RZ//nJo98BcTIs9l8GPU4STNcWwplx5CE6Iy/20lZFbwT9jvGw1Key9xZmg==}
+  '@deepseek-ai/libreoffice-kit-linux-arm64-glibc@0.2.4':
+    resolution: {integrity: sha512-EWZOhsJxuM9HP25VGQrdeXBhJqL0o9Bxgimc0dtMxtiE2FeZZmNB0hsN8KYj7XFb2lt37GZpRlxtHCkfnoLmuQ==}
     engines: {node: '>=22.19.0'}
+    cpu: [arm64]
+    os: [linux]
 
-  '@deepseek-ai/libreoffice-kit-win32-arm64@0.2.3':
-    resolution: {integrity: sha512-cAQ0hRZ/8jt8Dudn7vYdpd5OeWpg0AOHzXqgn6UkkPXmQt1/+HCdc4MZbAM927I+c3lwJyLN1fyKIMW5iXCYpg==}
+  '@deepseek-ai/libreoffice-kit-linux-x64-glibc@0.2.4':
+    resolution: {integrity: sha512-2OYMgjmWevHh1YcMVAVRkJ2wYfhI0w3raBuUUTWZvNzFcdfTOTVUwzhsaGeUfKh+VRKzvTrsDeBm1yuL0vQGBA==}
+    engines: {node: '>=22.19.0'}
+    cpu: [x64]
+    os: [linux]
+
+  '@deepseek-ai/libreoffice-kit-win32-arm64@0.2.4':
+    resolution: {integrity: sha512-VfUkoflQSSHfEXPOYy1+6rYBITBoOXkR7E9wFvT7K1a0TknJhAaJfCmqRD+AeTN6Lz+AhzVZP2hfq7QCF9ZeCA==}
     engines: {node: '>=22.19.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@deepseek-ai/libreoffice-kit-win32-x64@0.2.3':
-    resolution: {integrity: sha512-GMW+m/09Ts0m4gRUjIckeRN48OVYgJI7aLG1uoUHcG3LRPDsKnsyeRo+BSQn8rh4CmWtJg5c6qtl0uSW7b9zEg==}
+  '@deepseek-ai/libreoffice-kit-win32-x64@0.2.4':
+    resolution: {integrity: sha512-EbiIjU6pJGO+q2AlVved985IenoPCkIzcM8850nmxarq3BuY8TBAIVUaHlP1cypaQd+mJ3H8gTvANF6Wdptwpg==}
     engines: {node: '>=22.19.0'}
     cpu: [x64]
     os: [win32]
 
-  '@deepseek-ai/libreoffice-kit@0.2.3':
-    resolution: {integrity: sha512-MbpucYPrZpeec/smy7u8Z066JeQU6lMVK6A1oysUv1R/OATDvtlVmrsIlfcIz6bVbfJVpgregIK86dOdat9qdA==}
+  '@deepseek-ai/libreoffice-kit@0.2.5':
+    resolution: {integrity: sha512-zxhLXFi6KylpbItwA4wO7KEM4KMRuCAL287miM/rT9Z8Lyf9SuggvOuDY0esgoMESfYjwVa22Ui2pYzEo4ewRg==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
@@ -1221,9 +1229,6 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
-
-  '@swc/helpers@0.5.23':
-    resolution: {integrity: sha512-5lSsMOTXURePglDfvuAQUqkGek9Hg2kksOYay2m0+XR++b2NWYL/4sWyuvVBIs8oKnJaxkdi9whaL/sqN13afw==}
 
   '@swc/helpers@0.5.24':
     resolution: {integrity: sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg==}
@@ -4814,6 +4819,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -5674,31 +5680,35 @@ snapshots:
 
   '@csstools/css-tokenizer@4.0.0': {}
 
-  '@deepseek-ai/libreoffice-kit-darwin-arm64@0.2.3':
+  '@deepseek-ai/libreoffice-kit-darwin-arm64@0.2.4':
     optional: true
 
-  '@deepseek-ai/libreoffice-kit-darwin-x64@0.2.3':
+  '@deepseek-ai/libreoffice-kit-darwin-x64@0.2.4':
     optional: true
 
-  '@deepseek-ai/libreoffice-kit-wasm@0.2.3':
+  '@deepseek-ai/libreoffice-kit-linux-arm64-glibc@0.2.4':
     optional: true
 
-  '@deepseek-ai/libreoffice-kit-win32-arm64@0.2.3':
+  '@deepseek-ai/libreoffice-kit-linux-x64-glibc@0.2.4':
     optional: true
 
-  '@deepseek-ai/libreoffice-kit-win32-x64@0.2.3': {}
+  '@deepseek-ai/libreoffice-kit-win32-arm64@0.2.4':
+    optional: true
 
-  '@deepseek-ai/libreoffice-kit@0.2.3':
+  '@deepseek-ai/libreoffice-kit-win32-x64@0.2.4': {}
+
+  '@deepseek-ai/libreoffice-kit@0.2.5':
     dependencies:
       fflate: 0.8.2
       fontkit: 2.0.4
       saxes: 6.0.0
     optionalDependencies:
-      '@deepseek-ai/libreoffice-kit-darwin-arm64': 0.2.3
-      '@deepseek-ai/libreoffice-kit-darwin-x64': 0.2.3
-      '@deepseek-ai/libreoffice-kit-wasm': 0.2.3
-      '@deepseek-ai/libreoffice-kit-win32-arm64': 0.2.3
-      '@deepseek-ai/libreoffice-kit-win32-x64': 0.2.3
+      '@deepseek-ai/libreoffice-kit-darwin-arm64': 0.2.4
+      '@deepseek-ai/libreoffice-kit-darwin-x64': 0.2.4
+      '@deepseek-ai/libreoffice-kit-linux-arm64-glibc': 0.2.4
+      '@deepseek-ai/libreoffice-kit-linux-x64-glibc': 0.2.4
+      '@deepseek-ai/libreoffice-kit-win32-arm64': 0.2.4
+      '@deepseek-ai/libreoffice-kit-win32-x64': 0.2.4
       koffi: 3.1.1
 
   '@dicebear/core@10.7.0': {}
@@ -5947,11 +5957,11 @@ snapshots:
 
   '@internationalized/date@3.12.2':
     dependencies:
-      '@swc/helpers': 0.5.23
+      '@swc/helpers': 0.5.24
 
   '@internationalized/number@3.6.7':
     dependencies:
-      '@swc/helpers': 0.5.23
+      '@swc/helpers': 0.5.24
 
   '@isaacs/cliui@8.0.2':
     dependencies:
@@ -6257,10 +6267,6 @@ snapshots:
   '@rtsao/scc@1.1.0': {}
 
   '@standard-schema/spec@1.1.0': {}
-
-  '@swc/helpers@0.5.23':
-    dependencies:
-      tslib: 2.8.1
 
   '@swc/helpers@0.5.24': {}
 

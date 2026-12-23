@@ -193,6 +193,13 @@ impl ConversationManager {
         });
     }
 
+    pub(crate) fn instruction_dirs(&self, session_id: &str) -> std::collections::BTreeSet<std::path::PathBuf> {
+        self.ensure_session_loaded(session_id);
+        self.sessions.lock().ok()
+            .and_then(|sessions| sessions.get(session_id).map(|rows| crate::core::rules::instructions::history_dirs(rows)))
+            .unwrap_or_default()
+    }
+
     pub fn messages(&self, session_id: &str) -> Vec<ChatMessage> {
         self.ensure_session_loaded(session_id);
         self.sessions

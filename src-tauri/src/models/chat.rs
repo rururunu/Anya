@@ -23,6 +23,8 @@ pub struct ImageGenSendOptions {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatSendRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_profile: Option<crate::core::runtime::request::LocalProfile>,
     #[serde(default)]
     pub resume_message_id: Option<String>,
     /// Set by the local desktop dispatcher when it dequeues an authenticated phone request.
@@ -56,6 +58,7 @@ pub struct ChatSendRequest {
 /// Optional per-send settings that override global settings for one conversation.
 #[derive(Debug, Clone, Default)]
 pub struct ChatSendOverrides {
+    pub local_profile: Option<crate::core::runtime::request::LocalProfile>,
     pub resume_message_id: Option<String>,
     pub scheduled: bool,
     pub captured_context: Option<crate::core::runtime::RequestContext>,
@@ -69,6 +72,7 @@ pub struct ChatSendOverrides {
 impl ChatSendOverrides {
     pub fn from_request(request: &ChatSendRequest) -> Self {
         Self {
+            local_profile: request.local_profile.clone(),
             resume_message_id: request.resume_message_id.clone(),
             scheduled: false,
             captured_context: request.captured_context.clone(),

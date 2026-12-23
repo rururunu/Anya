@@ -142,13 +142,13 @@ pub async fn mine_failure_candidates(
     })
 }
 
-/// Write a reviewable Markdown report under `.anya/candidates/` (does not install skills).
+/// Write a reviewable Markdown report in the application data directory (does not install skills).
 pub fn write_candidate_report(
     workspace: &Path,
     report: &FailureCandidateReport,
 ) -> Result<PathBuf, String> {
-    let dir = workspace.join(".anya").join("candidates");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = crate::core::tools::artifacts::workspace_dir(workspace, "candidates")
+        .map_err(|e| e.to_string())?;
     let path = dir.join(format!("failures-{}.md", report.generated_at_ms));
     let mut body = String::from(
         "# Failure → Rule/Skill candidates\n\nHuman review required. Nothing below is auto-installed.\n\n",
@@ -167,7 +167,7 @@ pub fn write_candidate_report(
     if report.candidates.is_empty() {
         body.push_str("_No recurring failures above threshold._\n");
     }
-    std::fs::write(&path, body).map_err(|e| e.to_string())?;
+    crate::core::tools::file_io::atomic_write(&path, body).map_err(|e| e.to_string())?;
     Ok(path)
 }
 

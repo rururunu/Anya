@@ -156,22 +156,138 @@ const MAX_UNTRACKED_FILES: usize = 40;
 const MAX_DIFF_CHARS: usize = 1_500_000;
 
 #[tauri::command]
-pub fn working_tree_diff(state: State<'_, AppState>) -> Result<String, String> {
+pub async fn preview_office_change(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    path: String,
+    original: bool,
+    offset: usize,
+) -> Result<serde_json::Value, String> {
+    use crate::core::runtime_components::Component;
+    use crate::core::tools::skills::office_runtime as office;
+    if office::disabled_marker(&app)
+        .map_err(|e| e.to_string())?
+        .exists()
+    {
+        return Err("Office is disabled".into());
+    }
+    let root = state
+        .core
+        .workspaces()
+        .current()
+        .ok_or("No workspace")?
+        .root;
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = root.join(&path);
+        let relative = file.strip_prefix(&root).map_err(|_| "Outside workspace")?;
+        if !office::is_office_document(relative)
+            || relative
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err("Invalid Office file".into());
+        }
+        let dir = Component::Office
+            .installed()
+            .ok_or("Install Office in Settings")?;
+        let deno = Component::Deno
+            .installed()
+            .ok_or("Install Deno in Settings")?;
+        let temp;
+        let input = if original {
+            let name = relative.to_string_lossy().replace('\\', "/");
+            let object = format!("HEAD:./{name}");
+            let size = git_output(&root, &["cat-file", "-s", &object])?;
+            if size.trim().parse::<u64>().unwrap_or(u64::MAX) > 128 * 1024 * 1024 {
+                return Err("Office file exceeds 128 MiB".into());
+            }
+            temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let target = temp
+                .path()
+                .join(relative.file_name().ok_or("Missing filename")?);
+            let mut git = Command::new("git");
+            prepare_command(&mut git);
+            let output = std::fs::File::create(&target).map_err(|e| e.to_string())?;
+            if !git
+                .current_dir(&root)
+                .args(["cat-file", "blob", &object])
+                .stdout(output)
+                .status()
+                .map_err(|e| e.to_string())?
+                .success()
+            {
+                return Err("Cannot read HEAD".into());
+            }
+            target
+        } else {
+            let saved = file.canonicalize().map_err(|e| e.to_string())?;
+            if !saved.starts_with(root.canonicalize().map_err(|e| e.to_string())?)
+                || !saved.is_file()
+                || !office::is_office_document(&saved)
+            {
+                return Err("Invalid saved file".into());
+            }
+            saved
+        };
+        let result = office::read_snapshot(
+            &dir,
+            &deno,
+            &input,
+            &serde_json::json!({"offset":offset,"limit":80}),
+            || false,
+        )
+        .map_err(|e| e.to_string())?;
+        serde_json::from_str(&result).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn working_tree_diff(
+    state: State<'_, AppState>,
+    untracked_paths: Option<Vec<String>>,
+) -> Result<(String, String), String> {
     let Some(workspace) = state.core.workspaces().current() else {
-        return Ok(String::new());
+        return Ok((String::new(), String::new()));
     };
-    working_tree_diff_at(Path::new(&workspace.root))
+    filtered_working_tree_diff(Path::new(&workspace.root), untracked_paths.as_deref())
 }
 
 /** Unified + untracked diff for a workspace root (also used by Companion RPC). */
 pub fn working_tree_diff_at(root: &Path) -> Result<String, String> {
+    filtered_working_tree_diff(root, None).map(|(tracked, untracked)| tracked + &untracked)
+}
+
+fn filtered_working_tree_diff(
+    root: &Path,
+    untracked_paths: Option<&[String]>,
+) -> Result<(String, String), String> {
     if git_output(root, &["rev-parse", "--is-inside-work-tree"]).is_err() {
-        return Ok(String::new());
+        return Ok((String::new(), String::new()));
     }
     let mut diff = git_output(root, &["diff", "HEAD"]).or_else(|_| git_output(root, &["diff"]))?;
-    if let Ok(untracked) = git_output(root, &["ls-files", "--others", "--exclude-standard"]) {
+    // Preserve Git provenance even for staged additions, whose patch also says "new file".
+    let tracked_len = diff.len();
+    let key = |path: &str| {
+        let relative = path.replace('\\', "/");
+        if cfg!(windows) {
+            relative.to_lowercase()
+        } else {
+            relative
+        }
+    };
+    let preferred: std::collections::HashSet<_> = untracked_paths
+        .unwrap_or_default()
+        .iter()
+        .map(|p| key(p))
+        .collect();
+    if let Ok(untracked) = git_output(root, &["ls-files", "--others", "--exclude-standard", "-z"]) {
         let mut added = 0;
-        for path in untracked.lines().filter(|line| !line.is_empty()) {
+        for path in untracked.split('\0').filter(|line| !line.is_empty()) {
+            if untracked_paths.is_some() && !preferred.contains(&key(path)) {
+                continue;
+            }
             if added >= MAX_UNTRACKED_FILES || diff.len() >= MAX_DIFF_CHARS {
                 break;
             }
@@ -186,9 +302,14 @@ pub fn working_tree_diff_at(root: &Path) -> Result<String, String> {
         }
     }
     if diff.len() > MAX_DIFF_CHARS {
-        diff.truncate(MAX_DIFF_CHARS);
+        let mut end = MAX_DIFF_CHARS;
+        while !diff.is_char_boundary(end) {
+            end -= 1;
+        }
+        diff.truncate(end);
     }
-    Ok(diff)
+    let untracked = diff.split_off(tracked_len.min(diff.len()));
+    Ok((diff, untracked))
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
@@ -210,6 +331,11 @@ fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
 fn untracked_file_diff(root: &Path, path: &str) -> Option<String> {
     let file = root.join(path);
     let meta = file.metadata().ok()?;
+    if meta.is_file() && crate::core::tools::skills::office_runtime::is_office_document(&file) {
+        return Some(format!(
+            "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n"
+        ));
+    }
     if !meta.is_file() || meta.len() > MAX_UNTRACKED_BYTES {
         return None;
     }

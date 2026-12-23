@@ -229,7 +229,6 @@ impl ChatService {
             assistant_message: assistant_message.clone(),
         });
 
-        // Memory recall may use `reqwest::blocking` — must not run on a tokio worker.
         let recall_text =
             super::super::selection::visible_user_text(&user_message.content).to_string();
         let recall_text_for_rules = recall_text.clone();
@@ -254,13 +253,11 @@ impl ChatService {
             .workspace
             .as_ref()
             .map(|workspace| std::path::PathBuf::from(&workspace.root));
-        let recall_session_id = session_id.clone();
         let task_rules_result = tauri::async_runtime::spawn_blocking(move || {
             crate::core::rules::RuleEngine::prepare_task(
                 &recall_text_for_rules,
                 workspace_root.as_deref(),
-                is_new_session,
-                &recall_session_id,
+                &Default::default(),
             )
         })
         .await;
@@ -281,7 +278,6 @@ impl ChatService {
                 return Err(ChatError::Provider(error.to_string()));
             }
         };
-        let _memory_decision = task_rules.memory_decision;
 
         let mut history = self.conversation.messages(&session_id);
         // Tool cards aren't normally included in the model transcript. Supply a
@@ -481,13 +477,25 @@ impl ChatService {
             "{}\nContinue the unfinished task from saved progress. Verify uncertain outcomes before retrying, avoid repeated actions, and preserve the original constraints and approvals.",
             task_rules.preferred_resources.as_deref().unwrap_or_default()
         ));
+        if origin == RequestOrigin::Desktop && chat_mode == ChatMode::Agent {
+            context.local_profile = overrides.local_profile;
+        }
+        let profile = context.local_profile.as_ref()
+            .and_then(|profile| profile.for_query(&recall_text));
+        let usage_hint = (origin == RequestOrigin::Desktop && chat_mode == ChatMode::Agent
+            && crate::core::tools::memory::is_usage_query(&recall_text))
+            .then_some("For personal usage totals, call get_token_usage for the requested period. Never rely on historical totals.");
+        let personal = match (profile, usage_hint) {
+            (Some(profile), Some(hint)) => Some(format!("{profile}\n{hint}")),
+            (profile, hint) => profile.or_else(|| hint.map(str::to_owned)),
+        };
         let mut request = build_prompt(PromptBuildInput {
             request_id: &assistant_message.id,
             session_id: &session_id,
             history: &compact.messages,
             context: &context,
             project_rules: task_rules.project_rules.as_deref(),
-            recalled_memories: task_rules.recalled_memories.as_deref(),
+            recalled_memories: personal.as_deref(),
             preferred_resources: resume_context
                 .as_deref()
                 .or(task_rules.preferred_resources.as_deref()),

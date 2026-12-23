@@ -5,28 +5,48 @@
       :key="file.id"
       :ref="(el) => registerArticle(file.id, el)"
       class="split-file"
+      :data-collapsed="collapsed.has(file.path)"
       :class="{ active: file.id === activeId }"
       :data-change-id="file.id"
     >
-      <header class="split-file-head">
-        <img
-          v-if="file.language.icon"
-          class="split-file-icon"
-          :src="file.language.icon"
-          alt=""
-          aria-hidden="true"
-        />
-        <span v-else class="split-file-icon fallback" aria-hidden="true">
-          {{ file.language.badge }}
-        </span>
-        <strong class="split-file-path" :title="file.path">{{ file.displayPath }}</strong>
-        <span class="split-file-stats">
-          <span class="added">+{{ file.added }}</span>
-          <span class="removed">-{{ file.removed }}</span>
-        </span>
-      </header>
+      <div class="file-header">
+        <button
+          type="button"
+          class="split-file-head"
+          :aria-expanded="!collapsed.has(file.path)"
+          @click="toggleFile(file.path)"
+        >
+          <img
+            v-if="file.language.icon"
+            class="split-file-icon"
+            :src="file.language.icon"
+            alt=""
+            aria-hidden="true"
+          />
+          <span v-else class="split-file-icon fallback" aria-hidden="true">
+            {{ file.language.badge }}
+          </span>
+          <strong class="split-file-path" :title="file.path">
+            <span>{{ file.displayPath.slice(0, file.displayPath.lastIndexOf("/") + 1) }}</span>
+            <b>{{ file.displayPath.slice(file.displayPath.lastIndexOf("/") + 1) }}</b>
+          </strong>
+          <ChevronDown class="fold" :size="14" />
+          <span class="split-file-stats">
+            <span class="added">+{{ file.added }}</span>
+            <span class="removed">-{{ file.removed }}</span>
+          </span>
+        </button>
+        <div v-if="$slots.actions" class="row-actions">
+          <slot
+            name="actions"
+            :file="file"
+            :collapsed="collapsed.has(file.path)"
+            :toggle="() => toggleFile(file.path)"
+          />
+        </div>
+      </div>
       <CodeDiffEditor
-        v-if="mountedIds.has(file.id)"
+        v-if="!collapsed.has(file.path) && mountedIds.has(file.id)"
         :old-text="file.oldText"
         :new-text="file.newText"
         :unified-diff="file.diff"
@@ -34,12 +54,18 @@
         :wrap-lines="wrapLines"
         :view-mode="viewMode"
       />
-      <div v-else class="split-file-pending" :style="{ height: `${placeholderHeight(file)}px` }" />
+      <div
+        v-else-if="!collapsed.has(file.path)"
+        class="split-file-pending"
+        :style="{ height: `${placeholderHeight(file)}px` }"
+      />
     </article>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
+import { ChevronDown } from "@lucide/vue";
 import {
   nextTick,
   onBeforeUnmount,
@@ -52,6 +78,11 @@ import CodeDiffEditor from "@/components/chat/CodeDiffEditor.vue";
 import type { CodeChangeEntry } from "@/services/chat/codeChanges";
 import type { CodeLanguageInfo } from "@/services/chat/codeLanguage";
 
+const collapsed = ref(new Set<string>());
+function toggleFile(path: string) {
+  if (collapsed.value.has(path)) collapsed.value.delete(path);
+  else collapsed.value.add(path);
+}
 type SplitDiffFile = CodeChangeEntry & {
   language: CodeLanguageInfo;
   displayPath: string;
@@ -156,7 +187,7 @@ function nextChange(): string {
     const file = props.files[index];
     if (!file) continue;
 
-    if (!mountedIds.value.has(file.id)) {
+    if (collapsed.value.delete(file.path) || !mountedIds.value.has(file.id)) {
       mount(file.id);
       cursorFile = index;
       cursorHunk = 0;
@@ -190,12 +221,23 @@ function nextChange(): string {
 
 /** Scroll the stacked file block to the top of the pane. */
 function scrollToFile(id: string) {
+  const file = props.files.find((f) => f.id === id);
+  if (file) collapsed.value.delete(file.path);
   root.value
     ?.querySelector<HTMLElement>(`[data-change-id="${CSS.escape(id)}"]`)
     ?.scrollIntoView({ block: "start" });
 }
 
-defineExpose({ nextChange, scrollToFile });
+const allCollapsed = computed(
+  () => props.files.length > 0 && props.files.every((file) => collapsed.value.has(file.path)),
+);
+function toggleAll() {
+  collapsed.value = allCollapsed.value
+    ? new Set<string>()
+    : new Set(props.files.map((file) => file.path));
+}
+
+defineExpose({ allCollapsed, toggleAll, nextChange, scrollToFile });
 
 watch(
   () => props.files,
@@ -266,25 +308,47 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
 }
-.split-file + .split-file {
-  margin-top: 10px;
+
+.file-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--peek-list-bg, var(--peek-bg));
 }
-.split-file.active .split-file-head {
-  background: color-mix(in srgb, var(--peek-text) 6%, var(--peek-surface));
+.file-header:has(details[open]) {
+  z-index: 4;
+}
+.split-file[data-collapsed="true"] .file-header {
+  position: relative;
+  background: transparent;
+}
+.split-file[data-collapsed="true"] .fold {
+  transform: rotate(-90deg);
 }
 .split-file-head {
-  position: sticky;
+  position: relative;
   top: 0;
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
-  margin: 0 6px;
-  padding: 2px 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--peek-text) 8%, transparent);
-  background: color-mix(in srgb, var(--peek-surface) 92%, transparent);
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  padding: 0 14px;
+  min-height: 40px;
+  color: var(--peek-text);
+  background: var(--peek-list-bg, var(--peek-bg));
+  border-block: 1px solid var(--peek-border);
 }
+.split-file-head:hover {
+  background: color-mix(in srgb, var(--peek-text) 4%, var(--peek-surface));
+}
+.fold {
+  flex: none;
+  color: var(--peek-muted);
+}
+
 .split-file-icon {
   flex: none;
   width: 15px;
@@ -299,27 +363,40 @@ onBeforeUnmount(() => {
   color: var(--peek-muted);
   font: 700 8px/1 var(--font-mono);
 }
+
 .split-file-path {
-  flex: 1;
+  display: flex;
   min-width: 0;
-  overflow: hidden;
-  font-size: 11px;
-  font-weight: 600;
-  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 400;
   white-space: nowrap;
 }
+.split-file-path span,
+.split-file-path b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.split-file-path span {
+  color: var(--peek-muted);
+}
+.split-file-path b {
+  flex: none;
+  max-width: 100%;
+  font-weight: 500;
+}
 .split-file-stats {
+  margin-left: auto;
   flex: none;
   display: inline-flex;
   gap: 6px;
-  font: 600 10px/1 var(--font-mono);
+  font: 500 12px/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .added {
-  color: #4ade80;
+  color: color-mix(in srgb, #16af54 80%, var(--peek-text));
 }
 .removed {
-  color: #fb7185;
+  color: color-mix(in srgb, #ef4242 85%, var(--peek-text));
 }
 .diff-stack :deep(.code-diff-editor) {
   flex: none;
@@ -332,12 +409,81 @@ onBeforeUnmount(() => {
   height: auto;
   overflow: visible;
 }
-.diff-stack :deep(.code-diff-editor.is-unified .cm-scroller) {
-  overflow: visible;
-}
 .split-file-pending {
   margin: 0 6px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--peek-text) 4%, transparent);
+}
+.diff-stack :deep(.code-diff-editor.is-unified .cm-scroller) {
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: auto;
+}
+.diff-stack :deep(.unified-editor) {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.split-file[data-collapsed="true"] {
+  flex: none;
+  min-height: 0;
+}
+.split-file[data-collapsed="true"] .split-file-head {
+  position: static;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px 0 16px;
+  gap: 9px;
+  border-top: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--peek-text) 9%, transparent);
+  background: transparent;
+  border-radius: 0;
+}
+.split-file[data-collapsed="true"]:first-child .split-file-head {
+  border-top: 1px solid color-mix(in srgb, var(--peek-text) 9%, transparent);
+}
+.split-file[data-collapsed="true"] .split-file-head:hover {
+  background: color-mix(in srgb, var(--peek-text) 3%, transparent);
+}
+.split-file[data-collapsed="true"] .split-file-path b {
+  font-weight: 400;
+}
+.split-file[data-collapsed="true"] .split-file-path span {
+  color: color-mix(in srgb, var(--peek-text) 52%, transparent);
+}
+.split-file[data-collapsed="true"] .split-file-stats {
+  font: 400 13px/1.4 var(--peek-font-sans, sans-serif);
+  gap: 4px;
+}
+
+.split-file[data-collapsed="true"] {
+  position: relative;
+}
+.split-file:has(.row-actions) .split-file-head {
+  padding-right: 56px;
+}
+.row-actions {
+  z-index: 3;
+  position: absolute;
+  right: 5px;
+  top: 7px;
+  display: flex;
+  color: var(--peek-muted);
+}
+.row-actions :deep(> button),
+.row-actions :deep(summary) {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  list-style: none;
+}
+.row-actions :deep(summary:hover),
+.row-actions :deep(> button:hover) {
+  background: var(--peek-hover-bg);
+  color: var(--peek-text);
 }
 </style>

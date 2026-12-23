@@ -1,9 +1,8 @@
 <script setup lang="ts">
 /**
  * User-bubble thumbnail. Chat history stores desktop paths as `path:…`; those are not
- * valid <img src> values, and convertFileSrc only covers a narrow assetProtocol scope
- * (`$APPDATA/generated/**`). Companion uploads live under companion-inbox / workspace
- * `.anya/uploads`, so local paths are loaded via plugin-fs → data URL.
+ * valid <img src> values. Load local paths, including files in the session's
+ * companion inbox, via plugin-fs as data URLs.
  */
 import { useResolvedChatImageSrc } from "@/composables/chat/useResolvedChatImageSrc";
 import { toRef } from "vue";

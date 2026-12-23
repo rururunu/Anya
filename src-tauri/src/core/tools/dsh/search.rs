@@ -155,9 +155,7 @@ fn relative(ctx: &ToolContext, raw: &str) -> String {
     crate::core::tools::rg::display_hit_path(&ctx.workspace_root, std::path::Path::new(raw))
 }
 fn spill(ctx: &ToolContext, content: &str, label: &str) -> Result<String, ToolError> {
-    let raw = format!(".anya/dsh-output/{}.txt", uuid::Uuid::new_v4());
-    let path = super::files::path(ctx, &raw, true, "grep")?;
-    crate::core::tools::file_io::atomic_write(&path, content)?;
+    let path = crate::core::tools::artifacts::save(ctx.root_session_id(), "search", "txt", content)?;
     Ok(format!(
         "{label} {}. Use read to retrieve it.",
         path.display()

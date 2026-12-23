@@ -17,7 +17,14 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Compartment, EditorState, RangeSetBuilder, type Extension } from "@codemirror/state";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { Decoration, EditorView, keymap, lineNumbers } from "@codemirror/view";
+import {
+  Decoration,
+  EditorView,
+  keymap,
+  lineNumbers,
+  GutterMarker,
+  gutterLineClass,
+} from "@codemirror/view";
 import { defaultKeymap } from "@codemirror/commands";
 import { tags } from "@lezer/highlight";
 import SplitDiffView from "@/components/chat/SplitDiffView.vue";
@@ -202,19 +209,27 @@ function displayLine(line: CodeDiffLine | null | undefined): DisplayLine {
     : { text: "" };
 }
 
+class DiffGutter extends GutterMarker {
+  constructor(readonly elementClass: string) {
+    super();
+  }
+}
 function lineClasses(lines: DisplayLine[]): Extension {
+  const gutters = new RangeSetBuilder<GutterMarker>();
   const builder = new RangeSetBuilder<Decoration>();
   let position = 0;
   for (const line of lines) {
-    if (line.kind)
+    if (line.kind) {
+      gutters.add(position, position, new DiffGutter("diff-" + line.kind));
       builder.add(
         position,
         position,
         Decoration.line({ attributes: { class: `diff-${line.kind}` } }),
       );
+    }
     position += line.text.length + 1;
   }
-  return EditorView.decorations.of(builder.finish());
+  return [EditorView.decorations.of(builder.finish()), gutterLineClass.of(gutters.finish())];
 }
 
 function inlineMarks(lines: DisplayLine[]): Extension {
@@ -392,10 +407,11 @@ const diffTheme = EditorView.theme({
     maxHeight: "100%",
     fontFamily: "var(--font-mono)",
     fontSize: "12px",
+    fontWeight: "400",
     lineHeight: "1.65",
   },
   ".cm-content": {
-    padding: "0 0 18px",
+    padding: "0 0 6px",
     minHeight: "100%",
     caretColor: "transparent",
     color: "var(--peek-code-fg, var(--peek-text))",
@@ -403,36 +419,44 @@ const diffTheme = EditorView.theme({
   ".cm-line": { padding: "0 12px", minHeight: "20px" },
   ".cm-gutters": {
     border: "0",
-    backgroundColor: "color-mix(in srgb, var(--peek-text) 1.8%, transparent)",
+    backgroundColor: "var(--peek-list-bg,var(--peek-surface))",
     color: "var(--peek-code-muted, var(--peek-faint))",
   },
-  ".cm-gutterElement": { padding: "0 8px 0 4px", minWidth: "36px" },
+  ".cm-gutterElement": { padding: "0 8px 0 4px", minWidth: "46px" },
   ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "transparent" },
   ".cm-selectionBackground, ::selection": {
     backgroundColor: "var(--peek-code-selection, var(--peek-list-active)) !important",
   },
-  ".cm-line.diff-addition": {
-    backgroundColor: "color-mix(in srgb, #2ea043 16%, transparent)",
+  ".cm-line.diff-addition, .cm-gutterElement.diff-addition": {
+    backgroundColor: "color-mix(in srgb, #2ea043 12%, transparent)",
+  },
+  ".cm-gutterElement.diff-addition": {
+    color: "color-mix(in srgb,#2ea043 80%,var(--peek-text))",
     boxShadow: "inset 3px 0 0 #2ea043",
   },
-  ".cm-line.diff-deletion": {
-    backgroundColor: "color-mix(in srgb, #f85149 15%, transparent)",
+  ".cm-line.diff-deletion, .cm-gutterElement.diff-deletion": {
+    backgroundColor: "color-mix(in srgb, #f85149 11%, transparent)",
+  },
+  ".cm-gutterElement.diff-deletion": {
+    color: "color-mix(in srgb,#f85149 80%,var(--peek-text))",
     boxShadow: "inset 3px 0 0 #f85149",
   },
-  ".cm-line.diff-skip": {
+  ".cm-line.diff-skip, .cm-gutterElement.diff-skip": {
+    paddingBlock: "5px",
+    "& span": { color: "inherit !important", fontStyle: "normal !important" },
     backgroundColor: "color-mix(in srgb, var(--peek-text) 4%, transparent)",
     color: "var(--peek-muted)",
-    fontStyle: "italic",
+    fontStyle: "normal",
     boxShadow: "inset 0 1px 0 color-mix(in srgb, var(--peek-text) 8%, transparent)",
   },
   ".diff-inline": {
     borderRadius: "2px",
   },
   ".cm-line.diff-addition .diff-inline": {
-    backgroundColor: "color-mix(in srgb, #2ea043 38%, transparent)",
+    backgroundColor: "color-mix(in srgb, #2ea043 24%, transparent)",
   },
   ".cm-line.diff-deletion .diff-inline": {
-    backgroundColor: "color-mix(in srgb, #f85149 36%, transparent)",
+    backgroundColor: "color-mix(in srgb, #f85149 23%, transparent)",
   },
 });
 </script>

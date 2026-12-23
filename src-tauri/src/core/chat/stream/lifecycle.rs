@@ -145,12 +145,7 @@ impl StreamManager {
                 cancelled: Arc::clone(&cancelled),
             };
 
-            let fast_mode = app_handle
-                .as_ref()
-                .and_then(|app| crate::services::settings_store::get_settings(app).ok())
-                .is_some_and(|settings| settings.fast_mode);
             let runner = AgentRunner::new(accounting_provider, tools)
-                .with_fast_mode(fast_mode)
                 .with_max_turn_tokens(max_turn_tokens);
             let agent_task = async_runtime::spawn({
                 let request = request.clone();

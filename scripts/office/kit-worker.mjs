@@ -26,6 +26,7 @@ try {
         inputPath: input.input,
         outputDir: input.images,
         dpi: 110,
+        pages: input.pages ?? "all",
       },
       controller.signal,
     );

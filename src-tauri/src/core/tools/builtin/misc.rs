@@ -226,7 +226,7 @@ impl Tool for SearchCodebaseTool {
         "search_codebase"
     }
     fn description(&self) -> &str {
-        "Search the workspace index for symbols, file paths, decision docs (AGENTS.md / ADR), and full-text content chunks. Prefer this over mem0 for codebase knowledge. Builds/refreshes the index on use."
+        "Search the workspace index for symbols, file paths, decision docs (AGENTS.md / ADR), and full-text content chunks. Prefer this over cross-chat memory for codebase knowledge. Builds/refreshes the index on use."
     }
     fn parameters_schema(&self) -> Value {
         json!({
@@ -279,7 +279,7 @@ impl Tool for RebuildCodebaseIndexTool {
         "rebuild_codebase_index"
     }
     fn description(&self) -> &str {
-        "Rebuild the workspace symbol/path index under .anya/index. Use after large refactors when search_codebase looks stale."
+        "Rebuild the workspace symbol/path index in local application data. Use after large refactors when search_codebase looks stale."
     }
     fn parameters_schema(&self) -> Value {
         json!({ "type": "object", "properties": {} })
@@ -288,7 +288,7 @@ impl Tool for RebuildCodebaseIndexTool {
         let index = crate::core::tools::workspace_index::WorkspaceIndex::open(&ctx.workspace_root)
             .map_err(ToolError::new)?;
         let count = index.rebuild().map_err(ToolError::new)?;
-        Ok(format!("indexed {count} records into .anya/index"))
+        Ok(format!("indexed {count} records in local application data"))
     }
 }
 
@@ -305,7 +305,7 @@ impl Tool for ShareToCompanionTool {
 the paired phone shows a card and downloads original bytes only after the user taps it. \
 Call once per file (icons, SVGs, images, PDFs, docs, zip, etc.). ALWAYS pass the source file path itself — \
 never invent a substitute HTML/preview page, collage, or wrapper. Prefer workspace-relative paths; \
-absolute paths outside the workspace are copied into .anya/shared/ first. For a running local web app, \
+absolute paths outside the workspace are copied into the session inbox first. For a running local web app, \
 use share_preview_url instead."
     }
     fn parameters_schema(&self) -> Value {
@@ -538,8 +538,7 @@ fn prepare_share_path(
         // resolve_path_candidate when absolute; re-check raw absolute.
         let absolute = std::path::PathBuf::from(raw);
         if absolute.is_absolute() && absolute.is_file() {
-            let (share_root, workspace_id) = resolve_share_workspace(ctx)?;
-            return copy_into_shared(share_root, workspace_id, &absolute);
+            return copy_into_shared(ctx, &absolute);
         }
         return Err(ToolError::new(format!("path is not a file: {raw}")));
     }
@@ -563,29 +562,26 @@ fn prepare_share_path(
         return Ok((rel, source_norm, workspace_id));
     }
 
-    copy_into_shared(share_root, workspace_id, &source_norm)
+    copy_into_shared(ctx, &source_norm)
 }
 
 fn copy_into_shared(
-    share_root: std::path::PathBuf,
-    workspace_id: Option<String>,
+    ctx: &ToolContext,
     source: &std::path::Path,
 ) -> Result<(String, std::path::PathBuf, Option<String>), ToolError> {
-    let id = uuid::Uuid::new_v4();
-    let shared_dir = share_root.join(".anya").join("shared").join(id.to_string());
-    std::fs::create_dir_all(&shared_dir).map_err(|e| ToolError::new(e.to_string()))?;
+    let app = ctx.app_handle.as_ref().ok_or_else(|| ToolError::new("No session inbox available"))?;
+    let root = crate::core::remote::session_asset_dir(app, ctx.root_session_id(), "shared")
+        .map_err(ToolError::new)?;
+    std::fs::create_dir_all(&root)?;
+    let shared_dir = root.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&shared_dir)?;
     let file_name = source
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "shared.bin".into());
     let dest = shared_dir.join(&file_name);
     std::fs::copy(source, &dest).map_err(|e| ToolError::new(e.to_string()))?;
-    let path = if workspace_id.is_some() {
-        format!(".anya/shared/{id}/{file_name}")
-    } else {
-        dest.to_string_lossy().into_owned()
-    };
-    Ok((path, dest, workspace_id))
+    Ok((dest.to_string_lossy().into_owned(), dest, None))
 }
 
 fn guess_share_mime(path: &std::path::Path) -> String {

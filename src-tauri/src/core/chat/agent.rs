@@ -29,7 +29,6 @@ use super::agent_loop::types::{estimate_request_tokens, non_empty, now_millis};
 pub struct AgentRunner {
     provider: Arc<dyn AIProvider>,
     tools: Arc<ToolManager>,
-    fast_mode: bool,
     max_steps: u32,
     max_turn_tokens: usize,
     tool_output_max_chars: usize,
@@ -41,16 +40,10 @@ impl AgentRunner {
         Self {
             provider,
             tools,
-            fast_mode: false,
             max_steps: DEFAULT_MAX_STEPS,
             max_turn_tokens: DEFAULT_MAX_TURN_TOKENS,
             tool_output_max_chars: TOOL_OUTPUT_MAX_CHARS,
         }
-    }
-
-    pub fn with_fast_mode(mut self, enabled: bool) -> Self {
-        self.fast_mode = enabled;
-        self
     }
 
     /// Override the per-turn token budget used for soft truncation.
@@ -76,7 +69,6 @@ impl AgentRunner {
         Self {
             provider,
             tools,
-            fast_mode: false,
             max_steps,
             max_turn_tokens,
             tool_output_max_chars,
@@ -108,7 +100,6 @@ impl AgentRunner {
             let adapted = Self {
                 provider: Arc::clone(&self.provider),
                 tools: Arc::new(self.tools.dsh_contract()),
-                fast_mode: self.fast_mode,
                 max_steps: self.max_steps,
                 max_turn_tokens: self.max_turn_tokens,
                 tool_output_max_chars: self.tool_output_max_chars,
@@ -232,6 +223,14 @@ impl AgentRunner {
         let mut frozen_tools: Option<std::sync::Arc<[serde_json::Value]>> = None;
 
         let base_tool_ctx = tool_ctx;
+        let mut instruction_root = base_tool_ctx.request_context.workspace.as_ref()
+            .map(|_| base_tool_ctx.workspace_root.clone());
+        let mut instruction_dirs = if instruction_root.is_some() && base_tool_ctx.subagent_id.is_none() {
+            base_tool_ctx.conversation.instruction_dirs(&request.session_id)
+        } else {
+            Default::default()
+        };
+        let mut refresh_rules = !instruction_dirs.is_empty() || base_tool_ctx.subagent_id.is_some();
         let mut delegations = super::agent_loop::tools::Delegations::default();
         let mut completed = Vec::new();
         let mut waiting = false;
@@ -289,6 +288,20 @@ impl AgentRunner {
                 );
                 message.id = "permission-policy".into();
                 request.messages.insert(0, message);
+            }
+            let cwd = tool_ctx.request_context.workspace.as_ref().map(|_| tool_ctx.workspace_root.clone());
+            if refresh_rules || instruction_root != cwd || !tool_executor.instruction_dirs.is_empty() {
+                refresh_rules = false;
+                instruction_root = cwd.clone();
+                instruction_dirs.extend(tool_executor.instruction_dirs.drain(..));
+                let dirs = instruction_dirs.clone();
+                let rules = tauri::async_runtime::spawn_blocking(move || {
+                    crate::core::rules::instructions::load(cwd.as_deref(), &dirs)
+                }).await.map_err(|error| ProviderError::message(error.to_string()))?;
+                if crate::core::rules::instructions::replace_rules(&mut request.messages, &request.session_id, rules) {
+                    user_msg_index = request.messages.iter().rposition(|m| m.role == Role::User);
+                    used_tokens = estimate_request_tokens(&request);
+                }
             }
             if cancelled.load(Ordering::Relaxed) {
                 return Err(ProviderError::cancelled());
@@ -819,10 +832,7 @@ impl AgentRunner {
             }
             let (turn_tx, turn_rx) = mpsc::channel(64);
             let provider = Arc::clone(&self.provider);
-            let mut turn_request = request.clone();
-            if self.fast_mode {
-                super::agent_loop::fast::prepare(&mut turn_request.messages);
-            }
+            let turn_request = request.clone();
             let provider_task =
                 tauri::async_runtime::spawn(
                     async move { provider.stream(turn_request, turn_tx).await },

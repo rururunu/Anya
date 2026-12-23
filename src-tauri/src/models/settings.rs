@@ -490,8 +490,6 @@ pub struct AppSettings {
     pub chat_page_style: ChatPageStyle,
     #[serde(default)]
     pub overlay_page_style: ChatPageStyle,
-    #[serde(default)]
-    pub fast_mode: bool,
     /// Use the dsh prompt and tools for DeepSeek models.
     #[serde(default = "default_true")]
     pub deepseek_dsh_enabled: bool,
@@ -685,7 +683,6 @@ pub struct AppSettingsPatch {
     pub agent_work_display: Option<AgentWorkDisplay>,
     pub chat_page_style: Option<ChatPageStyle>,
     pub overlay_page_style: Option<ChatPageStyle>,
-    pub fast_mode: Option<bool>,
     pub deepseek_dsh_enabled: Option<bool>,
     pub multi_model_collaboration: Option<bool>,
     pub collaboration_models: Option<Vec<String>>,
@@ -764,7 +761,6 @@ impl Default for AppSettings {
             agent_work_display: AgentWorkDisplay::default(),
             chat_page_style: ChatPageStyle::default(),
             overlay_page_style: ChatPageStyle::Chat,
-            fast_mode: false,
             deepseek_dsh_enabled: true,
             multi_model_collaboration: false,
             collaboration_models: Vec::new(),
@@ -976,7 +972,6 @@ impl AppSettings {
             agent_work_display: patch.agent_work_display.unwrap_or(self.agent_work_display),
             chat_page_style: patch.chat_page_style.unwrap_or(self.chat_page_style),
             overlay_page_style: patch.overlay_page_style.unwrap_or(self.overlay_page_style),
-            fast_mode: patch.fast_mode.unwrap_or(self.fast_mode),
             deepseek_dsh_enabled: patch
                 .deepseek_dsh_enabled
                 .unwrap_or(self.deepseek_dsh_enabled),
@@ -1071,6 +1066,16 @@ impl AppSettings {
 #[cfg(test)]
 mod tests {
     use super::{AppSettings, AppSettingsPatch, ChatPageStyle, ColorScheme};
+
+    #[test]
+    fn retired_speed_setting_is_ignored_on_load() {
+        let mut saved = serde_json::to_value(AppSettings::default()).unwrap();
+        saved["fastMode"] = serde_json::json!(true);
+        saved["deepseekDshEnabled"] = serde_json::json!(false);
+        let settings: AppSettings = serde_json::from_value(saved).unwrap();
+        assert!(!settings.deepseek_dsh_enabled);
+        assert!(serde_json::to_value(settings).unwrap().get("fastMode").is_none());
+    }
 
     #[test]
     fn cleared_shortcuts_survive_reload() {

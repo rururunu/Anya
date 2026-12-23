@@ -417,6 +417,9 @@ mod tests {
         fn description(&self) -> &str {
             "Echo a value."
         }
+        fn read_only(&self) -> bool {
+            true
+        }
         fn parameters_schema(&self) -> Value {
             serde_json::json!({ "type": "object" })
         }

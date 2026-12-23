@@ -153,7 +153,6 @@ fn save_images(
 
     let durable_dir = durable_output_dir(&app)?;
     std::fs::create_dir_all(&durable_dir).map_err(|e| ToolError::new(e.to_string()))?;
-    let workspace_dir = context.and_then(workspace_output_dir);
 
     let size_norm = &request.size;
     let quality_norm = &request.quality;
@@ -188,18 +187,6 @@ fn save_images(
         std::fs::write(&durable_path, &image.bytes)
             .map_err(|e| ToolError::new(format!("failed to save image: {e}")))?;
         let display = durable_path.display().to_string();
-        if let Some(workspace_dir) = workspace_dir.as_ref() {
-            if let Err(error) = std::fs::create_dir_all(workspace_dir)
-                .and_then(|_| std::fs::copy(&durable_path, workspace_dir.join(&file_name)))
-            {
-                tracing::warn!("could not copy generated image into workspace: {error}");
-            } else {
-                lines.push(format!(
-                    "Workspace copy: {}",
-                    workspace_dir.join(&file_name).display()
-                ));
-            }
-        }
         if let Some(ctx) = phone {
             ctx.ensure_not_cancelled()?;
             let result = app
@@ -380,17 +367,6 @@ fn durable_output_dir(app: &tauri::AppHandle) -> Result<PathBuf, ToolError> {
     Ok(root.join("generated"))
 }
 
-fn workspace_output_dir(ctx: &ToolContext) -> Option<PathBuf> {
-    if ctx.request_context.workspace.is_none() {
-        return None;
-    }
-    let root = &ctx.workspace_root;
-    if root.as_os_str().is_empty() || !root.is_dir() {
-        return None;
-    }
-    Some(root.join(".anya").join("generated"))
-}
-
 fn unique_stem(index: usize) -> String {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -399,75 +375,8 @@ fn unique_stem(index: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::core::tools::context::ToolContext;
-    use crate::runtime::conversation::ConversationManager;
-
-    struct NullEventBus;
-    impl crate::core::event::EventBus for NullEventBus {
-        fn emit(&self, _: crate::core::event::BusEvent) {}
-    }
-
     #[test]
-    fn quick_ask_without_workspace_does_not_output_to_workspace_dir() {
-        let ctx = ToolContext {
-            workspace_root: std::env::temp_dir(),
-            request_context: Default::default(),
-            session_id: "quick-ask-session".into(),
-            assistant_message_id: "assistant".into(),
-            conversation: std::sync::Arc::new(ConversationManager::new(
-                std::env::temp_dir().join("test-chat.db"),
-            )),
-            event_bus: std::sync::Arc::new(NullEventBus),
-            tasks: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-            ask_store: std::sync::Arc::new(crate::core::tools::context::AskStore::new()),
-            path_permission_store: std::sync::Arc::new(
-                crate::core::tools::context::PathPermissionStore::new(),
-            ),
-            registry: None,
-            provider: None,
-            subagent_depth: 0,
-            max_subagent_depth: 1,
-            subagent_id: None,
-            parent_activity_id: None,
-            app_handle: None,
-            cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        };
-        assert!(workspace_output_dir(&ctx).is_none());
-    }
-
-    #[test]
-    fn bound_workspace_outputs_to_anya_generated() {
-        let temp_dir = std::env::temp_dir();
-        let mut request_context: crate::core::runtime::RequestContext = Default::default();
-        request_context.set_workspace("test-ws".into(), &temp_dir);
-
-        let ctx = ToolContext {
-            workspace_root: temp_dir.clone(),
-            request_context,
-            session_id: "bound-session".into(),
-            assistant_message_id: "assistant".into(),
-            conversation: std::sync::Arc::new(ConversationManager::new(
-                temp_dir.join("test-chat-2.db"),
-            )),
-            event_bus: std::sync::Arc::new(NullEventBus),
-            tasks: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-            ask_store: std::sync::Arc::new(crate::core::tools::context::AskStore::new()),
-            path_permission_store: std::sync::Arc::new(
-                crate::core::tools::context::PathPermissionStore::new(),
-            ),
-            registry: None,
-            provider: None,
-            subagent_depth: 0,
-            max_subagent_depth: 1,
-            subagent_id: None,
-            parent_activity_id: None,
-            app_handle: None,
-            cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        };
-        assert_eq!(
-            workspace_output_dir(&ctx),
-            Some(temp_dir.join(".anya").join("generated"))
-        );
+    fn generated_file_names_are_unique_even_for_the_same_index() {
+        assert_ne!(super::unique_stem(0), super::unique_stem(0));
     }
 }

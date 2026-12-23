@@ -2,7 +2,7 @@
 
 [简体中文](./file-delivery.zh-CN.md)
 
-Applies to Anya v0.3.9. Cards deliver final artifacts; source-code change summaries are separate.
+Applies to Anya v0.3.10. Cards deliver final artifacts; source-code change summaries are separate.
 
 ## Selection and display
 
@@ -18,7 +18,7 @@ Cards appear after the reply completes and are restored from persisted main-task
 
 Images use the existing image preview sidebar and have a default-app button. Other files open in the system default application; a folder button reveals the file. Pending actions prevent repeated clicks; failures show an error and support retry.
 
-There is currently no built-in Office/PDF preview sidebar or application picker. Office skills can generate preview artifacts but do not automatically attach them as card previews. History references the original file; opening uses its current state after moves, deletion or edits. Name and size are delivery-time snapshots.
+Delivery cards have no built-in Office/PDF preview or application picker. Office skills can generate preview artifacts but do not automatically attach them as card previews. Changed Office files can be inspected from a review file tab. History references the original file; opening uses its current state after moves, deletion or edits. Name and size are delivery-time snapshots.
 
 ## Icons and maintenance
 

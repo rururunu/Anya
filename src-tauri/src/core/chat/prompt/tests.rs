@@ -727,3 +727,22 @@ fn changing_recalled_memory_preserves_prior_history_prefix() {
         second.messages[index].content
     );
 }
+
+#[test]
+fn engineering_guidance_is_available_in_both_agent_builders() {
+    for build in [PromptBuilder::build, PromptBuilder::build_dsh] {
+        let request = build(PromptBuildInput {
+            request_id: "r",
+            session_id: "s",
+            history: &[],
+            context: &RequestContext::default(),
+            project_rules: Some("Keep project rules"),
+            recalled_memories: None,
+            preferred_resources: None,
+            provider: None,
+            preferences: &PromptPreferences::default(),
+        });
+        assert!(request.messages[0].content.contains("software engineering tasks"));
+        assert!(request.messages.iter().any(|m| m.content.contains("Keep project rules")));
+    }
+}

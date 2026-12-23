@@ -20,7 +20,7 @@ const powershell = schemas(windows).initial;
 const planMode = schemas(plan).changes.flat();
 const profiles = new Map();
 for (const [profile, tools] of [
-  ['session/office-skills', ['office_convert', 'office_recalculate', 'office_render']],
+  ['session/office-skills', ['document_convert', 'document_recalculate', 'document_render']],
   ['session/session-list-tools', ['list_session', 'list_workspace']],
   ['web/session-send-message', ['session_send_message']],
   ['session/terminal-panel-tools', ['user_terminal_list', 'user_terminal_read']],
@@ -55,12 +55,17 @@ function adapt({ name, description, parameters }) {
       .replace(/Long output is truncated to its tail;[^.]+\./, 'Output is capped at 1 MiB.')
       .replace(/ Commands may run under a file sandbox;[\s\S]+$/, '');
   }
+  // The bundled office runtime supports LibreOffice, not the separate Poppler renderer.
+  if (name === 'document_render') {
+    delete props.renderer;
+    props.input.description = props.input.description.replace('odp, or pdf', 'or odp');
+  }
   if (name === 'todo_write') {
     description = description.replace(/keep the todos being worked on ([^,]+), several only when work runs in parallel/, 'keep exactly one todo $1');
   }
   if (name === 'subagent') {
     for (const key of ['name', 'provider', 'model', 'reasoning_effort']) delete props[key];
-    description = 'Delegate a self-contained task to a subagent in a separate context. This call waits for the result and returns it to this conversation.';
+    description = "Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. This backend does not accept follow-up messages.";
   }
   if (name === 'schedule_edit' || name === 'schedule_view') {
     parameters.required = (parameters.required ?? []).filter(key => key !== 'id');
@@ -131,7 +136,7 @@ const files = {
   'tools.json': json(tools),
   'sections.json': json(sections),
   'tools.md': sections.map(section => section.text).join('\n\n') + '\n',
-  'identity.md': identity + '\n',
+  'identity.md': identity + '\n\nUser requests originate on the desktop unless this turn has the paired-phone origin instruction.\n',
   'SOURCE.json': json({ repository: 'https://github.com/deepseek-ai/deepseek-harness', commit, tools: names }),
   'LICENSE': upstream('LICENSE'),
 };

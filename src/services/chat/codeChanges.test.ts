@@ -6,6 +6,13 @@ import {
 } from "@/services/chat/codeChanges";
 import type { ChatMessage, ToolActivity } from "@/types/chat";
 
+it("includes changed Office binaries and leaves other binaries out", () => {
+  const entries = codeChangesFromUnifiedDiff(
+    "Binary files a/周 报.docx and b/周 报.docx differ\nBinary files a/logo.png and b/logo.png differ\nBinary files /dev/null and b/new.xlsx differ\n",
+  );
+  expect(entries.map((entry) => entry.path)).toEqual(["周 报.docx", "new.xlsx"]);
+});
+
 function message(partial: Partial<ChatMessage> & Pick<ChatMessage, "id" | "role">): ChatMessage {
   return {
     sessionId: "s",

@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/deepseek-ai/deepseek-harness",
-  "commit": "4b399c39a6d1479cd84ca591b4d7c88e24d38a96",
+  "commit": "9e7a0955611d0ce6ad198b8b750cbb90ee1d120b",
   "tools": [
     "read",
     "read_image",
@@ -24,9 +24,9 @@
     "apply_patch",
     "schedule_edit",
     "schedule_view",
-    "office_convert",
-    "office_recalculate",
-    "office_render",
+    "document_convert",
+    "document_recalculate",
+    "document_render",
     "list_session",
     "list_workspace",
     "session_send_message",

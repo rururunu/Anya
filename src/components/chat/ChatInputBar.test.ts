@@ -153,7 +153,6 @@ describe("Quick Ask composer", () => {
     await flushPromises();
     expect(ipc).toHaveBeenCalledWith("set_app_settings", { patch: { deepseekDshEnabled: false } });
     expect(button.attributes("aria-checked")).toBe("false");
-    expect(settings.fastMode).toBe(false);
     expect(settings.reasoningEffort).toBe("low");
     expect(wrapper.get(selector).attributes("aria-checked")).toBe("false");
 
@@ -169,26 +168,6 @@ describe("Quick Ask composer", () => {
     settings.applySettingsBroadcast({ ...settings.$state, deepseekDshEnabled: false });
     await flushPromises();
     expect(wrapper.get(selector).attributes("aria-checked")).toBe("false");
-  });
-
-  it("syncs the lightning toggle with the global fast mode setting", async () => {
-    const { wrapper, ipc, settings } = await mountQuickAsk(
-      { id: "deepseek-v4-flash", provider: "deepseek", ownedBy: "deepseek" },
-      "",
-    );
-    const button = wrapper.get(".approval-slot button + .fast-mode-btn");
-    expect(button.attributes("aria-pressed")).toBe("false");
-    for (const fastMode of [true, false]) {
-      await button.trigger("click");
-      await flushPromises();
-      expect(ipc).toHaveBeenCalledWith("set_app_settings", { patch: { fastMode } });
-      expect(button.attributes("aria-pressed")).toBe(String(fastMode));
-      expect(button.get("svg").attributes("fill")).toBe(fastMode ? "currentColor" : "none");
-    }
-    settings.applySettingsBroadcast({ ...settings.$state, fastMode: true, language: "zh-CN" });
-    await flushPromises();
-    expect(button.attributes("aria-pressed")).toBe("true");
-    expect(button.attributes("title")).toBe("关闭急速模式");
   });
 
   it.each(["", "quick-ask"])(
@@ -275,8 +254,8 @@ describe("Quick Ask composer", () => {
 });
 
 describe("History message composer", () => {
-  it("shares fast mode and the effort-to-model navigation with the main composer", async () => {
-    const { wrapper, pinia, settings } = await mountQuickAsk(
+  it("shares the effort-to-model navigation with the main composer", async () => {
+    const { pinia } = await mountQuickAsk(
       { id: "deepseek-flash", provider: "deepseek", ownedBy: "deepseek" },
       "history",
     );
@@ -285,12 +264,6 @@ describe("History message composer", () => {
       attachTo: document.body,
       global: { plugins: [pinia] },
     });
-    const next = String(!settings.fastMode);
-    await footer.get(".fast-mode-btn").trigger("click");
-    await flushPromises();
-    for (const composer of [footer, wrapper]) {
-      expect(composer.get(".fast-mode-btn").attributes("aria-pressed")).toBe(next);
-    }
     await footer.get(".attach-trigger-btn").trigger("click");
     await flushPromises();
     const actions = document.querySelectorAll<HTMLButtonElement>(

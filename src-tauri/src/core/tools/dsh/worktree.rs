@@ -122,7 +122,12 @@ pub(super) fn execute(ctx: &ToolContext, name: &str, args: &Value) -> Result<Str
         ));
     }
     let top = git(source, &["rev-parse", "--show-toplevel"])?;
-    let checkout = files::path(ctx, top.trim(), true, "enter_worktree")?;
+    files::path(ctx, top.trim(), true, "enter_worktree")?;
+    let common = git(
+        source,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    let managed = crate::core::tools::artifacts::worktree(Path::new(common.trim()), &name)?;
     let list = git(source, &["worktree", "list", "--porcelain", "-z"])?;
     let branch = format!("branch refs/heads/{name}");
     let mut matches = list.split("\0\0").filter_map(|record| {
@@ -144,13 +149,17 @@ pub(super) fn execute(ctx: &ToolContext, name: &str, args: &Value) -> Result<Str
                 "This branch is already the session checkout",
             ));
         }
-        files::path(
-            ctx,
-            path.to_str()
-                .ok_or_else(|| ToolError::new("Invalid Git path"))?,
-            true,
-            "enter_worktree",
-        )?
+        if managed.is_dir() && fs::canonicalize(&path)? == fs::canonicalize(&managed)? {
+            managed
+        } else {
+            files::path(
+                ctx,
+                path.to_str()
+                    .ok_or_else(|| ToolError::new("Invalid Git path"))?,
+                true,
+                "enter_worktree",
+            )?
+        }
     } else {
         let revision = args["from"].as_str().unwrap_or("HEAD");
         let commit = git(
@@ -162,26 +171,15 @@ pub(super) fn execute(ctx: &ToolContext, name: &str, args: &Value) -> Result<Str
                 &format!("{revision}^{{commit}}"),
             ],
         )?;
-        let target = files::path(
-            ctx,
-            checkout
-                .join(".anya/worktrees")
-                .join(&name)
-                .to_str()
-                .ok_or_else(|| ToolError::new("Invalid Git path"))?,
-            true,
-            "enter_worktree",
-        )?;
-        let pool = target
-            .parent()
-            .ok_or_else(|| ToolError::new("Invalid worktree directory"))?;
-        if !pool.exists() {
-            fs::create_dir_all(pool)?;
-            if let Ok(mut ignore) = fs::File::create_new(pool.join(".gitignore")) {
-                use std::io::Write;
-                ignore.write_all(b"*\n")?;
-            }
+        let target = managed;
+        if target.try_exists()? {
+            return Err(ToolError::new("Worktree destination already exists"));
         }
+        fs::create_dir_all(
+            target
+                .parent()
+                .ok_or_else(|| ToolError::new("Invalid worktree directory"))?,
+        )?;
         git(
             source,
             &[

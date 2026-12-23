@@ -2,17 +2,11 @@ import { describe, expect, it } from "vitest";
 import { buildSettingDefinitions } from "./settingsDefinitions";
 import { matchesStandaloneSettingsCategory } from "./settingsSearch";
 
-it("lists the fast mode and DeepSeek dsh toggles under Agent capabilities", () => {
+it("lists the DeepSeek dsh toggle under Agent capabilities", () => {
   const fields = buildSettingDefinitions("zh-CN", {
     appName: "Anya",
     appVersion: "test",
     appIdentifier: "test",
-  });
-  expect(fields.find((field) => field.id === "fastMode")).toMatchObject({
-    category: "agent",
-    group: "能力",
-    type: "toggle",
-    title: "急速模式（实验）",
   });
   expect(fields.find((field) => field.id === "deepseekDshEnabled")).toMatchObject({
     category: "agent",

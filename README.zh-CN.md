@@ -14,7 +14,7 @@
   &nbsp;·&nbsp; <a href="./docs/README.zh-CN.md">使用文档</a>
 </p>
 
-<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.9 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.10 &nbsp;·&nbsp; MIT</sub></p>
 <p align="center"><sub>English · 简体中文 · 日本語 · Русский · Deutsch · Français · 한국어</sub></p>
 
 ---
@@ -35,13 +35,11 @@
 
 DeepSeek 模型默认使用原生集成的 dsh 核心工具与提示词，并保留已启用的 Anya 插件、MCP 工具和插件管理，同时记录缓存用量、响应耗时和重试信息。其他模型使用 Anya 通用工具集。打开生图标签后，DeepSeek 这一轮只进行图像生成。详细说明见 [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)。
 
-## v0.3.9 按模型选择思考强度
+## v0.3.10 本地记忆、审查标签与最终回复
 
-输入栏的思考强度会按当前模型显示可用档位。GPT-6、Claude 5、Gemini 4、Grok 4.6/4.7、Qwen4、Kimi K3、MiniMax M4、MiMo 和 GLM-5 等模型使用各自的档位，不再套用同一套通用选项。
+本版去掉实验性急速模式。记忆改为按需检索，明确要求记住时再保存个人偏好或当前项目约定。工作台审查侧栏改成标签页，可以单独打开变更文件。已保存的 Word、Excel 和 PowerPoint 可以分页查看，并与 HEAD 对照。回复完成后，重复的中间报告会收起，复制时只带最终正文。
 
-在 **设置 → 供应商** 打开内置 DeepSeek 或自定义供应商，点击模型行的 **思考强度**，可以勾选该模型实际接受的档位。配置按供应商和模型分开保存。全部取消后，输入栏隐藏控件，请求不再发送思考参数。
-
-详见[对话模型思考强度](./docs/model-efforts.zh-CN.md)。急速模式仍是实验开关，见[急速模式](./docs/fast-mode.zh-CN.md)。
+目录指令和本地记忆见 [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)。
 
 ## 开始使用
 
@@ -73,13 +71,13 @@ DeepSeek 模型默认使用原生集成的 dsh 核心工具与提示词，并保
 
 工作台与弹窗打开或重新获得焦点时，会恢复尚未回答的问题和审批。成功的代码读取显示为可展开的语法高亮卡片。点击文件名，可在侧栏定位并高亮读取过的行。侧栏可以自动换行。文件已经变化时，读取快照仍然保留，也可以打开当前文件对照。详见[权限与代码预览](./docs/permissions-and-preview.zh-CN.md)。
 
-差异侧栏把变更文件排成连续列表。文件树用于跳转；空间不足时会收起，也可以手动切换。流式回复和较长的差异列表会延后非必要渲染，让 Agent 运行时界面保持响应。
+审查侧栏用标签页切换差异、代码、终端、运行状态和插件。差异仍把变更文件排成连续列表。打开某个文件会新增独立标签；Office 文件可以分页查看已保存内容，并对照 HEAD 与工作区。文件树用于跳转；空间不足时会收起，也可以手动切换。流式回复和较长的差异列表会延后非必要渲染，让 Agent 运行时界面保持响应。
 
 Office 的排版、转换和公式结果需要按每个文件检查。部分搜索和扩展功能需要额外配置。详见 [Office 工作流](./docs/office.zh-CN.md)、[电脑操控](./docs/computer-use.zh-CN.md) 与 [插件说明](./docs/plugin-system.zh-CN.md)。
 
 ## 数据与隐私
 
-设置、凭据和聊天记录保存在这台电脑上。发送消息时，消息文本和附带上下文会传给已配置的模型服务商。搜索、远程 MCP 和手机配对也会发送这些功能所需的数据。手机可以在局域网配对，也可以通过 Cloudflare 隧道配对。
+设置、凭据、聊天记录和本地记忆保存在这台电脑上。发送消息时，消息文本和附带上下文会传给已配置的模型服务商。搜索、远程 MCP 和手机配对也会发送这些功能所需的数据。手机可以在局域网配对，也可以通过 Cloudflare 隧道配对。
 
 自定义背景图片以本地文件保存，设置只记录路径。导出便携资料时会带上仍可读取的图片。
 
@@ -115,7 +113,6 @@ pnpm tauri:build
 
 - [文档索引](./docs/README.zh-CN.md)
 - [技术架构](./docs/architecture-overview.zh-CN.md)
-- [急速模式](./docs/fast-mode.zh-CN.md)
 - [对话模型思考强度](./docs/model-efforts.zh-CN.md)
 - [DeepSeek 链路](./docs/deepseek-harness.zh-CN.md)
 - [Office 工作流](./docs/office.zh-CN.md)

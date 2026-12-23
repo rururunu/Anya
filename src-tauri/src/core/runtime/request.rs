@@ -11,10 +11,20 @@ pub struct WorkspaceContext {
     pub root: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LocalProfile {
+    pub display_name: String,
+    pub handle: String,
+}
+
 /// Windows 上下文 — 由 ContextResolver 填充。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RequestContext {
+    /// Desktop turn only. Never serialize the profile with captured context.
+    #[serde(skip)]
+    pub local_profile: Option<LocalProfile>,
     pub selection: Option<String>,
     pub selected_files: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

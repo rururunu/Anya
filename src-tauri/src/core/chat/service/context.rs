@@ -88,7 +88,7 @@ impl ChatService {
         draft_message: Option<&str>,
         settings: &Option<crate::models::settings::AppSettings>,
     ) -> compact::ContextUsageExtras {
-        use crate::core::chat::limits::{MEMORIES_MAX_CHARS, RULES_MAX_CHARS};
+        use crate::core::chat::limits::RULES_MAX_CHARS;
         use crate::core::chat::prompts::{
             COMPANION_ORIGIN_PROMPT, IMAGE_MODE_PROMPT, MINIMAL_CODING_PROMPT,
             MULTI_MODEL_COLLABORATION_PROMPT,
@@ -109,16 +109,10 @@ impl ChatService {
             .map(str::trim)
             .filter(|text| !text.is_empty())
             .unwrap_or(last_user);
-        let is_new_session = history
-            .iter()
-            .filter(|message| matches!(message.role, Role::User))
-            .count()
-            <= 1;
         let task_rules = RuleEngine::prepare_task(
             recall_text,
             workspace_root.as_deref(),
-            is_new_session,
-            session_id.unwrap_or(""),
+            &crate::core::rules::instructions::history_dirs(history),
         );
 
         let session_id = session_id.unwrap_or("");
@@ -170,12 +164,9 @@ impl ChatService {
         compact::ContextUsageExtras {
             rules_tokens: compact::estimate_prompt_block(
                 task_rules.project_rules.as_deref(),
-                RULES_MAX_CHARS,
+                2 * crate::core::rules::instructions::CHAIN_BYTES,
             ),
-            memories_tokens: compact::estimate_prompt_block(
-                task_rules.recalled_memories.as_deref(),
-                MEMORIES_MAX_CHARS,
-            ),
+            memories_tokens: 0,
             skills_tokens,
             mcp_tokens,
             subagent_tokens,

@@ -1,6 +1,6 @@
 # Permissions and code preview
 
-[简体中文](./permissions-and-preview.zh-CN.md) · Applies to Anya v0.3.9.
+[简体中文](./permissions-and-preview.zh-CN.md) · Applies to Anya v0.3.10.
 
 ## Permission scopes
 

@@ -3,267 +3,142 @@
     <AppConfirmDialog ref="confirmDialog" />
     <h2 class="settings-group-title">{{ t("heading") }}</h2>
     <div class="settings-card" :aria-busy="busy">
-      <div class="memory-toolbar">
-        <input
-          v-model="query"
-          type="search"
-          class="memory-field"
-          :placeholder="t('search')"
-          :aria-label="t('search')"
-        />
-        <Button
-          variant="ghost"
-          size="icon"
-          :title="t('refresh')"
-          :aria-label="t('refresh')"
-          :disabled="busy || !!draft"
-          @click="reload"
+      <div class="memory-row">
+        <button
+          type="button"
+          class="memory-path"
+          :disabled="busy"
+          :title="t('reveal')"
+          @click="reveal"
         >
-          <RefreshCw :size="15" />
-        </Button>
-        <Button size="sm" :disabled="busy || !!draft" @click="edit()">
-          <Plus :size="15" />
-          {{ t("add") }}
+          <FolderOpen :size="16" aria-hidden="true" />
+          <span>{{ path || (busy ? "…" : t("reveal")) }}</span>
+        </button>
+        <Button type="button" variant="outline" size="sm" :disabled="busy" @click="clearMemory">
+          <Trash2 :size="14" />
+          {{ t("clear") }}
         </Button>
       </div>
-      <form v-if="draft" class="memory-form" @submit.prevent="save">
-        <label>
-          {{ t("title") }}
-          <input
-            ref="titleInput"
-            v-model="draft.title"
-            class="memory-field"
-            required
-            :disabled="busy"
-          />
-        </label>
-        <label>
-          {{ t("content") }}
-          <textarea
-            v-model="draft.content"
-            class="memory-field"
-            rows="3"
-            required
-            :disabled="busy"
-          />
-        </label>
-        <div class="memory-actions">
-          <Button type="button" variant="ghost" size="sm" :disabled="busy" @click="draft = null">
-            {{ t("cancel") }}
-          </Button>
-          <Button
-            type="submit"
-            size="sm"
-            :disabled="busy || !draft.title.trim() || !draft.content.trim()"
-          >
-            {{ t("save") }}
-          </Button>
-        </div>
-      </form>
-      <p v-if="error" class="memory-error" role="alert">{{ error }}</p>
-      <p v-if="!busy && !error && !matches.length && !draft" class="memory-empty">
-        {{ entries.length ? t("noMatch") : t("empty") }}
-      </p>
-      <ul v-if="matches.length" class="memory-list peek-scrollbar">
-        <li v-for="item in matches" :key="item.id">
-          <div class="memory-copy">
-            <strong>{{ item.title }}</strong>
-            <p>{{ item.content }}</p>
-          </div>
-          <div class="memory-actions">
-            <Button
-              size="icon"
-              variant="ghost"
-              :disabled="busy || !!draft"
-              :title="t('edit')"
-              :aria-label="t('edit') + ' ' + item.title"
-              @click="edit(item)"
-            >
-              <Pencil :size="15" />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              :disabled="busy || !!draft"
-              :title="t('delete')"
-              :aria-label="t('delete') + ' ' + item.title"
-              @click="remove(item)"
-            >
-              <Trash2 :size="15" />
-            </Button>
-          </div>
-        </li>
-      </ul>
+      <p v-if="error" class="memory-feedback" role="alert">{{ error }}</p>
+      <p v-else-if="feedback" class="memory-feedback" role="status">{{ feedback }}</p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
-import { Pencil, Plus, RefreshCw, Trash2 } from "@lucide/vue";
+import { onMounted, ref } from "vue";
+import { FolderOpen, Trash2 } from "@lucide/vue";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
 import { AppConfirmDialog } from "@/components/ui/confirm-dialog";
 import { tr } from "@/services/i18n";
+import { revealInExplorer } from "@/services/ipc";
 import type { ShellI18nKey } from "@/services/locales/shell";
 import { useSettingStore } from "@/stores/setting";
 
-interface Memory {
-  id: string;
-  title: string;
-  content: string;
-}
 type LocalMemoryKey = Extract<ShellI18nKey, `shell.localMemory.${string}`>;
 type MemoryLabel = LocalMemoryKey extends `shell.localMemory.${infer Label}` ? Label : never;
 const settings = useSettingStore();
 const t = (label: MemoryLabel) => tr(settings.language, `shell.localMemory.${label}`);
-const entries = ref<Memory[]>([]);
-const query = ref("");
+
+const path = ref("");
 const busy = ref(false);
 const error = ref("");
-const draft = ref<{ id: string | null; title: string; content: string } | null>(null);
-const titleInput = ref<HTMLInputElement | null>(null);
+const feedback = ref("");
 const confirmDialog = ref<InstanceType<typeof AppConfirmDialog> | null>(null);
-const matches = computed(() => {
-  const term = query.value.trim().toLocaleLowerCase();
-  return entries.value.filter((item) =>
-    (item.title + "\n" + item.content).toLocaleLowerCase().includes(term),
-  );
-});
 
-async function run(action?: () => Promise<void>) {
+async function run(action: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
+  feedback.value = "";
   try {
-    if (action) await action();
-    entries.value = await invoke<Memory[]>("list_local_memories");
-  } catch (cause) {
-    error.value = String(cause);
+    await action();
+  } catch {
+    error.value = t("failed");
   } finally {
     busy.value = false;
   }
 }
-function reload() {
-  return run();
-}
-onMounted(reload);
 
-async function edit(item?: Memory) {
-  draft.value = item
-    ? { id: item.id, title: item.title, content: item.content }
-    : { id: null, title: "", content: "" };
-  error.value = "";
-  await nextTick();
-  titleInput.value?.focus();
+function loadPath(ensureExists: boolean) {
+  return invoke<string>("local_memory_path", { ensureExists });
 }
-async function save() {
-  const item = draft.value;
-  if (!item) return;
-  await run(async () => {
-    await invoke("save_local_memory", {
-      id: item.id,
-      title: item.title.trim(),
-      content: item.content.trim(),
-    });
-    draft.value = null;
-    query.value = "";
+
+onMounted(() =>
+  run(async () => {
+    path.value = await loadPath(false);
+  }),
+);
+
+function reveal() {
+  return run(async () => {
+    path.value = await loadPath(true);
+    await revealInExplorer(path.value);
   });
 }
-async function remove(item: Memory) {
-  if (
-    await confirmDialog.value?.ask({
+
+function clearMemory() {
+  return run(async () => {
+    const confirmed = await confirmDialog.value?.ask({
       title: t("confirm"),
-      description: item.title,
-      confirmLabel: t("delete"),
+      description: t("description"),
+      confirmLabel: t("clear"),
       cancelLabel: t("cancel"),
       tone: "danger",
-    })
-  ) {
-    await run(async () => {
-      await invoke("delete_local_memory", { id: item.id });
     });
-  }
+    if (!confirmed) return;
+    const count = await invoke<number>("clear_personal_memories");
+    feedback.value = t(count ? "cleared" : "empty");
+  });
 }
 </script>
 
 <style scoped>
-.memory-toolbar,
-.memory-list li,
-.memory-actions {
+.memory-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px 16px;
+  padding: 14px 18px;
 }
-.memory-toolbar,
-.memory-list li,
-.memory-form {
-  padding: 12px 18px;
-}
-.memory-toolbar .memory-field {
-  flex: 1;
-  width: 0;
-}
-.memory-field {
-  width: 100%;
+.memory-path {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
   min-width: 0;
-  border: 1px solid var(--peek-border);
-  border-radius: 8px;
-  padding: 7px 10px;
-  background: transparent;
+  gap: 10px;
+  padding-block: 5px;
   color: inherit;
-  font: inherit;
+  font-size: var(--peek-font-sm, 13px);
+  line-height: 1.5;
+  text-align: start;
+  cursor: pointer;
+  border-radius: 6px;
 }
-.memory-form,
-.memory-form label {
-  display: grid;
-  gap: 6px;
-}
-.memory-form {
-  gap: 12px;
-}
-.memory-form textarea {
-  resize: vertical;
-}
-.memory-actions {
+.memory-path svg {
   flex: none;
-  justify-content: flex-end;
+  color: var(--peek-muted);
 }
-.memory-list {
-  max-height: 23rem;
-  overflow-y: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.memory-list li,
-.memory-form {
-  border-top: 1px solid var(--peek-border);
-}
-.memory-list li {
-  justify-content: space-between;
-  align-items: flex-start;
-}
-.memory-copy {
-  min-width: 0;
+.memory-path span {
   overflow-wrap: anywhere;
 }
-.memory-copy p {
-  margin: 4px 0 0;
-  white-space: pre-wrap;
+.memory-path:hover span,
+.memory-path:focus-visible span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.memory-empty,
-.memory-error {
+.memory-path:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 3px;
+}
+.memory-feedback {
   margin: 0;
-  padding: 8px 18px 16px;
-  font-size: 13px;
+  padding: 0 18px 14px;
+  color: var(--peek-muted);
+  font-size: var(--peek-font-sm, 13px);
 }
-.memory-copy p,
-.memory-empty {
-  color: var(--peek-text-secondary);
-}
-.memory-error {
-  color: var(--destructive);
-  overflow-wrap: anywhere;
+.memory-feedback[role="alert"] {
+  color: var(--peek-danger, var(--destructive));
 }
 </style>

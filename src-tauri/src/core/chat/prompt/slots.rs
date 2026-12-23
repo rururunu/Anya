@@ -66,7 +66,8 @@ pub(super) fn inject_system_block(
     let Some(content) = block.map(str::trim).filter(|content| !content.is_empty()) else {
         return;
     };
-    let capped = truncate_chars(content, RULES_MAX_CHARS);
+    // DSH bounds each instruction chain independently in UTF-8 bytes.
+    let capped = if kind == "rules" { content.to_owned() } else { truncate_chars(content, RULES_MAX_CHARS) };
     messages.push(ChatMessage {
         id: format!("{kind}-{session_id}"),
         session_id: session_id.to_string(),

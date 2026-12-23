@@ -2,7 +2,7 @@
 //!
 //! Indexes full file content in overlapping chunks, plus extracted symbols,
 //! file paths, and decision documents (AGENTS.md / ADR). Persisted as JSONL
-//! under `<workspace>/.anya/index/index.jsonl` with per-file metadata in
+//! under `<app-local>/workspaces/<hash>/index/index.jsonl` with per-file metadata in
 //! `index.meta.json` so [`WorkspaceIndex::refresh`] only re-reads changed files.
 //!
 //! Results are ranked by keyword matches across content, symbols, and paths.
@@ -53,8 +53,7 @@ pub struct WorkspaceIndex {
 
 impl WorkspaceIndex {
     pub fn open(workspace: &Path) -> Result<Self, String> {
-        let dir = workspace.join(".anya").join("index");
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dir = super::artifacts::workspace_dir(workspace, "index").map_err(|e| e.to_string())?;
         let db_path = dir.join("index.jsonl");
         Ok(Self {
             root: workspace.to_path_buf(),
@@ -329,9 +328,9 @@ impl WorkspaceIndex {
         for record in records {
             out.push_str(&format!("{record}\n"));
         }
-        fs::write(&self.db_path, out).map_err(|e| e.to_string())?;
-        fs::write(
-            self.meta_path(),
+        super::file_io::atomic_write(&self.db_path, out).map_err(|e| e.to_string())?;
+        super::file_io::atomic_write(
+            &self.meta_path(),
             serde_json::to_string(metas).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
@@ -453,6 +452,8 @@ mod tests {
         let index = WorkspaceIndex::open(&root).unwrap();
         let count = index.rebuild().unwrap();
         assert!(count >= 2);
+        assert!(!root.join(".anya").exists());
+        assert!(!index.db_path.starts_with(&root));
 
         let symbol_hits = index.search("hello_world", 5).unwrap();
         assert!(symbol_hits

@@ -273,6 +273,7 @@ fn map_to_request_context(context: Option<&ChatContext>) -> RequestContext {
         .collect();
 
     RequestContext {
+        local_profile: None,
         selection: context.selected_text.clone(),
         selected_files,
         selected_images: context.selected_images.clone(),

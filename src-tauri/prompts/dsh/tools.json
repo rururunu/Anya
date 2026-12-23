@@ -644,7 +644,7 @@
   {
     "type": "function",
     "function": {
-      "name": "office_convert",
+      "name": "document_convert",
       "description": "Convert a document to another format. Return a temporary file to copy to its destination with the shell.",
       "parameters": {
         "type": "object",
@@ -683,7 +683,7 @@
   {
     "type": "function",
     "function": {
-      "name": "office_recalculate",
+      "name": "document_recalculate",
       "description": "Recalculate spreadsheet formulas. Return a temporary workbook to copy to its destination with the shell.",
       "parameters": {
         "type": "object",
@@ -711,14 +711,14 @@
   {
     "type": "function",
     "function": {
-      "name": "office_render",
+      "name": "document_render",
       "description": "Render document pages, slides, or worksheet areas as images you can view.",
       "parameters": {
         "type": "object",
         "properties": {
           "input": {
             "type": "string",
-            "description": "Path to doc, docx, odt, xls, xlsx, ods, ppt, pptx, odp, or pdf; not modified."
+            "description": "Path to doc, docx, odt, xls, xlsx, ods, ppt, pptx, or odp; not modified."
           },
           "pages": {
             "type": "array",

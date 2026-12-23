@@ -6,9 +6,17 @@ DeepSeek 模型默认使用独立的 dsh 工具注册表和提示词。选择 De
 
 工具 schema、描述、工具提示词、段落顺序和默认身份文本从本地 `deepseek-harness` 导入，来源版本记录在 [SOURCE.json](../src-tauri/prompts/dsh/SOURCE.json)。快照和 MIT 许可保存在 `src-tauri/prompts/dsh/`。执行器位于 `src-tauri/src/core/tools/dsh/`。
 
+## 目录指令与跨会话记忆
+
+Anya 依次读取 `$DSH_HOME/AGENTS.md` 和 `$DSH_AGENTS_HOME/AGENTS.md`，默认目录为 `~/.dsh` 和 `~/.agents`。项目从最近的 `.git` 所在目录开始，没有 Git 时从工作目录开始。每级按 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md` 顺序加载。全局和项目分别最多 65,536 字节。文件读写或编辑成功后，以及恢复会话时，重新核对已访问目录。Anya 用更新后的规则替换本轮上下文里的规则块，并支持同一根目录内的文件引用和旧版 `agent.md`。
+
+DSH 让记忆服务自行提供工具。Anya 内置本地实现，沿用 MCP 命名方式，无需安装外部服务。用户明确要求记住时，模型可调用 `mcp__anya_memory__save_memory`，选择 `personal` 或 `project`。`mcp__anya_memory__search_memory` 默认查个人和当前项目，`mcp__anya_memory__delete_memory` 只能删除可见的本地条目。项目按规范化的 Git 根目录区分，独立工作树各自隔离。设置页仅显示记忆文件路径，点击可在资源管理器中定位。清空个人记忆会保留项目记录、个人资料和 Mem0 数据。
+
+共享记忆保存在 `%APPDATA%\Anya\memory\facts.jsonl`，调试版使用 `Anya Debug`。每行一条 JSON 记录。旧版 `memories.json` 不再读取。聊天记录、个人资料和用量统计单独获取。仅在显式搜索未命中且配置了 Mem0 时，允许用短查询只读降级。`project`、`local_only`、匹配个人资料或命中敏感词的查询不会发送到 Mem0。服务失败后暂停远程查询一分钟。
+
 ## 工具与模式
 
-另外 13 个映射使用 Anya 的宿主能力。`apply_patch` 复用补丁预览和检查点。`enter_worktree` 和 `exit_worktree` 切换当前会话的工作目录，退出后保留检出目录和分支。`office_convert`、`office_recalculate` 和 `office_render` 使用已安装的 Office 组件。`list_session`、`list_workspace` 和 `session_send_message` 接入桌面会话和工作区。`user_terminal_list` 和 `user_terminal_read` 读取当前聊天打开的用户终端。在普通会话中可以通过 `schedule_view` 和 `schedule_edit` 查看任务、修改时间、标题或指令、暂停、恢复或删除任务，创建和列举任务沿用 `manage_schedule`。每个任务都有独立对话，可以在侧栏「定时任务」中管理。归档或删除任务对话会移除该任务，归档或删除来源对话不影响执行。
+另外 13 个映射使用 Anya 的宿主能力。`apply_patch` 复用补丁预览和检查点。`enter_worktree` 和 `exit_worktree` 切换当前会话的工作目录，退出后保留检出目录和分支。`document_convert`、`document_recalculate` 和 `document_render` 使用已安装的 Office 组件。`list_session`、`list_workspace` 和 `session_send_message` 接入桌面会话和工作区。`user_terminal_list` 和 `user_terminal_read` 读取当前聊天打开的用户终端。在普通会话中可以通过 `schedule_view` 和 `schedule_edit` 查看任务、修改时间、标题或指令、暂停、恢复或删除任务，创建和列举任务沿用 `manage_schedule`。每个任务都有独立对话，可以在侧栏「定时任务」中管理。归档或删除任务对话会移除该任务，归档或删除来源对话不影响执行。
 
 核心配置包含 `read`、`read_image`、`write`、`edit`、`glob`、`grep`、`pwsh`（Windows）或 `bash`、`job_output`、`job_list`、`job_kill`、`todo_write`、`ask_user_question`、`skill`、`web_search`、`web_fetch`、`subagent`、`present`。缺少对应宿主能力时不公布该工具。已启用的 Anya 插件工具（`plugin_*`）、MCP 工具（`mcp__*`）和 `manage_plugin` 保留各自的 schema 与执行器，加入本轮 DeepSeek 工具列表；停用或不可用的工具仍不公布。
 
@@ -55,11 +63,9 @@ DeepSeek 模型默认使用独立的 dsh 工具注册表和提示词。选择 De
 
 成功的 `read` 结果与通用 `read_file` 使用同一套代码卡片和高亮侧栏。侧栏按记录的读取活动加载文件，文件变化或不可用时回退到快照。详见[权限与代码预览](./permissions-and-preview.zh-CN.md)。
 
-## 并行调用与急速模式
+## 并行调用
 
 关闭 dsh 只会切换工具和提示词。通用工具和 dsh 都按索引组装同轮流式调用，结果按原顺序关联 `tool_call_id`。例如 `read A`、`read B`、`edit C`、`read D` 会先并发读取 A 和 B，等 C 编辑完成后再读 D。同一代理每组最多 4 项。独立的 `write` 和 `edit` 可并发调度，文件提交仍受版本检查和互斥锁保护。Shell 命令和 `apply_patch` 单独执行。
-
-[急速模式](./fast-mode.zh-CN.md)是独立开关。它会引导模型合并独立调用，但无法保证模型每轮都返回多个调用。
 
 ## 请求与诊断
 

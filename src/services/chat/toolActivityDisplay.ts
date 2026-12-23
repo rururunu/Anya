@@ -33,6 +33,9 @@ const SEARCH_TOOLS = new Set([
   "list_symbols",
   "fetch_url",
   "search_memory",
+  "mcp__anya_memory__search_memory",
+  "get_user_profile",
+  "get_token_usage",
   "search_chats",
 ]);
 

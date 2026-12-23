@@ -36,8 +36,7 @@
         class="diff-line"
         :class="line.kind"
       >
-        <span class="line-no old">{{ line.oldNo ?? "" }}</span>
-        <span class="line-no new">{{ line.newNo ?? "" }}</span>
+        <span class="line-no">{{ line.newNo ?? line.oldNo ?? "" }}</span>
         <span class="diff-marker">{{ marker(line.kind) }}</span>
         <span class="diff-text" v-html="line.html" />
       </div>
@@ -47,6 +46,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from "vue";
+import { inlineEditRange, type CodeDiffInlineRange } from "@/services/chat/codeDiff";
 import { highlightCodeLine } from "@/services/chat/highlightCodeLine";
 import { ChevronRight, FilePenLine, FilePlus2, FileX2 } from "@lucide/vue";
 import { codeLanguageForPath } from "@/services/chat/codeLanguage";
@@ -123,10 +123,41 @@ const fallbackIcon = computed((): Component => {
 
 const highlightedLines = computed(() => {
   const languageId = language.value.id;
-  return props.hunk.lines.map((line) => ({
-    ...line,
-    html: highlightCodeLine(line.text, languageId),
-  }));
+  const lines = props.hunk.lines;
+  const marks = new Map<number, CodeDiffInlineRange>();
+  for (let i = 0; i < lines.length;) {
+    if (lines[i].kind !== "deletion") {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (lines[i]?.kind === "deletion") i++;
+    const after = i;
+    while (lines[i]?.kind === "addition") {
+      const old = start + i - after;
+      if (old < after) {
+        const range = inlineEditRange(lines[old].text, lines[i].text);
+        if (range.before) marks.set(old, range.before);
+        if (range.after) marks.set(i, range.after);
+      }
+      i++;
+    }
+  }
+  return lines.map((line, i) => {
+    const mark = marks.get(i);
+    const highlight = (text: string) => highlightCodeLine(text, languageId);
+    const text = line.text;
+    return {
+      ...line,
+      html: mark
+        ? highlight(text.slice(0, mark.from)) +
+          "<mark>" +
+          highlight(text.slice(mark.from, mark.to)) +
+          "</mark>" +
+          highlight(text.slice(mark.to))
+        : highlight(text),
+    };
+  });
 });
 
 function marker(kind: DiffLineKind) {
@@ -143,7 +174,7 @@ function marker(kind: DiffLineKind) {
   margin: 4px 0 8px;
   border: 1px solid color-mix(in srgb, var(--peek-card-border, var(--peek-border)) 88%, transparent);
   border-radius: var(--peek-card-radius, var(--peek-radius-md, 10px));
-  background: color-mix(in srgb, var(--peek-input-bg) 92%, #0b0d10);
+  background: color-mix(in srgb, var(--peek-input-bg) 98%, var(--peek-text));
   box-shadow: var(--peek-card-shadow, none);
   overflow: hidden;
 }
@@ -161,7 +192,7 @@ function marker(kind: DiffLineKind) {
   width: 100%;
   min-height: 24px;
   margin: 0;
-  padding: 4px 10px;
+  padding: 5px 12px;
   border: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--peek-border) 70%, transparent);
   background: color-mix(in srgb, var(--peek-panel) 55%, transparent);
@@ -202,7 +233,7 @@ function marker(kind: DiffLineKind) {
 }
 .file-diff-chevron {
   flex: none;
-  color: var(--peek-faint);
+  color: var(--peek-muted);
   transition: transform 140ms ease;
 }
 .file-diff-chevron.open {
@@ -248,9 +279,9 @@ function marker(kind: DiffLineKind) {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  color: var(--peek-faint);
+  color: var(--peek-muted);
 }
 .change-stats {
   display: inline-flex;
@@ -258,7 +289,7 @@ function marker(kind: DiffLineKind) {
   gap: 6px;
   flex: none;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
 }
 .change-stats .added {
@@ -279,41 +310,60 @@ function marker(kind: DiffLineKind) {
   max-height: var(--agent-card-max-height, 240px);
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.55;
+}
+.file-diff-body {
+  user-select: text;
+  line-height: 1.75;
+  tab-size: 4;
+  overscroll-behavior: contain;
 }
 .diff-line {
   display: grid;
-  grid-template-columns: 36px 36px 16px minmax(0, 1fr);
+  grid-template-columns: 6ch 2ch auto;
+  width: max-content;
   min-width: 100%;
   white-space: pre;
+  box-sizing: border-box;
+  border-left: 3px solid transparent;
+}
+.line-no,
+.diff-marker {
+  user-select: none;
+  text-align: right;
+  padding-right: 8px;
+  color: var(--peek-muted);
 }
 .line-no {
-  padding: 0 6px;
-  text-align: right;
-  color: color-mix(in srgb, var(--peek-muted) 72%, transparent);
-  user-select: none;
+  border-right: 1px solid color-mix(in srgb, var(--peek-border) 70%, transparent);
 }
 .diff-marker {
   text-align: center;
-  user-select: none;
-  color: var(--peek-muted);
+  padding: 0;
 }
 .diff-text {
-  padding-right: 12px;
-  overflow: hidden;
+  padding: 0 14px 0 4px;
 }
-.diff-line.deletion {
-  background: color-mix(in srgb, var(--destructive) 16%, transparent);
+.deletion {
+  --stripe: #d44541;
+  --tint: #ff6257;
 }
-.diff-line.deletion .diff-marker {
-  color: var(--peek-diff-del-marker);
+.addition {
+  --stripe: #16a055;
+  --tint: #37bf64;
 }
-.diff-line.addition {
-  background: color-mix(in srgb, #22c55e 16%, transparent);
+.diff-line:is(.addition, .deletion) {
+  background: color-mix(in srgb, var(--tint) 14%, transparent);
+  border-color: var(--stripe);
 }
-.diff-line.addition .diff-marker {
-  color: var(--peek-diff-add-marker);
+.diff-line:is(.addition, .deletion) :is(.line-no, .diff-marker) {
+  color: color-mix(in srgb, var(--stripe) 82%, var(--peek-text));
+}
+.diff-text :deep(mark) {
+  background: color-mix(in srgb, var(--tint) 32%, transparent);
+  color: inherit;
+  border-radius: 3px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -2,7 +2,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { Plus, RotateCcw, TerminalSquare, X } from "@lucide/vue";
 import { useSettingStore } from "@/stores/setting";
 import {
   bindTerminalKeys,
@@ -211,7 +210,7 @@ async function start(key: number) {
 function snapshot(chatId: string, id: string | null, lines: number) {
   return terminalSnapshot(desks.value, runtimes, chatKey(chatId), id, lines, shellTitle.value);
 }
-defineExpose({ snapshot });
+defineExpose({ snapshot, tabs, activeKey, currentChat, addTab, selectTab, closeTab });
 
 async function openSurface(key: number) {
   const runtime = runtimes.get(key);
@@ -258,7 +257,7 @@ async function addTab() {
 
 async function selectTab(key: number) {
   const owner = desk.value;
-  if (!owner) return;
+  if (!owner?.tabs.some((tab) => tab.key === key)) return;
   owner.activeKey = key;
   menu.value = null;
   await nextTick();
@@ -270,10 +269,6 @@ async function closeTab(key: number) {
   const owner = deskFor(key);
   const runtime = runtimes.get(key);
   if (!owner) return;
-  if (owner.tabs.length <= 1) {
-    await start(key);
-    return;
-  }
   runtime?.term?.dispose();
   if (runtime?.pty) void send("close", { session: runtime.pty }).catch(() => {});
   runtimes.delete(key);
@@ -306,7 +301,8 @@ async function showChatNow() {
       menu.value = null;
       await nextTick();
       scheduleFit();
-      runtimes.get(blank.activeKey)?.term?.focus();
+      if (props.visible && !blank.tabs.length) await addTab();
+      if (props.visible) runtimes.get(blank.activeKey)?.term?.focus();
       return;
     }
   }
@@ -315,6 +311,8 @@ async function showChatNow() {
   if (!owner) {
     owner = { id, cwd: props.cwd, tabs: [], activeKey: 0 };
     desks.value = [...desks.value, owner];
+  }
+  if (!owner.tabs.length && props.visible) {
     await addTab();
     return;
   }
@@ -376,7 +374,8 @@ watch(
 watch(
   () => props.visible,
   (visible) => {
-    if (visible) {
+    if (visible && off) {
+      if (chatKey() !== currentChat.value || !tabs.value.length) return void showChat();
       scheduleFit();
       runtimes.get(activeKey.value)?.term?.focus();
     }
@@ -402,53 +401,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="terminal-panel">
-    <header class="terminal-bar">
-      <div class="terminal-tabs" role="tablist">
-        <div
-          v-for="tab in tabs"
-          :key="tab.key"
-          class="terminal-tab"
-          role="tab"
-          :class="{ active: tab.key === activeKey }"
-          :aria-selected="tab.key === activeKey"
-          @click="selectTab(tab.key)"
-        >
-          <TerminalSquare :size="13" />
-          <span>{{ tab.title }}</span>
-          <span v-if="tab.exited" class="terminal-tab-exit">{{ zh ? "已退出" : "Exited" }}</span>
-          <button
-            v-if="tabs.length > 1"
-            type="button"
-            class="terminal-tab-close"
-            :aria-label="zh ? '关闭终端' : 'Close terminal'"
-            @click.stop="closeTab(tab.key)"
-          >
-            <X :size="12" />
-          </button>
-        </div>
-      </div>
-      <div class="terminal-actions">
-        <button
-          type="button"
-          class="terminal-action"
-          :title="zh ? '新建终端' : 'New terminal'"
-          :aria-label="zh ? '新建终端' : 'New terminal'"
-          @click="addTab"
-        >
-          <Plus :size="15" />
-        </button>
-        <button
-          type="button"
-          class="terminal-action"
-          :disabled="activeTab?.starting"
-          :title="zh ? '重启终端' : 'Restart terminal'"
-          :aria-label="zh ? '重启终端' : 'Restart terminal'"
-          @click="start(activeKey)"
-        >
-          <RotateCcw :size="14" />
-        </button>
-      </div>
-    </header>
     <div ref="stage" class="terminal-stage">
       <div
         v-for="tab in mountedTabs"
@@ -493,80 +445,11 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--peek-code-fg, var(--peek-text));
 }
-.terminal-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  flex: none;
-  padding: 0 6px 0 8px;
-}
-.terminal-tabs {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  overflow-x: auto;
-}
-.terminal-tab {
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--peek-muted);
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.terminal-tab.active {
-  background: var(--peek-code-body-bg, var(--peek-code-bg));
-  color: var(--peek-text);
-}
-.terminal-tab-exit {
-  color: var(--peek-warning, var(--peek-muted));
-  font-size: 11px;
-}
-.terminal-tab-close {
-  width: 16px;
-  height: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--peek-muted);
-}
-.terminal-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.terminal-action {
-  width: 26px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--peek-muted);
-}
-.terminal-action:hover:not(:disabled),
-.terminal-tab:hover,
-.terminal-tab-close:hover {
-  background: var(--peek-hover-bg);
-  color: var(--peek-text);
-}
 .terminal-stage {
   position: relative;
   flex: 1 1 0;
   min-height: 0;
-  margin: 0 8px 8px;
+  margin: 8px;
   border-radius: 8px;
   overflow: hidden;
   background: var(--peek-code-body-bg, var(--peek-code-bg));

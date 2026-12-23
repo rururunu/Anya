@@ -58,12 +58,13 @@ export async function bundleKit(root, output) {
   await copyPackage("@deepseek-ai/libreoffice-kit", root);
   const kitRoot = await packageRoot("@deepseek-ai/libreoffice-kit", root);
   const kit = seen.get("@deepseek-ai/libreoffice-kit");
-  const engine = ["win32", "darwin"].includes(process.platform)
-    ? `@deepseek-ai/libreoffice-kit-${process.platform}-${process.arch}`
-    : "@deepseek-ai/libreoffice-kit-wasm";
+  const suffix = process.platform === "linux" ? "-glibc" : "";
+  const engine = `@deepseek-ai/libreoffice-kit-${process.platform}-${process.arch}${suffix}`;
   if (!kit.optionalDependencies?.[engine])
     throw new Error(`LibreOffice Kit declares no engine for ${process.platform}/${process.arch}`);
   await copyPackage(engine, kitRoot);
+  if (seen.get(engine).version !== kit.optionalDependencies[engine])
+    throw new Error(`Kit ${kit.version} requires ${engine}@${kit.optionalDependencies[engine]}`);
   const { discoverRuntime } = await import(
     pathToFileURL(sourceRequire.resolve("@deepseek-ai/libreoffice-kit")).href
   );

@@ -600,7 +600,6 @@
               />
               <span v-if="props.quickEntry">{{ approvalModeLabel }}</span>
             </button>
-            <FastModeButton />
           </div>
         </div>
 
@@ -775,7 +774,6 @@ import ModelProviderTip from "./input/ModelProviderTip.vue";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import OptionPicker from "./input/OptionPicker.vue";
 import ComposerThinkingPanel from "./input/ComposerThinkingPanel.vue";
-import FastModeButton from "./input/FastModeButton.vue";
 import AskUserPicker from "./input/AskUserPicker.vue";
 import PathPermissionPicker from "./input/PathPermissionPicker.vue";
 import ToolApprovalPicker from "./input/ToolApprovalPicker.vue";

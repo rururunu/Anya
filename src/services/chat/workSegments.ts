@@ -27,13 +27,13 @@ export function isGeneratedImageSegment(segment: WorkSegment): boolean {
 }
 
 // Group before filtering out replies, so two runs separated by prose never merge.
-export function groupWorkRuns(segments: WorkSegment[]): WorkSegment[] {
+export function groupWorkRuns(segments: WorkSegment[], live = false): WorkSegment[] {
   const result: WorkSegment[] = [];
   let parts: WorkPart[] = [];
   function flush() {
     if (!parts.length) return;
     const activities = parts.flatMap((part) => (part.type === "reasoning" ? [] : part.activities));
-    if (parts.length > 1 && activities.length) {
+    if ((live || parts.length > 1) && activities.length) {
       result.push({
         type: "process",
         id: `run-${activities[0].id}`,

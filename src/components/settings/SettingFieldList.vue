@@ -824,7 +824,6 @@ function toggleCollaborationModel(option: {
 function toggleActive(id: string) {
   if (id === "memoryEnabled") return settingStore.memoryEnabled;
   if (id === "webSearchEnabled") return settingStore.webSearchEnabled;
-  if (id === "fastMode") return settingStore.fastMode;
   if (id === "deepseekDshEnabled") return settingStore.deepseekDshEnabled;
   if (id === "lspEnabled") return settingStore.lspEnabled;
   if (id === "passToolReasoning") return settingStore.passToolReasoning;

@@ -11,157 +11,151 @@
       <header class="diff-summary">
         <div class="diff-summary-title">
           <DiffScopePicker :model-value="diffScope" @update:model-value="setScope" />
-          <strong v-if="visibleChanges.length">
-            {{ tr(settingStore.language, "editedFiles", { count: visibleChanges.length }) }}
-          </strong>
+          <span v-if="visibleChanges.length" class="diff-summary-stats">
+            <span class="added">+{{ totals.added }}</span>
+            <span class="removed">-{{ totals.removed }}</span>
+          </span>
         </div>
-        <span v-if="visibleChanges.length" class="diff-summary-stats">
-          <span class="added">+{{ totals.added }}</span>
-          <span class="removed">-{{ totals.removed }}</span>
-        </span>
+        <div v-if="activeChange" class="diff-view-actions" :title="activeDisplayPath">
+          <button
+            type="button"
+            class="icon-button"
+            :title="toggleAllLabel"
+            :aria-label="toggleAllLabel"
+            @click="diffStackRef?.toggleAll()"
+          >
+            <ChevronsUpDown v-if="diffStackRef?.allCollapsed" :size="15" aria-hidden="true" />
+            <ChevronsDownUp v-else :size="15" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            :title="settingStore.language === 'zh-CN' ? '下一处修改' : 'Next change'"
+            :aria-label="settingStore.language === 'zh-CN' ? '下一处修改' : 'Next change'"
+            @click="goNextChange"
+          >
+            ↓
+          </button>
+          <button
+            v-if="visibleChanges.length > 1"
+            type="button"
+            class="icon-button"
+            :title="settingStore.language === 'zh-CN' ? '下一个文件' : 'Next file'"
+            :aria-label="settingStore.language === 'zh-CN' ? '下一个文件' : 'Next file'"
+            @click="nextFile"
+          >
+            →
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            :aria-label="tr(settingStore.language, 'diff.openFile')"
+            :title="tr(settingStore.language, 'diff.openFile')"
+            @click.stop="openActiveFile()"
+          >
+            <ExternalLink :size="13" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            :aria-label="tr(settingStore.language, 'diff.showInFolder')"
+            :title="tr(settingStore.language, 'diff.showInFolder')"
+            @click.stop="revealActiveFile()"
+          >
+            <FolderOpen :size="13" aria-hidden="true" />
+          </button>
+          <div
+            class="view-mode-switch"
+            role="group"
+            :aria-label="tr(settingStore.language, 'diffViewMode')"
+          >
+            <button
+              type="button"
+              :class="{ active: viewMode === 'unified' }"
+              :aria-label="tr(settingStore.language, 'diffUnified')"
+              :title="tr(settingStore.language, 'diffUnified')"
+              @click.stop="setViewMode('unified')"
+            >
+              <Rows3 :size="14" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              :class="{ active: viewMode === 'split' }"
+              :aria-label="tr(settingStore.language, 'diffSplit')"
+              :title="tr(settingStore.language, 'diffSplit')"
+              @click.stop="setViewMode('split')"
+            >
+              <Columns2 :size="14" aria-hidden="true" />
+            </button>
+          </div>
+          <button
+            type="button"
+            class="icon-button"
+            :class="{ active: wrapLines }"
+            :aria-pressed="wrapLines"
+            :aria-label="
+              tr(settingStore.language, wrapLines ? 'disableDiffWrap' : 'enableDiffWrap')
+            "
+            :title="tr(settingStore.language, wrapLines ? 'disableDiffWrap' : 'enableDiffWrap')"
+            @click.stop="toggleLineWrap"
+          >
+            <TextWrap :size="14" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            :class="{ copied: copiedId === activeChange.id }"
+            :aria-label="
+              tr(settingStore.language, copiedId === activeChange.id ? 'copied' : 'copyDiff')
+            "
+            :title="tr(settingStore.language, copiedId === activeChange.id ? 'copied' : 'copyDiff')"
+            @click.stop="copyActiveDiff()"
+          >
+            <Check v-if="copiedId === activeChange.id" :size="14" aria-hidden="true" />
+            <Copy v-else :size="14" aria-hidden="true" />
+          </button>
+          <button
+            v-if="canShowTree"
+            type="button"
+            class="icon-button tree-toggle"
+            :aria-label="
+              treeHidden
+                ? settingStore.language === 'zh-CN'
+                  ? '展开文件树'
+                  : 'Show file tree'
+                : settingStore.language === 'zh-CN'
+                  ? '收起文件树'
+                  : 'Hide file tree'
+            "
+            :title="
+              treeHidden
+                ? settingStore.language === 'zh-CN'
+                  ? '展开文件树'
+                  : 'Show file tree'
+                : settingStore.language === 'zh-CN'
+                  ? '收起文件树'
+                  : 'Hide file tree'
+            "
+            :aria-pressed="!treeHidden"
+            @click="treeHidden = !treeHidden"
+          >
+            <PanelRightClose :size="15" aria-hidden="true" />
+          </button>
+        </div>
         <button
-          v-if="visibleChanges.length > 1"
+          v-if="diffScope === 'uncommitted' && visibleChanges.length && treeHidden"
           type="button"
-          class="icon-button tree-toggle"
-          :aria-label="
-            treeHidden
-              ? settingStore.language === 'zh-CN'
-                ? '展开文件树'
-                : 'Show file tree'
-              : settingStore.language === 'zh-CN'
-                ? '收起文件树'
-                : 'Hide file tree'
-          "
-          :title="
-            treeHidden
-              ? settingStore.language === 'zh-CN'
-                ? '展开文件树'
-                : 'Show file tree'
-              : settingStore.language === 'zh-CN'
-                ? '收起文件树'
-                : 'Hide file tree'
-          "
-          :aria-pressed="!treeHidden"
-          @click="treeHidden = !treeHidden"
+          class="untracked-toggle"
+          :aria-expanded="showUntracked"
+          @click="toggleUntracked"
         >
-          <PanelRightClose :size="15" aria-hidden="true" />
+          <ChevronRight :size="14" :class="{ expanded: showUntracked }" aria-hidden="true" />
+          {{ settingStore.language === "zh-CN" ? "未进行版本管理" : "Untracked files" }}
         </button>
       </header>
 
       <div v-if="visibleChanges.length" class="diff-workspace">
         <section v-if="activeChange" class="diff-view">
-          <header class="diff-view-header">
-            <div v-if="viewMode !== 'split'" class="active-file">
-              <img
-                v-if="activeChange.language.icon"
-                class="active-file-icon"
-                :src="activeChange.language.icon"
-                alt=""
-                aria-hidden="true"
-              />
-              <span v-else class="active-file-icon language-file-icon-fallback" aria-hidden="true">
-                {{ activeChange.language.badge }}
-              </span>
-              <strong class="active-file-path" :title="activeChange.path">
-                {{ activeDisplayPath }}
-              </strong>
-              <span class="active-file-stats">
-                <span class="added">+{{ activeChange.added }}</span>
-                <span class="removed">-{{ activeChange.removed }}</span>
-              </span>
-            </div>
-            <div class="diff-view-actions">
-              <button
-                type="button"
-                class="icon-button"
-                :title="settingStore.language === 'zh-CN' ? '下一处修改' : 'Next change'"
-                :aria-label="settingStore.language === 'zh-CN' ? '下一处修改' : 'Next change'"
-                @click="goNextChange"
-              >
-                ↓
-              </button>
-              <button
-                v-if="visibleChanges.length > 1"
-                type="button"
-                class="icon-button"
-                :title="settingStore.language === 'zh-CN' ? '下一个文件' : 'Next file'"
-                :aria-label="settingStore.language === 'zh-CN' ? '下一个文件' : 'Next file'"
-                @click="nextFile"
-              >
-                →
-              </button>
-              <button
-                type="button"
-                class="icon-button"
-                :aria-label="tr(settingStore.language, 'diff.openFile')"
-                :title="tr(settingStore.language, 'diff.openFile')"
-                @click.stop="openActiveFile"
-              >
-                <ExternalLink :size="13" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                class="icon-button"
-                :aria-label="tr(settingStore.language, 'diff.showInFolder')"
-                :title="tr(settingStore.language, 'diff.showInFolder')"
-                @click.stop="revealActiveFile"
-              >
-                <FolderOpen :size="13" aria-hidden="true" />
-              </button>
-              <div
-                class="view-mode-switch"
-                role="group"
-                :aria-label="tr(settingStore.language, 'diffViewMode')"
-              >
-                <button
-                  type="button"
-                  :class="{ active: viewMode === 'unified' }"
-                  :aria-label="tr(settingStore.language, 'diffUnified')"
-                  :title="tr(settingStore.language, 'diffUnified')"
-                  @click.stop="setViewMode('unified')"
-                >
-                  <Rows3 :size="14" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  :class="{ active: viewMode === 'split' }"
-                  :aria-label="tr(settingStore.language, 'diffSplit')"
-                  :title="tr(settingStore.language, 'diffSplit')"
-                  @click.stop="setViewMode('split')"
-                >
-                  <Columns2 :size="14" aria-hidden="true" />
-                </button>
-              </div>
-              <button
-                type="button"
-                class="icon-button"
-                :class="{ active: wrapLines }"
-                :aria-pressed="wrapLines"
-                :aria-label="
-                  tr(settingStore.language, wrapLines ? 'disableDiffWrap' : 'enableDiffWrap')
-                "
-                :title="tr(settingStore.language, wrapLines ? 'disableDiffWrap' : 'enableDiffWrap')"
-                @click.stop="toggleLineWrap"
-              >
-                <TextWrap :size="14" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                class="icon-button"
-                :class="{ copied: copiedId === activeChange.id }"
-                :aria-label="
-                  tr(settingStore.language, copiedId === activeChange.id ? 'copied' : 'copyDiff')
-                "
-                :title="
-                  tr(settingStore.language, copiedId === activeChange.id ? 'copied' : 'copyDiff')
-                "
-                @click.stop="copyActiveDiff"
-              >
-                <Check v-if="copiedId === activeChange.id" :size="14" aria-hidden="true" />
-                <Copy v-else :size="14" aria-hidden="true" />
-              </button>
-            </div>
-          </header>
           <SplitDiffStack
             ref="diffStackRef"
             :files="stackedFiles"
@@ -169,10 +163,25 @@
             :wrap-lines="wrapLines"
             :view-mode="viewMode"
             :active="active"
-          />
+          >
+            <template #actions="{ file, collapsed, toggle }">
+              <DiffFileActions
+                :collapsed="collapsed"
+                :zh="settingStore.language === 'zh-CN'"
+                @tab="emit('openTab', file, diffScope)"
+                @copy="
+                  copyText(
+                    resolveChangeFilePath(file, props.messages, props.workspaceRoot) || file.path,
+                  )
+                "
+                @editor="openActiveFile(file)"
+                @toggle="toggle"
+              />
+            </template>
+          </SplitDiffStack>
         </section>
         <div
-          v-if="visibleChanges.length > 1 && !treeHidden"
+          v-if="canShowTree && !treeHidden"
           class="change-tree-resize"
           :class="{ active: treeResizing }"
           role="separator"
@@ -188,73 +197,95 @@
           @keydown="handleResizeKey"
         />
         <nav
-          v-if="visibleChanges.length > 1 && !treeHidden"
+          v-if="canShowTree && !treeHidden"
           ref="changeFilesRef"
           class="change-tree peek-scrollbar"
           :style="{ width: `${treeWidth}px` }"
           :aria-label="tr(settingStore.language, 'changedFiles')"
         >
-          <div
-            v-for="row in treeRows"
-            :key="row.type === 'dir' ? `dir:${row.path}` : row.changeId"
-            class="change-tree-row"
-            :class="{
-              dir: row.type === 'dir',
-              file: row.type === 'file',
-              active: row.type === 'file' && row.changeId === activeId,
-            }"
-            :style="{ paddingLeft: `${8 + row.depth * 12}px` }"
-          >
+          <template v-for="group in treeGroups" :key="group.id">
             <button
-              v-if="row.type === 'dir'"
+              v-if="group.id === 'untracked'"
               type="button"
-              class="change-tree-dir"
-              @click="toggleFolder(row.path)"
+              class="untracked-toggle"
+              :aria-expanded="showUntracked"
+              @click="toggleUntracked"
             >
-              <ChevronRight
-                class="change-tree-chevron"
-                :class="{ open: row.expanded }"
-                :size="12"
-                :stroke-width="2.2"
-                aria-hidden="true"
-              />
-              <span>{{ row.name }}</span>
+              <ChevronRight :size="14" :class="{ expanded: showUntracked }" aria-hidden="true" />
+              {{ settingStore.language === "zh-CN" ? "未进行版本管理" : "Untracked files" }}
             </button>
-            <button
-              v-else
-              type="button"
-              class="change-tree-file"
-              :title="changeById(row.changeId)?.path"
-              @click="selectFile(row.changeId)"
+            <div
+              v-for="row in group.rows"
+              :key="row.type === 'dir' ? `dir:${row.path}` : row.changeId"
+              class="change-tree-row"
+              :class="{
+                dir: row.type === 'dir',
+                file: row.type === 'file',
+                active: row.type === 'file' && row.changeId === activeId,
+              }"
+              :style="{ paddingLeft: `${8 + (row.depth + group.indent) * 12}px` }"
             >
-              <img
-                v-if="changeById(row.changeId)?.language.icon"
-                class="language-file-icon"
-                :src="changeById(row.changeId)?.language.icon"
-                alt=""
-                aria-hidden="true"
-              />
-              <span
-                v-else
-                class="language-file-icon language-file-icon-fallback"
-                aria-hidden="true"
+              <button
+                v-if="row.type === 'dir'"
+                type="button"
+                class="change-tree-dir"
+                @click="group.indent ? toggleUntrackedFolder(row.path) : toggleFolder(row.path)"
               >
-                {{ changeById(row.changeId)?.language.badge }}
-              </span>
-              <span class="change-tree-name">{{ row.name }}</span>
-              <component
-                :is="changeKindIcon(row.changeId)"
-                class="change-tree-mark"
-                :data-kind="changeKind(row.changeId)"
-                :size="12"
-                :stroke-width="2.25"
-                aria-hidden="true"
-              />
-            </button>
-          </div>
+                <ChevronRight
+                  class="change-tree-chevron"
+                  :class="{ open: row.expanded }"
+                  :size="12"
+                  :stroke-width="2.2"
+                  aria-hidden="true"
+                />
+                <span>{{ row.name }}</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="change-tree-file"
+                :title="changeById(row.changeId)?.path"
+                @click="selectFile(row.changeId)"
+              >
+                <img
+                  v-if="changeById(row.changeId)?.language.icon"
+                  class="language-file-icon"
+                  :src="changeById(row.changeId)?.language.icon"
+                  alt=""
+                  aria-hidden="true"
+                />
+                <span
+                  v-else
+                  class="language-file-icon language-file-icon-fallback"
+                  aria-hidden="true"
+                >
+                  {{ changeById(row.changeId)?.language.badge }}
+                </span>
+                <span class="change-tree-name">{{ row.name }}</span>
+                <component
+                  :is="changeKindIcon(row.changeId)"
+                  class="change-tree-mark"
+                  :data-kind="changeKind(row.changeId)"
+                  :size="12"
+                  :stroke-width="2.25"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+          </template>
         </nav>
       </div>
       <div v-else class="diff-empty">
+        <button
+          v-if="diffScope === 'uncommitted'"
+          type="button"
+          class="untracked-toggle"
+          :aria-expanded="showUntracked"
+          @click="toggleUntracked"
+        >
+          <ChevronRight :size="14" :class="{ expanded: showUntracked }" aria-hidden="true" />
+          {{ settingStore.language === "zh-CN" ? "未进行版本管理" : "Untracked files" }}
+        </button>
         <FileDiff :size="28" :stroke-width="1.35" aria-hidden="true" />
         <p>{{ emptyTitle }}</p>
         <span>{{ emptyHint }}</span>
@@ -278,8 +309,13 @@ import {
   SquarePen,
   SquarePlus,
   TextWrap,
+  ChevronsDownUp,
+  ChevronsUpDown,
   PanelRightClose,
 } from "@lucide/vue";
+import DiffFileActions from "./DiffFileActions.vue";
+import type { DiffScope } from "@/composables/chat/useDiffScope";
+const emit = defineEmits<{ openTab: [file: CodeChangeEntry, scope: DiffScope] }>();
 import DiffScopePicker from "@/components/chat/DiffScopePicker.vue";
 import SplitDiffStack from "@/components/chat/SplitDiffStack.vue";
 import { useDiffScope } from "@/composables/chat/useDiffScope";
@@ -302,6 +338,7 @@ type ChangeEntry = CodeChangeEntry & { language: CodeLanguageInfo };
 
 const props = withDefaults(
   defineProps<{
+    workspaceRoot?: string;
     messages: ChatMessage[];
     width: number;
     embedded?: boolean;
@@ -313,11 +350,18 @@ const props = withDefaults(
 );
 const settingStore = useSettingStore();
 const activeId = ref("");
-const treeHidden = ref(localStorage.getItem("anya.diffTreeHidden") === "true");
-const diffStackRef = ref<{
-  nextChange: () => string;
-  scrollToFile: (id: string) => void;
-} | null>(null);
+const treeHidden = ref(localStorage.getItem("anya.diffTreeHidden") !== "false");
+const diffStackRef = ref<InstanceType<typeof SplitDiffStack> | null>(null);
+const toggleAllLabel = computed(() => {
+  const zh = settingStore.language === "zh-CN";
+  return diffStackRef.value?.allCollapsed
+    ? zh
+      ? "展开所有变更"
+      : "Expand all changes"
+    : zh
+      ? "收起所有变更"
+      : "Collapse all changes";
+});
 const closedIds = ref<Set<string>>(new Set());
 const changeFilesRef = ref<HTMLElement | null>(null);
 const collapsedFolders = ref<Set<string>>(new Set());
@@ -339,7 +383,20 @@ const wrapLines = ref(localStorage.getItem("anya.diffWrapLines") !== "false");
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 let skipFileScroll = false;
 
-const { scope: diffScope, setScope, changes: scopedChanges } = useDiffScope(() => props.messages);
+const {
+  scope: diffScope,
+  setScope,
+  changes: scopedChanges,
+  showUntracked,
+  toggleUntracked,
+  untrackedIds,
+} = useDiffScope(
+  () => props.messages,
+  () => props.workspaceRoot,
+);
+const canShowTree = computed(
+  () => diffScope.value === "uncommitted" || visibleChanges.value.length > 1,
+);
 
 const { treeWidth, treeResizing, startResize, handleResizeKey, resetWidth } = useChangeTreeResize({
   paneWidth: toRef(props, "width"),
@@ -371,14 +428,34 @@ const changeLookup = computed(() =>
   Object.fromEntries(visibleChanges.value.map((change) => [change.id, change])),
 );
 
-const treeRows = computed(() =>
-  flattenChangeFileTree(
-    buildChangeFileTree(
-      visibleChanges.value.map((change) => ({ id: change.id, path: change.path })),
-    ),
-    collapsedFolders.value,
-  ),
-);
+const untrackedFolders = ref(new Set<string>());
+function toggleUntrackedFolder(path: string) {
+  if (untrackedFolders.value.has(path)) untrackedFolders.value.delete(path);
+  else untrackedFolders.value.add(path);
+}
+const treeGroups = computed(() => {
+  const git = diffScope.value === "uncommitted";
+  const regular: { id: string; path: string }[] = [];
+  const extra: typeof regular = [];
+  for (const change of visibleChanges.value) {
+    const target = git && untrackedIds.value.has(change.id) ? extra : regular;
+    target.push({ id: change.id, path: change.path });
+  }
+  const groups = [
+    {
+      id: "regular",
+      indent: 0,
+      rows: flattenChangeFileTree(buildChangeFileTree(regular), collapsedFolders.value),
+    },
+  ];
+  if (git)
+    groups.push({
+      id: "untracked",
+      indent: 1,
+      rows: flattenChangeFileTree(buildChangeFileTree(extra), untrackedFolders.value),
+    });
+  return groups;
+});
 
 const activeDisplayPath = computed(() => fileDisplayPath(activeChange.value?.id ?? ""));
 
@@ -481,7 +558,9 @@ function toggleFolder(path: string) {
 }
 
 function fileDisplayPath(id: string) {
-  const row = treeRows.value.find((item) => item.type === "file" && item.changeId === id);
+  const row = treeGroups.value
+    .flatMap((group) => group.rows)
+    .find((item) => item.type === "file" && item.changeId === id);
   return row?.path ?? changeById(id)?.path ?? "";
 }
 
@@ -521,10 +600,10 @@ function toggleLineWrap() {
   wrapLines.value = !wrapLines.value;
   localStorage.setItem("anya.diffWrapLines", String(wrapLines.value));
 }
-async function openActiveFile() {
-  const change = activeChange.value;
+async function openActiveFile(file = activeChange.value) {
+  const change = file;
   if (!change) return;
-  const path = resolveChangeFilePath(change, props.messages);
+  const path = resolveChangeFilePath(change, props.messages, props.workspaceRoot);
   if (!path) return;
   try {
     await openInDefaultApp(path);
@@ -536,10 +615,10 @@ async function openActiveFile() {
     }
   }
 }
-async function revealActiveFile() {
-  const change = activeChange.value;
+async function revealActiveFile(file = activeChange.value) {
+  const change = file;
   if (!change) return;
-  const path = resolveChangeFilePath(change, props.messages);
+  const path = resolveChangeFilePath(change, props.messages, props.workspaceRoot);
   if (!path) return;
   try {
     await revealInExplorer(path);
@@ -551,8 +630,8 @@ async function revealActiveFile() {
     }
   }
 }
-async function copyActiveDiff() {
-  const change = activeChange.value;
+async function copyActiveDiff(file = activeChange.value) {
+  const change = file;
   if (!change) return;
   await copyText(change.diff);
   copiedId.value = change.id;
@@ -608,38 +687,33 @@ async function copyActiveDiff() {
   flex: 1;
   min-height: 0;
 }
+
 .diff-summary {
   flex: none;
-  min-height: 28px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 4px 6px 2px;
-  padding: 0 8px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--peek-text) 3%, transparent);
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px 10px 9px;
 }
-.diff-summary-title {
-  min-width: 0;
+.diff-summary-title,
+.diff-view-actions {
   display: flex;
   align-items: center;
-  gap: 7px;
-  color: var(--peek-text);
+  gap: 3px;
+  min-height: 34px;
+  padding: 3px 5px;
+  background: var(--peek-surface);
+  border: 1px solid var(--peek-border);
+  border-radius: 18px;
+  box-shadow: 0 1px 3px #0000000a;
 }
-.diff-summary-title strong {
-  overflow: hidden;
-  font-size: 11px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.diff-summary-stats,
-.active-file-stats {
-  flex: none;
+.diff-summary-stats {
   display: inline-flex;
-  gap: 6px;
-  font: 600 10px/1 var(--font-mono);
+  gap: 5px;
+  padding-right: 8px;
+  font-size: 13px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .change-tree-resize {
@@ -756,100 +830,37 @@ async function copyActiveDiff() {
   color: var(--peek-muted);
   font: 700 8px/1 var(--font-mono);
 }
+
 .added {
-  color: #4ade80;
+  color: color-mix(in srgb, #16af54 80%, var(--peek-text));
 }
 .removed {
-  color: #fb7185;
-}
-.diff-view-header {
-  flex: none;
-  min-height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 6px 4px;
-  padding: 2px 5px 2px 7px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--peek-text) 2.5%, transparent);
-}
-.active-file {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-}
-.active-file-icon {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  display: grid;
-  place-items: center;
-  object-fit: contain;
-}
-.active-file-path {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--peek-text);
-  font-size: 11px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.active-file-stats {
-  flex: none;
-  margin-left: 4px;
+  color: color-mix(in srgb, #ef4242 85%, var(--peek-text));
 }
 .diff-view-actions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
   margin-left: auto;
+  flex-wrap: wrap;
 }
 .view-mode-switch {
-  display: inline-flex;
-  height: 22px;
-  padding: 1px;
-  border: 1px solid color-mix(in srgb, var(--peek-text) 9%, var(--peek-border));
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--peek-text) 3%, transparent);
+  display: flex;
+  gap: 2px;
+  padding-inline: 4px;
+  border-inline: 1px solid var(--peek-border);
 }
 .view-mode-switch button,
 .icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--peek-icon, var(--peek-muted));
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
   cursor: pointer;
+  border-radius: 50%;
+  color: var(--peek-muted);
+  background: transparent;
 }
-.view-mode-switch button {
-  width: 22px;
-  height: 18px;
-  border-radius: 3px;
-}
-.view-mode-switch button.active,
-.icon-button.active {
-  background: color-mix(in srgb, var(--peek-accent) 16%, var(--peek-surface));
-  color: var(--peek-accent);
-}
-.icon-button {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 4px;
-}
-.icon-button:hover {
-  background: color-mix(in srgb, var(--peek-text) 6%, transparent);
+.view-mode-switch button:is(:hover, .active),
+.icon-button:is(:hover, .active) {
+  background: color-mix(in srgb, var(--peek-text) 7%, transparent);
   color: var(--peek-text);
 }
 .icon-button.copied {
@@ -877,7 +888,33 @@ async function copyActiveDiff() {
   font-size: 10px;
   line-height: 1.5;
 }
-.tree-toggle {
-  margin-left: auto;
+.untracked-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--peek-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.untracked-toggle:hover,
+.untracked-toggle[aria-expanded="true"] {
+  color: var(--peek-text);
+  background: var(--peek-hover-bg);
+}
+.untracked-toggle .expanded {
+  transform: rotate(90deg);
+}
+.change-tree .untracked-toggle {
+  width: 100%;
+  margin-top: 4px;
+}
+.diff-summary .untracked-toggle {
+  order: 1;
+}
+.diff-summary .diff-view-actions {
+  order: 2;
 }
 </style>

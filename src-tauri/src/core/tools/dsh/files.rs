@@ -48,13 +48,7 @@ pub(super) fn read_image(ctx: &ToolContext, args: &Value) -> Result<String, Tool
     };
     ctx.ensure_not_cancelled()?;
     // Safe filenames keep parentheses and other markdown delimiters out of image references.
-    let raw = format!(".anya/dsh-images/{}.png", uuid::Uuid::new_v4());
-    let snapshot = path(ctx, &raw, true, "read_image")?;
-    fs::create_dir_all(
-        snapshot
-            .parent()
-            .ok_or_else(|| ToolError::new("Image has no parent"))?,
-    )?;
+    let snapshot = crate::core::tools::artifacts::output(ctx.root_session_id(), "images", "png")?;
     image
         .save_with_format(&snapshot, image::ImageFormat::Png)
         .map_err(|e| ToolError::new(e.to_string()))?;

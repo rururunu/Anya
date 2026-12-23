@@ -46,6 +46,7 @@ pub struct ToolExecutor {
     tools: Arc<ToolManager>,
     tool_output_max_chars: usize,
     allowed_tools: Option<HashSet<String>>,
+    pub(in crate::core::chat) instruction_dirs: Vec<PathBuf>,
     pub(in crate::core::chat) verification: BTreeMap<PathBuf, VerificationQueue>,
 }
 
@@ -55,6 +56,7 @@ impl ToolExecutor {
             tools,
             tool_output_max_chars,
             allowed_tools: None,
+            instruction_dirs: Vec::new(),
             verification: BTreeMap::new(),
         }
     }
@@ -163,7 +165,7 @@ impl ToolExecutor {
     }
 
     async fn execute_group(
-        &self,
+        &mut self,
         tool_calls: &[ToolCallPayload],
         tool_ctx: &ToolContext,
         cancelled: &Arc<AtomicBool>,
@@ -179,7 +181,7 @@ impl ToolExecutor {
         let mut width = tool_calls.len();
         let jobs: Vec<_> = prepared
             .into_iter()
-            .map(|started| {
+            .map(|mut started| {
                 let tools = Arc::clone(&self.tools);
                 let mut execution_context = tool_ctx.clone();
                 execution_context.parent_activity_id = Some(started.activity_id.clone());
@@ -206,6 +208,10 @@ impl ToolExecutor {
                         Ok(args) => args,
                         Err(error) => return (started, Err(error), std::time::Instant::now()),
                     };
+                    // Track the effective file path if a host hook rewrote it.
+                    if tool_args != started.args && crate::core::rules::instructions::file_target(&tool_name, &tool_args).is_some() {
+                        started.args = tool_args.clone();
+                    }
                     let span = tracing::info_span!(
                         target: "peek.tool",
                         "tool_dispatch",
@@ -311,7 +317,7 @@ impl ToolExecutor {
     }
 
     fn finish_tool_activity(
-        &self,
+        &mut self,
         started: StartedTool,
         execution: Result<String, ToolError>,
         tool_ctx: &ToolContext,
@@ -363,7 +369,7 @@ impl ToolExecutor {
             "run_shell" | "read_shell_output" | "wait_for_shell" | "pwsh" | "bash" | "job_output"
         );
         let mut result =
-            preserve_tool_output(&tool_ctx.workspace_root, &raw_result, max_chars, shell);
+            preserve_tool_output(tool_ctx.root_session_id(), &raw_result, max_chars, shell);
         // A long batch report can exceed the preview budget before its first newline.
         // Keep the authoritative file list intact for parent verification and replay.
         if matches!(
@@ -407,6 +413,18 @@ impl ToolExecutor {
             &started.args,
             Some(finished_at.duration_since(started.started_at)),
         );
+        let mut stored_args = display_args.clone();
+        if let Some(fields) = stored_args.as_object_mut() {
+            fields.remove("_instructionDir");
+            if success && tool_ctx.request_context.workspace.is_some() {
+                if let Some(dir) = crate::core::rules::instructions::target_dir(
+                    &tool_ctx.workspace_root, &started.tool_name, &started.args,
+                ) {
+                    fields.insert("_instructionDir".into(), dir.to_string_lossy().as_ref().into());
+                    self.instruction_dirs.push(dir);
+                }
+            }
+        }
         let detail = finished.detail.or(started.preview_detail);
         let display_sid = tool_ctx.root_session_id().to_string();
         tool_ctx.conversation.upsert_tool_activity(
@@ -420,7 +438,7 @@ impl ToolExecutor {
                 title: finished.title.clone(),
                 kind: finished.kind.clone(),
                 detail: detail.clone(),
-                arguments: Some(display_args.clone()),
+                arguments: Some(stored_args),
                 result: Some(activity_result.clone()),
                 preview: started.tool_preview.clone(),
                 success,
@@ -532,7 +550,7 @@ fn diagnostics_are_bounded_and_deduplicated() {
 /// Keep the complete result addressable after context truncation. Never build
 /// artifact paths from model-controlled tool names, session IDs or arguments.
 pub(super) fn preserve_tool_output(
-    workspace: &std::path::Path,
+    session_id: &str,
     raw: &str,
     max_chars: usize,
     shell: bool,
@@ -545,28 +563,16 @@ pub(super) fn preserve_tool_output(
     } else {
         String::new()
     };
-    let save = || -> std::io::Result<String> {
-        let root = workspace.canonicalize()?;
-        let dir = root.join(".anya").join("tool-results");
-        if let Some(parent) = dir.ancestors().find(|p| p.exists()) {
-            if !parent.canonicalize()?.starts_with(&root) {
-                return Err(std::io::Error::other(
-                    "artifact directory escapes workspace",
-                ));
+    let reference = match crate::core::tools::artifacts::save(session_id, "tool-results", "txt", raw) {
+        Ok(path) => {
+            let reference = format!("\n[Full tool output saved: {}; read_file for omitted evidence.]", path.display());
+            if reference.chars().count() <= max_chars {
+                reference
+            } else {
+                let id = path.file_stem().unwrap_or_default().to_string_lossy().replace('-', "");
+                format!("\n[Full tool output saved: anya:{id}; read_file for omitted evidence.]")
             }
         }
-        std::fs::create_dir_all(&dir)?;
-        if !dir.canonicalize()?.starts_with(&root) {
-            return Err(std::io::Error::other(
-                "artifact directory escapes workspace",
-            ));
-        }
-        let relative = format!(".anya/tool-results/{}.txt", uuid::Uuid::new_v4());
-        std::fs::write(root.join(&relative), raw)?;
-        Ok(relative)
-    };
-    let reference = match save() {
-        Ok(path) => format!("\n[Full tool output saved: {path}; read_file for omitted evidence.]"),
         Err(_) => "\n[Could not save full tool output. Rerun with a narrower query.]".to_owned(),
     };
     let budget =
@@ -591,7 +597,7 @@ mod output_tests {
         std::fs::create_dir_all(&root).unwrap();
         let filler = "x".repeat(5000);
         let raw = format!("start\n{filler}\nerror[E123]: critical\n{filler}\n[exit code: 0]");
-        let result = preserve_tool_output(&root, &raw, 2000, true);
+        let result = preserve_tool_output(root.to_str().unwrap(), &raw, 2000, true);
         assert!(result.starts_with("start"));
         assert!(result.contains("error[E123]: critical"));
         assert!(result.contains("[exit code: 0]\n[Full tool output saved:"));
@@ -609,14 +615,12 @@ mod output_tests {
             + "CRITICAL MIDDLE EVIDENCE"
             + &"y".repeat(1000)
             + "TAIL";
-        let result = preserve_tool_output(&root, &raw, 100, false);
+        let result = preserve_tool_output(root.to_str().unwrap(), &raw, 100, false);
         assert!(result.contains("Full tool output saved:"));
-        let path = std::fs::read_dir(root.join(".anya/tool-results"))
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+        let path = result.split_once("[Full tool output saved: ").unwrap().1.split_once("; read_file").unwrap().0;
+        assert!(result.chars().count() <= 100);
+        let path = crate::core::tools::artifacts::tool_result(root.to_str().unwrap(), path).unwrap();
+        assert!(!root.join(".anya").exists());
         assert_eq!(std::fs::read_to_string(path).unwrap(), raw);
         std::fs::remove_dir_all(root).unwrap();
     }

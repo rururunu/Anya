@@ -29,6 +29,7 @@ import type {
   ChatSessionSummary,
 } from "@/types/chat";
 import { IPC_COMMANDS } from "@/types/ipc";
+import { readLocalProfile } from "@/services/settings/localProfile";
 import type { AppSettings, AppSettingsPatch } from "@/types/setting";
 import type {
   TokenUsageReport,
@@ -139,7 +140,9 @@ export function relaunchApp() {
 }
 
 export function chat(request: ChatSendRequest) {
-  return ipcInvoke<ChatSendResponse>(IPC_COMMANDS.chat, { request });
+  // Read on dispatch so edits, imports and resets apply to the next turn.
+  const localProfile = request.stagedPhoneId ? undefined : readLocalProfile();
+  return ipcInvoke<ChatSendResponse>(IPC_COMMANDS.chat, { request: { ...request, localProfile } });
 }
 
 export function chatCancel(request: ChatCancelRequest) {
@@ -347,8 +350,23 @@ export function rewindSession(request: RewindSessionRequest) {
 }
 
 /** Return the current workspace's uncommitted unified diff (staged, unstaged, untracked). */
-export function workingTreeDiff() {
-  return ipcInvoke<string>(IPC_COMMANDS.workingTreeDiff);
+export function previewOfficeChange(path: string, original: boolean, offset: number) {
+  return ipcInvoke<{
+    total: number;
+    records: {
+      text?: string;
+      rows?: string[][];
+      slide?: number;
+      paragraphs?: string[];
+      sheet?: string;
+      address?: string;
+      formula?: string;
+      value?: unknown;
+    }[];
+  }>(IPC_COMMANDS.previewOfficeChange, { path, original, offset });
+}
+export function workingTreeDiff(untrackedPaths?: string[]) {
+  return ipcInvoke<[string, string]>(IPC_COMMANDS.workingTreeDiff, { untrackedPaths });
 }
 
 export function revealInExplorer(path: string) {

@@ -10,7 +10,7 @@
 |            |                                    |
 | ---------- | ---------------------------------- |
 | **产品**   | Anya — 将你的工作&疑问随手交给Anya |
-| **版本**   | v0.3.9                             |
+| **版本**   | v0.3.10                            |
 | **运行时** | Tauri 2（WebView2 + Rust）         |
 | **界面**   | Vue 3 · Vite · Pinia · TypeScript  |
 | **领域**   | Rust（`src-tauri/src`）            |
@@ -56,17 +56,17 @@ flowchart LR
   Host --> Disk[(SQLite · 设置 · 索引 · 模型)]
 ```
 
-| 参与方            | 交互方式                                                               |
-| ----------------- | ---------------------------------------------------------------------- |
-| 用户              | 全局热键、托盘、输入栏、Diff 审查、工作台内嵌设置                      |
-| Anya Companion    | 安卓远程；局域网 `ws` 或 Cloudflare `wss`；文件走 HTTP Range `/f/`     |
-| IDE 插件          | 尽力而为的本地上下文推送（文件、工作区、选区）                         |
-| 浏览器选区桥接    | 可选扩展将网页选中文字传给本机程序；不采集浏览历史                     |
-| 电脑操控助手      | 内置 `cua` 使用的 DeepSeek Windows 助手；私有命名管道                  |
-| Microsoft Office  | 保存文件技能 + 内置 Deno/JavaScript 文档运行时；可在设置 → 组件中关闭  |
-| 模型服务商        | 鉴权 HTTPS SSE；支持 Chat Completions、Responses 或 Anthropic Messages |
-| MCP / 搜索 / mem0 | 可选；在设置中显式启用                                                 |
-| 本地磁盘          | 聊天库、设置、`.anya/index`、嵌入模型缓存、更新公钥、检查点            |
+| 参与方            | 交互方式                                                                                 |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| 用户              | 全局热键、托盘、输入栏、Diff 审查、工作台内嵌设置                                        |
+| Anya Companion    | 安卓远程；局域网 `ws` 或 Cloudflare `wss`；文件走 HTTP Range `/f/`                       |
+| IDE 插件          | 尽力而为的本地上下文推送（文件、工作区、选区）                                           |
+| 浏览器选区桥接    | 可选扩展将网页选中文字传给本机程序；不采集浏览历史                                       |
+| 电脑操控助手      | 内置 `cua` 使用的 DeepSeek Windows 助手；私有命名管道                                    |
+| Microsoft Office  | 保存文件技能 + 内置 Deno/JavaScript 文档运行时；可在设置 → 组件中关闭                    |
+| 模型服务商        | 鉴权 HTTPS SSE；支持 Chat Completions、Responses 或 Anthropic Messages                   |
+| MCP / 搜索 / mem0 | 可选；在设置中显式启用                                                                   |
+| 本地磁盘          | 聊天库、设置、`{app-local-data}/workspaces/{hash}/index`、嵌入模型缓存、更新公钥、检查点 |
 
 ---
 
@@ -277,7 +277,7 @@ sequenceDiagram
 
 请求来源按每轮消息记录。同一会话中，手机发起的任务会向该设备投递文件和完成提醒。点按 Android 通知可打开对应回复。[文件交付](./file-delivery.zh-CN.md)
 
-工作区会话落在 `{workspace}/.anya/uploads/{sessionId}/`。未绑定 Ask 会话落在 `{config}/companion-inbox/{sessionId}/`。
+所有会话的附件都保存在 `{config}/companion-inbox/{sessionId}/uploads/`。
 
 ```mermaid
 sequenceDiagram
@@ -324,7 +324,7 @@ sequenceDiagram
 | Images API         | `core/ai/image_gen.rs`                      | `POST /v1/images/generations` / `edits`，走设置 → 生图（`image_providers`）                                                                                           |
 | Image markdown     | `core/ai/image_markdown.rs`                 | 抽取 / 剥离 `![edit-region]`，供聊天、vision、Images 共用                                                                                                             |
 | Tools              | `core/tools/`                               | 注册表、审批、image mode、文件、shell、skills、子 Agent                                                                                                               |
-| 工作区索引         | `core/tools/workspace_index.rs`             | 分块关键词索引，落在 `.anya/index`（增量 JSONL）；经 `fs_skip` 跳过 `.anya`                                                                                           |
+| 工作区索引         | `core/tools/workspace_index.rs`             | 分块关键词索引，落在 `{app-local-data}/workspaces/{hash}/index`（增量 JSONL）；经 `fs_skip` 跳过 `.anya`                                                              |
 | Image mode         | `core/tools/image_mode.rs`                  | 会话级生图工具栏参数；工具白名单 + challenge                                                                                                                          |
 | Context            | `core/context/`                             | IDE、选区、剪贴板、环境                                                                                                                                               |
 | Checkpoint         | `core/checkpoint/`                          | 已应用文件变更的撤销 / 审查                                                                                                                                           |
@@ -494,11 +494,9 @@ stateDiagram-v2
 整轮工具 Schema 在**第一次** Provider 调用时冻结（`AgentRunner` 保留首步
 `focused_schemas`）。中途重建 `tools` 会失效前缀缓存（DeepSeek 磁盘缓存尤甚）。
 
-### 急速模式与工具并发
+### 工具并发
 
-主代理启动时读取全局开关。每次发送和重试前，`agent_loop::fast::prepare` 仅处理出站请求副本。它保留首份完整工具输出，将后续完全相同且至少 512 字节的内容改为序号引用。原始会话、工具调用 ID 和结果顺序不变。切换模式会改变系统提示，可能影响首次缓存复用。
-
-通用和 dsh 共用 `ToolExecutor::execute_batch`。连续只读调用或路径互不重叠的原生单文件写入按顺序分组，每组最多 4 项。每组重新解析工作树，保留权限检查和写入锁。详见[急速模式技术设计](./fast-mode.zh-CN.md)。
+通用和 dsh 共用 `ToolExecutor::execute_batch`。连续只读调用或路径互不重叠的原生单文件写入按顺序分组，每组最多 4 项。每组重新解析工作树，保留权限检查和写入锁。
 
 ### Agent 与生图标签
 
@@ -612,14 +610,15 @@ flowchart TB
 ```text
 [0] SYSTEM_PROMPT
 [1] 稳定工作区 / IDE 身份
-[2] 项目规则（agent.md / AGENTS.md）
-[3] 召回记忆
-[4] 可选策略后缀（协作 / minimal-coding / image mode / …）
-[5] 插件 prompt 后缀（块按序排序，保证确定性）
-[6..] 历史 + 当前用户
+[2] 项目规则（AGENTS.md / CLAUDE.md 链）
+[3] 可选策略后缀（协作 / minimal-coding / image mode / …）
+[4] 插件 prompt 后缀（块按序排序，保证确定性）
+[5..] 历史 + 本轮资料或用量提示 + 当前用户
        └─ `#skill` / `#mcp` chips 与易变 IDE/git/剪贴板
           追加在**当前用户**文本末尾（绝不插入前缀中段的 system 槽）
 ```
+
+长期记忆不会自动注入。需要时由模型调用记忆工具检索。桌面 Agent 回合在问题涉及个人资料或用量时，可在历史之后附上当前本地资料或用量提示。
 
 ```mermaid
 flowchart LR
@@ -703,7 +702,7 @@ flowchart LR
 
 ### 11.2 工作区索引
 
-`search_codebase` 刷新工作区关键词索引，按关键词匹配打分并返回指定数量的结果。索引覆盖重叠内容分块、符号、文件路径与决策文档（AGENTS.md / ADR），以 JSONL 保存在 `{workspace}/.anya/index/`，增量更新变更文件。
+`search_codebase` 刷新工作区关键词索引，按关键词匹配打分并返回指定数量的结果。索引覆盖重叠内容分块、符号、文件路径与决策文档（AGENTS.md / ADR），以 JSONL 保存在 `{app-local-data}/workspaces/{hash}/index/`，增量更新变更文件。
 
 实现：`core/tools/workspace_index.rs`；工具入口：`core/tools/builtin/misc.rs`。
 
@@ -712,6 +711,12 @@ flowchart LR
 [电脑操控](./computer-use.zh-CN.md) 内置于 Anya（Windows，`core/computer/`）。工具名为 `cua`。一轮对话首次调用时，通过私有命名管道启动内置的 DeepSeek Windows 助手。Anya 在操作每个应用前询问。HUD 只在拉到前台、启动应用或使用系统鼠标键盘时出现。同一时间只有一轮对话可以操控桌面。已学习的步骤保存在 `core/computer/playbook/`。`computer-use` 和 `terminal` 不能再作为插件加载。
 
 工作台终端由 `commands/terminal.rs` 和 `PtyHub::open_native` 打开。有会话工作区时从该目录启动 PowerShell，并继承当前 Windows 用户环境。它不会把插件 `bin/` 加进 `PATH`。插件自己打开的 PTY 会话仍会这样做。Agent 的 shell 命令仍走 `run_shell` 和当前聊天的审批策略。
+
+### 11.4 本地记忆
+
+本地记忆保存在 `%APPDATA%\Anya\memory\facts.jsonl`（开发版使用 `Anya Debug`），每行一条 JSON 记录。个人记录和项目记录分开；项目按规范化的 Git 检出目录区分，独立工作树互不影响。设置页显示文件路径，点击可在资源管理器中定位。清空个人记忆会保留项目记录、个人资料和 Mem0 数据。旧版 `memories.json` 不再读取。Mem0 只在显式本地搜索未命中后作为只读降级；仅查项目、仅本地、匹配个人资料或命中敏感词的查询不会发出。
+
+实现：`core/tools/memory.rs`、`core/tools/builtin/memory_tools.rs`、`core/rules/instructions.rs`。
 
 ---
 
@@ -791,7 +796,7 @@ Companion 不得再长出第二套 Agent 运行时。
 
 `core/tools/present.rs` 验证路径权限与普通文件，返回版本化文件元数据；`agent_loop/tools.rs` 和 `db/tool_activity.rs` 保留成功交付的结构化结果。前端 `presentedFiles.ts` 从完成的主任务工具活动中提取卡片，`PresentedFiles.vue` 渲染交互，`DeliveryFileIcon.vue` 使用本地 SVG。没有新增独立交付表，也不通过扫描最终回复生成卡片，详见 [文件交付](./file-delivery.zh-CN.md)。
 
-`core/tools/skills/office_runtime.rs` 承接保存文件工作流，`scripts/build-office-runtime.mjs` 生成打包资源。Office 渲染是技能执行能力，当前交付卡片没有 Office/PDF 内置预览侧栏。
+`core/tools/skills/office_runtime.rs` 承接保存文件工作流，`scripts/build-office-runtime.mjs` 生成打包资源。脚本入口写在 `{app-local-data}/runtimes/office/v1/`。审查文件标签可以分页查看已保存的 Office 内容；交付卡片仍没有 Office/PDF 内置预览。
 
 调用诊断写入配置目录的 JSONL，`scripts/deepseek-metrics-report.mjs` 汇总用量、耗时和独立验收结果。reasoning 与工具调用配对、请求副本裁剪及模型阶段重试保留已完成工具边界。进程异常退出后，工作台会自动续跑符合条件的普通对话；定时任务、子 Agent 和用户主动停止的回合不在此列。此前提出的 journal 队列可靠性、生命周期治理及进一步虚拟化尚不属于此次版本新增能力。
 
@@ -807,7 +812,7 @@ Companion 不得再长出第二套 Agent 运行时。
 
 ### 15.3 v0.3.0 内置桌面操控、终端与工作台
 
-电脑操控在 Windows 上注册于 `core/computer/`。`session.rs` 管理 DeepSeek 助手进程。HUD 上的结束会取消该轮。`commands/optional_components.rs` 允许在设置 → 组件中关闭 Office 运行时；内置引擎为 LibreOffice Kit 0.2.3。
+电脑操控在 Windows 上注册于 `core/computer/`。`session.rs` 管理 DeepSeek 助手进程。HUD 上的结束会取消该轮。`commands/optional_components.rs` 允许在设置 → 组件中关闭 Office 运行时；内置引擎为 LibreOffice Kit 0.2.5。
 
 `chatPageStyle` 为 `work`、`chat` 或 `stream`（`ChatPageStyleSwitch.vue`、`layouts/Main.vue`）。默认是 `chat`。首次引导使用 `services/onboarding/productTour.ts` 里的 driver.js。设置 → 关于可以再次打开。`ensure_bundled_plugins` 只复制 `opencli`。
 
@@ -849,4 +854,4 @@ Companion 不得再长出第二套 Agent 运行时。
 
 成功的文本文件读取以可展开的语法高亮代码卡片展示。点击文件后，工作台或弹窗会打开只读侧栏，并高亮实际返回的行范围。侧栏支持自动换行；文件已变化时保留读取快照，并可手动查看当前文件上下文。预览命令只接受已记录的成功读取活动 ID，按原工作区解析路径，最多加载 1 MiB 的 UTF-8 文本；文件无法加载时回退到读取时保存的片段。
 
-差异侧栏使用连续多文件视图，文件树负责跳转，狭窄时自动收起。滚出视野或关闭侧栏时卸载差异正文，并保留测得的占位高度。流式 Markdown 在空闲时段解析，实时工作时间线避免逐块重复拼接，以降低输入区交互延迟。手机端通过 `session.readCodePreview` 读取已记录活动的当前代码，接收 `workspace.archived.snapshot` 与允许字段范围内的 `settings.defaults`，不接收完整设置或密钥。
+审查侧栏用标签页（`ReviewTabs.vue`）切换差异、代码、终端、运行状态、插件和已打开文件。差异仍使用连续多文件视图，文件树负责跳转，狭窄时自动收起。打开某个文件会新增 `DiffFileTab`。Office 文件可以分页查看已保存内容，并对照 HEAD 与工作区。滚出视野或关闭侧栏时卸载差异正文，并保留测得的占位高度。回复完成后，重复的中间报告会收进过程说明，复制使用最终正文。流式 Markdown 在空闲时段解析，实时工作时间线避免逐块重复拼接，以降低输入区交互延迟。手机端通过 `session.readCodePreview` 读取已记录活动的当前代码，接收 `workspace.archived.snapshot` 与允许字段范围内的 `settings.defaults`，不接收完整设置或密钥。

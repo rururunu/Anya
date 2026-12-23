@@ -114,7 +114,6 @@ pub struct EvalOptions {
     pub filter: Option<String>,
     pub seeds: u32,
     pub live: Option<LiveEvalConfig>,
-    pub fast_mode: bool,
     pub include_office: bool,
 }
 
@@ -148,7 +147,6 @@ pub struct EvalOptionsReport {
     pub challenges: bool,
     pub compact: bool,
     pub seeds: u32,
-    pub fast_mode: bool,
     pub provider: String,
     pub model: Option<String>,
 }
@@ -348,7 +346,6 @@ pub async fn run_eval(options: EvalOptions) -> Result<EvalReport, String> {
             challenges: options.challenges,
             compact: options.compact,
             seeds,
-            fast_mode: options.fast_mode,
             provider: if options.live.is_some() {
                 "live".into()
             } else {
@@ -456,7 +453,6 @@ async fn run_one_task(task: &EvalTask, options: &EvalOptions, seed: u32) -> Task
         Arc::new(ScriptedProvider::from_task(task))
     };
     let mut runner = AgentRunner::new(Arc::clone(&provider), Arc::clone(&tools))
-        .with_fast_mode(options.fast_mode)
         .with_max_steps(40);
     if let Some(window) = task.context_window {
         runner = runner.with_max_turn_tokens(window);
@@ -824,7 +820,6 @@ mod tests {
             filter: None,
             seeds: 1,
             live: None,
-            fast_mode: false,
             include_office: false,
         })
         .await

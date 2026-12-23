@@ -14,7 +14,7 @@
   &nbsp;·&nbsp; <a href="./docs/README.md">Documentation</a>
 </p>
 
-<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.9 &nbsp;·&nbsp; MIT</sub></p>
+<p align="center"><sub>Windows 10 / 11 &nbsp;·&nbsp; v0.3.10 &nbsp;·&nbsp; MIT</sub></p>
 <p align="center"><sub>English · 简体中文 · 日本語 · Русский · Deutsch · Français · 한국어</sub></p>
 
 ---
@@ -35,13 +35,11 @@
 
 By default, DeepSeek models use natively integrated dsh core tools and prompts, and keep enabled Anya plugin tools, MCP tools, and plugin management. Cache usage, response timing, and retries are recorded. Other models use Anya's general tool set. With the image tag on, a DeepSeek turn is limited to image generation. See [DeepSeek integration](./docs/deepseek-harness.md).
 
-## Per-model thinking levels in v0.3.9
+## Local memory, review tabs, and the final reply in v0.3.10
 
-The composer shows the thinking levels that belong to the current model. GPT-6, Claude 5, Gemini 4, Grok 4.6/4.7, Qwen4, Kimi K3, MiniMax M4, MiMo, and GLM-5 each keep their own ladder instead of sharing one generic list.
+This release removes the experimental Fast mode switch. Memory is searched when it is relevant. Personal preferences and project conventions are saved only when you ask. The workbench review sidebar uses tabs, so a changed file can open on its own. Saved Word, Excel, and PowerPoint files can be paged and compared with HEAD. After a reply finishes, repeated intermediate reports fold away, and copying takes the final text.
 
-Open **Settings → Providers**, then the built-in DeepSeek provider or a custom provider, and click **Thinking levels** on a model row to choose the levels that endpoint accepts. The choice is stored per provider and model. Clearing every level hides the composer control and omits thinking parameters from the request.
-
-See [model thinking levels](./docs/model-efforts.md). Fast mode remains an experimental switch; see [Fast mode](./docs/fast-mode.md).
+Directory instructions and local memory are described in [DeepSeek integration](./docs/deepseek-harness.md).
 
 ## Get started
 
@@ -73,13 +71,13 @@ Permissions are separate from the image tag. Approving a request allows that ope
 
 The workbench and overlay restore pending questions and approvals when opened or focused. A successful code read appears as an expandable, syntax-highlighted card. Click the filename to open a sidebar on the lines that were read. The sidebar can wrap long lines. If the file has changed, the captured excerpt stays, and the current file can be opened beside it. See [permissions and code preview](./docs/permissions-and-preview.md).
 
-The Diff sidebar lists changed files in one continuous view. Its file tree jumps to a file, collapses when space is tight, and can be toggled by hand. Streaming replies and long diff lists defer work that is not needed yet, so the interface stays responsive while Agent is running.
+The review sidebar uses tabs for Diff, code, terminal, runtime, and plugins. Diff still lists changed files in one continuous view. Opening a file adds its own tab; Office files show saved content in pages and can compare HEAD with the workspace. The file tree jumps to a file, collapses when space is tight, and can be toggled by hand. Streaming replies and long diff lists defer work that is not needed yet, so the interface stays responsive while Agent is running.
 
 Check Office layout, conversion, and formula results on each file. Some search and extension features need extra setup. See [Office workflows](./docs/office.md), [computer use](./docs/computer-use.md), and [plugins](./docs/plugin-system.md).
 
 ## Data and privacy
 
-Settings, credentials, and chat history stay on this computer. Sending a message sends its text and attached context to the configured model provider. Search, remote MCP, and phone pairing also send the data those features need. A phone can pair on the local network or through a Cloudflare tunnel.
+Settings, credentials, chat history, and local memories stay on this computer. Sending a message sends its text and attached context to the configured model provider. Search, remote MCP, and phone pairing also send the data those features need. A phone can pair on the local network or through a Cloudflare tunnel.
 
 Custom background images are stored as local files. Settings keep the path. A portable export includes images that can still be read.
 
@@ -115,7 +113,6 @@ Built with **Tauri 2 + Vue 3 + TypeScript + Rust**.
 
 - [Documentation index](./docs/README.md)
 - [Architecture](./docs/architecture-overview.md)
-- [Fast mode](./docs/fast-mode.md)
 - [Model thinking levels](./docs/model-efforts.md)
 - [DeepSeek integration](./docs/deepseek-harness.md)
 - [Office workflows](./docs/office.md)

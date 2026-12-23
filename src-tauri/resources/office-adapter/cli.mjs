@@ -1,3 +1,6 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   readOffice,
   validateOffice,
@@ -18,9 +21,9 @@ try {
       : action === "validate"
         ? await validateOffice(input)
         : action === "render"
-          ? await renderOffice(input, args[0] ?? ".anya/office-preview")
+          ? await renderOffice(input, args[0] ?? (await mkdtemp(join(tmpdir(), "anya-preview-"))))
           : action === "recalculate"
-            ? await recalculateWorkbook(input, args[0] ?? ".anya/office-calculation")
+            ? await recalculateWorkbook(input, args[0] ?? (await mkdtemp(join(tmpdir(), "anya-calculation-"))))
             : action === "convert" && args[0]
               ? await convertOffice(input, args[0])
               : (() => {

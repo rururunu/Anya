@@ -6,12 +6,20 @@ On PowerShell use `& '<absolute deno.exe>' ...`. Rendering, conversion and recal
 Import the runtime with an absolute file URL, e.g.:
 
 ```js
-import { docx, ExcelJS, pptxgen, JSZip, readOffice, validateOffice,
+import { docx, ExcelJS, pptxgen, JSZip, readOffice, validateOffice, fillOfficeTemplate,
   saveDocx, saveWorkbook, savePresentation, renderOffice, recalculateWorkbook, convertOffice } from
-  "file:///C:/work/.anya/office-runtime/v1/runtime.mjs";
+  "file:///C:/example/runtimes/office/v1/runtime.mjs";
 ```
 
 Use the actual module path returned by `load_skill`/`prepare_office_runtime`.
+
+## Efficient editing
+
+Inspect the structure first. Request multiple known windows in one call, for example readOffice(path,{windows:[{sheet:"Data",limit:10},{sheet:"Summary",limit:20}]}). Check runtime support via the readOfficeBatch export on older installations. For adjacent windows reuse one snapshot. Group edits to the same document in one script, save once, recalculate changed formulas once, then verify affected records. Prefer the user's original file as a template and save to a new path. For slide-only edits use readOffice with slide or renderOffice with pages for content checks. Recheck all pages after changes to fonts, masters or pagination. Report a single result with any remaining limitations.
+
+Use renderOffice(input, outputDir, {pages:[1,3]}) to rasterize selected pages during editing. Full PDF generation still runs. Pass `reuse:true` to reuse the latest identical preview in one script. The runtime checks source and output bytes before reuse.
+
+For simple templates, call `await fillOfficeTemplate(input, freshOutput, values)` once for all replacements. Both paths need the same extension. For DOCX body and PPTX slides use e.g. `{name:"Anya"}` for a single-run `{{name}}` token. Inspect split runs and repeated placeholders before filling. For simple XLSX use `{"Data!B2":42,"Data!B3":"001"}`. Formula destinations and merged followers are rejected. ExcelJS rewrites the workbook, so use targeted XML editing instead for complex features. Never use this helper for XLSM. Read back the filled fields, recalculate affected formulas, and inspect layout. Recheck the complete file before delivery.
 
 ## Read and validate
 

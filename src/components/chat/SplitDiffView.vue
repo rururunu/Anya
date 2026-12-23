@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="split-diff" :class="{ wrap: wrapLines }">
+  <div ref="root" @wheel="onWheel" class="split-diff" :class="{ wrap: wrapLines }">
     <template v-for="(row, index) in rows" :key="index">
       <div v-if="isSkip(row)" class="split-skip">
         {{ skipLabel(row) }}
@@ -7,19 +7,24 @@
       <div v-else class="split-row" :class="{ 'is-change': isChange(row) }">
         <div class="split-cell" :class="cellKind(row, 'left')">
           <span class="split-gutter">{{ lineNo(row.left) }}</span>
-          <pre class="split-code code-syntax" v-html="lineHtml(row, 'left')" />
+          <div class="split-clip">
+            <pre class="split-code code-syntax" v-html="lineHtml(row, 'left')" />
+          </div>
         </div>
         <div class="split-cell" :class="cellKind(row, 'right')">
           <span class="split-gutter">{{ lineNo(row.right) }}</span>
-          <pre class="split-code code-syntax" v-html="lineHtml(row, 'right')" />
+          <div class="split-clip">
+            <pre class="split-code code-syntax" v-html="lineHtml(row, 'right')" />
+          </div>
         </div>
       </div>
     </template>
+    <div class="split-scroll" ref="rail" @scroll="syncScroll"><div /></div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { inlineRangesForRow, type CodeDiffRow } from "@/services/chat/codeDiff";
 import { highlightCodeLine } from "@/services/chat/highlightCodeLine";
@@ -35,6 +40,54 @@ const props = defineProps<{
 const root = ref<HTMLElement | null>(null);
 const { language: uiLanguage } = storeToRefs(useSettingStore());
 let changeIndex = -1;
+const rail = ref<HTMLElement>();
+let observer: ResizeObserver | undefined;
+let frame = 0;
+function syncScroll() {
+  root.value?.style.setProperty("--split-offset", String(-(rail.value?.scrollLeft ?? 0)) + "px");
+}
+// Both columns share the longest line's overflow, with fixed gutters.
+function measure() {
+  frame = 0;
+  const host = root.value,
+    bar = rail.value;
+  if (!host || !bar) return;
+  let overflow = 0;
+  if (!props.wrapLines) {
+    for (const clip of host.querySelectorAll<HTMLElement>(".split-clip")) {
+      const code = clip.firstElementChild as HTMLElement;
+      overflow = Math.max(overflow, code.offsetWidth - clip.clientWidth);
+    }
+  }
+  const spacer = bar.firstElementChild as HTMLElement;
+  spacer.style.width = "calc(100% + " + overflow + "px)";
+  if (!overflow) bar.scrollLeft = 0;
+  bar.hidden = !overflow;
+  syncScroll();
+}
+function scheduleMeasure() {
+  if (!frame) frame = requestAnimationFrame(measure);
+}
+function onWheel(event: WheelEvent) {
+  const bar = rail.value;
+  if (!bar || bar.hidden || event.ctrlKey) return;
+  const dx = event.deltaX || (event.shiftKey ? event.deltaY : 0);
+  if (!dx || (!event.shiftKey && Math.abs(dx) < Math.abs(event.deltaY))) return;
+  bar.scrollLeft += dx * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? bar.clientWidth : 1);
+  event.preventDefault();
+}
+onMounted(() => {
+  observer = new ResizeObserver(scheduleMeasure);
+  if (root.value) observer.observe(root.value);
+  document.fonts?.addEventListener("loadingdone", scheduleMeasure);
+  scheduleMeasure();
+});
+watch(() => [props.rows, props.wrapLines, props.language], scheduleMeasure, { flush: "post" });
+onBeforeUnmount(() => {
+  observer?.disconnect();
+  document.fonts?.removeEventListener("loadingdone", scheduleMeasure);
+  cancelAnimationFrame(frame);
+});
 
 function isSkip(row: CodeDiffRow) {
   return row.left?.kind === "skip" || row.right?.kind === "skip";
@@ -111,93 +164,120 @@ defineExpose({ nextChange });
 
 <style scoped>
 .split-diff {
+  --gutter: 48px;
+  --divider: var(--peek-list-bg, var(--peek-surface));
   min-width: 0;
   display: flex;
   flex-direction: column;
   color: var(--peek-code-fg, var(--peek-text));
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 20px;
+  font:
+    400 12px/21.5px Consolas,
+    "SFMono-Regular",
+    "Liberation Mono",
+    monospace;
+  font-synthesis: none;
   tab-size: 4;
 }
 .split-skip {
-  padding: 3px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--peek-text) 8%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--peek-text) 8%, transparent);
-  background: color-mix(in srgb, var(--peek-text) 5.5%, transparent);
+  position: relative;
+  padding: 0 7px 0 calc(var(--gutter) + 7px);
+  background: linear-gradient(
+    to right,
+    transparent var(--gutter),
+    color-mix(in srgb, var(--peek-text) 5.5%, transparent) var(--gutter)
+  );
   color: var(--peek-muted);
-  font-size: 11px;
+  font: 400 12px/32px var(--peek-font-sans, sans-serif);
+}
+.split-skip::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1px;
+  background: var(--divider);
 }
 .split-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  min-height: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .split-cell {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
   min-width: 0;
-}
-.split-cell:last-child {
-  border-left: 1px solid color-mix(in srgb, var(--peek-text) 10%, transparent);
 }
 .split-gutter {
   box-sizing: border-box;
-  min-width: 44px;
-  padding: 0 8px 0 4px;
-  border-right: 1px solid color-mix(in srgb, var(--peek-text) 6%, transparent);
-  color: var(--peek-code-muted, var(--peek-faint));
-  font-variant-numeric: tabular-nums;
+  padding-right: 12px;
   text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--peek-code-muted, var(--peek-muted));
   user-select: none;
+}
+.split-scroll {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex: none;
+  scrollbar-width: thin;
+}
+.split-scroll > div {
+  height: 1px;
+}
+.split-clip {
+  overflow: clip;
+  min-width: 0;
 }
 .split-code {
   margin: 0;
   min-width: 0;
-  padding: 0 12px;
-  overflow-x: auto;
+  padding: 0 7px;
+  width: max-content;
+  overflow: visible;
+  transform: translateX(var(--split-offset, 0px));
   font: inherit;
   white-space: pre;
 }
+.split-code :deep(span) {
+  font-weight: 400;
+}
 .split-diff.wrap .split-code {
-  overflow-x: hidden;
+  width: auto;
+  transform: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .split-cell.addition {
-  background: color-mix(in srgb, #2ea043 16%, transparent);
+  --change-color: #32a852;
+  --change-ink: #009c39;
 }
 .split-cell.deletion {
-  background: color-mix(in srgb, #f85149 15%, transparent);
+  --change-color: #e44632;
+  --change-ink: #c52521;
 }
-.split-cell.addition .split-code {
-  box-shadow: inset 3px 0 0 #2ea043;
+.split-cell:is(.addition, .deletion) {
+  background: color-mix(in srgb, var(--change-color) 12%, transparent);
 }
-.split-cell.deletion .split-code {
-  box-shadow: inset 3px 0 0 #f85149;
+.split-cell:is(.addition, .deletion) .split-gutter {
+  color: color-mix(in srgb, var(--change-ink) 82%, var(--peek-text));
+  box-shadow:
+    inset 4px 0 var(--change-ink),
+    inset -2px 0 var(--divider);
+  background: color-mix(in srgb, var(--divider) 18%, transparent);
 }
-.split-cell.empty {
-  background-color: color-mix(in srgb, var(--peek-text) 2.2%, transparent);
-  background-image: repeating-linear-gradient(
+.split-cell.empty .split-gutter {
+  background: color-mix(in srgb, var(--peek-text) 2%, transparent);
+}
+.split-cell.empty .split-clip {
+  background: repeating-linear-gradient(
     -45deg,
-    color-mix(in srgb, var(--peek-text) 8%, transparent) 0,
-    color-mix(in srgb, var(--peek-text) 8%, transparent) 1px,
-    transparent 1px,
-    transparent 6px
+    transparent 0 5px,
+    color-mix(in srgb, var(--peek-text) 10%, transparent) 5px 6px
   );
 }
-.split-cell.empty .split-gutter,
-.split-cell.empty .split-code {
-  background: transparent;
-  box-shadow: none;
-}
-.split-code .mark {
-  border-radius: 2px;
-}
-.split-cell.addition .mark {
-  background: color-mix(in srgb, #2ea043 38%, transparent);
-}
-.split-cell.deletion .mark {
-  background: color-mix(in srgb, #f85149 36%, transparent);
+.split-code :deep(.mark) {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--change-color) 18%, transparent);
 }
 </style>

@@ -1,7 +1,6 @@
 //! Companion → desktop file uploads.
 //!
-//! Workspace chats land under `{workspace}/.anya/uploads/{sessionId}/`.
-//! Ask chats (no bound workspace) land under `{config}/companion-inbox/{sessionId}/`.
+//! All chats use the application inbox, independently of workspace bindings.
 //! Chunked to disk; the 500MB cap is for bid docs and similar, not a WS frame limit.
 
 use std::collections::HashMap;
@@ -22,7 +21,6 @@ pub const MAX_CHUNK_BYTES: usize = 512 * 1024;
 struct ActiveUpload {
     session_id: String,
     dest: PathBuf,
-    rel_path: String,
     expected: u64,
     /// Total bytes received so far. Chunks may arrive out of order (client
     /// sends them concurrently), so this is a running total, not a cursor.
@@ -43,29 +41,11 @@ fn valid_session_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-// Reject redirects anywhere below the trusted root, including Windows junctions.
-fn checked_upload_dir(root: &Path, parts: &[&str]) -> Result<PathBuf, String> {
-    let mut path = root.to_path_buf();
-    for part in parts {
-        path.push(part);
-        match fs::symlink_metadata(&path) {
-            Ok(meta) => {
-                #[cfg(windows)]
-                let redirect = {
-                    use std::os::windows::fs::MetadataExt;
-                    meta.file_attributes() & 0x400 != 0
-                };
-                #[cfg(not(windows))]
-                let redirect = meta.file_type().is_symlink();
-                if redirect || !meta.is_dir() {
-                    return Err("upload directory contains a redirect or non-directory".into());
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.to_string()),
-        }
-    }
-    Ok(path)
+use crate::core::tools::artifacts::checked_dir;
+
+pub(crate) fn session_asset_dir(app: &AppHandle, id: &str, kind: &str) -> Result<PathBuf, String> {
+    let root = inbox_dir(app, id).ok_or("Invalid session or inbox path")?;
+    checked_dir(&root, &[kind]).map_err(|error| error.to_string())
 }
 
 pub fn inbox_dir(app: &AppHandle, session_id: &str) -> Option<PathBuf> {
@@ -73,7 +53,11 @@ pub fn inbox_dir(app: &AppHandle, session_id: &str) -> Option<PathBuf> {
     if !valid_session_id(sid) {
         return None;
     }
-    checked_upload_dir(&config_dir(app), &["companion-inbox", sid]).ok()
+    checked_dir(
+        &app.path().app_config_dir().ok()?,
+        &["companion-inbox", sid],
+    )
+    .ok()
 }
 
 pub fn inbox_root_if_exists(app: &AppHandle, session_id: &str) -> Option<PathBuf> {
@@ -81,7 +65,7 @@ pub fn inbox_root_if_exists(app: &AppHandle, session_id: &str) -> Option<PathBuf
     dir.is_dir().then_some(dir)
 }
 
-pub fn cleanup_session_uploads(app: &AppHandle, session_id: &str, workspace_root: Option<&Path>) {
+pub fn cleanup_session_uploads(app: &AppHandle, session_id: &str) {
     let sid = session_id.trim();
     if !valid_session_id(sid) {
         return;
@@ -89,11 +73,6 @@ pub fn cleanup_session_uploads(app: &AppHandle, session_id: &str, workspace_root
     abort_session_uploads(sid);
     if let Some(dir) = inbox_dir(app, sid) {
         let _ = fs::remove_dir_all(dir);
-    }
-    if let Some(root) = workspace_root {
-        if let Ok(dir) = checked_upload_dir(root, &[".anya", "uploads", sid]) {
-            let _ = fs::remove_dir_all(dir);
-        }
     }
 }
 
@@ -122,11 +101,11 @@ pub fn begin(
                 .bind_workspace(&session_id, &ws.id);
         }
     }
-    let dest_dir = dest_dir(app, &session_id, workspace_id)?;
+    let dest_dir = session_asset_dir(app, &session_id, "uploads")?;
     fs::create_dir_all(&dest_dir).map_err(|e| format!("create upload dir: {e}"))?;
     let safe_name = unique_name(&dest_dir, &sanitize_filename(file_name));
     let dest = dest_dir.join(&safe_name);
-    let rel_path = rel_path_for(app, &session_id, workspace_id, &safe_name)?;
+    let rel_path = dest.to_string_lossy().into_owned();
     let file = OpenOptions::new()
         .create_new(true)
         .write(true)
@@ -139,7 +118,6 @@ pub fn begin(
         ActiveUpload {
             session_id: session_id.clone(),
             dest,
-            rel_path: rel_path.clone(),
             expected: size,
             received: 0,
             file,
@@ -224,7 +202,7 @@ pub fn finish(upload_id: &str) -> Result<Value, String> {
     Ok(json!({
         "uploadId": upload_id,
         "sessionId": upload.session_id,
-        "path": upload.rel_path,
+        "path": upload.dest.to_string_lossy(),
         // Lets the phone reference the upload as `path:` (e.g. an Images API reference).
         "absolutePath": upload.dest.to_string_lossy(),
         "name": upload
@@ -271,12 +249,6 @@ fn allocate_session_id(raw: Option<&str>) -> String {
     }
 }
 
-fn config_dir(app: &AppHandle) -> PathBuf {
-    app.path()
-        .app_config_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("anya"))
-}
-
 fn bound_workspace(
     app: &AppHandle,
     session_id: &str,
@@ -295,32 +267,6 @@ fn bound_workspace(
         .conversation()
         .workspace_for_session(session_id)?;
     list.into_iter().find(|w| w.id == bound)
-}
-
-fn dest_dir(
-    app: &AppHandle,
-    session_id: &str,
-    workspace_id: Option<&str>,
-) -> Result<PathBuf, String> {
-    if let Some(ws) = bound_workspace(app, session_id, workspace_id) {
-        return checked_upload_dir(&ws.root, &[".anya", "uploads", session_id]);
-    }
-    inbox_dir(app, session_id)
-        .ok_or_else(|| "invalid session id or upload directory".to_string())
-        .and_then(|root| checked_upload_dir(&root, &[".anya", "uploads"]))
-}
-
-fn rel_path_for(
-    app: &AppHandle,
-    session_id: &str,
-    workspace_id: Option<&str>,
-    file_name: &str,
-) -> Result<String, String> {
-    if bound_workspace(app, session_id, workspace_id).is_some() {
-        Ok(format!(".anya/uploads/{session_id}/{file_name}"))
-    } else {
-        Ok(format!(".anya/uploads/{file_name}"))
-    }
 }
 
 pub(crate) fn sanitize_filename(name: &str) -> String {
@@ -387,8 +333,8 @@ mod tests {
     fn upload_dir_rejects_non_directory_components() {
         let base = std::env::temp_dir().join(format!("anya-upload-path-{}", Uuid::new_v4()));
         fs::create_dir_all(&base).unwrap();
-        fs::write(base.join(".anya"), "file").unwrap();
-        assert!(checked_upload_dir(&base, &[".anya", "uploads", "session"]).is_err());
+        fs::write(base.join("companion-inbox"), "file").unwrap();
+        assert!(checked_dir(&base, &["companion-inbox", "session", "uploads"]).is_err());
         fs::remove_dir_all(base).unwrap();
     }
 

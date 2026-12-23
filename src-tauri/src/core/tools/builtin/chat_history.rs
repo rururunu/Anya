@@ -39,7 +39,7 @@ impl Tool for ReadChatTool {
         "read_chat"
     }
     fn description(&self) -> &str {
-        "Read messages from a chat session by id. Use for conversation facts from a known session; prefer search_past_chats to locate which session first. For durable cross-chat preferences use search_memory instead."
+        "Read messages from a chat session by id. Use for conversation facts from a known session; prefer search_past_chats to locate which session first. For durable cross-chat preferences use mcp__anya_memory__search_memory instead."
     }
     fn parameters_schema(&self) -> Value {
         json!({
@@ -71,7 +71,7 @@ impl Tool for SearchPastChatsTool {
         "search_past_chats"
     }
     fn description(&self) -> &str {
-        "Search text across past chat sessions for conversation facts. Prefer this over guessing session ids; use read_chat to pull full context from a hit. For durable user preferences across chats use search_memory."
+        "Search text across past chat sessions for conversation facts. Prefer this over guessing session ids; use read_chat to pull full context from a hit. For durable user preferences across chats use mcp__anya_memory__search_memory."
     }
     fn parameters_schema(&self) -> Value {
         json!({
@@ -111,7 +111,7 @@ impl Tool for ListFailureCandidatesTool {
         "list_failure_candidates"
     }
     fn description(&self) -> &str {
-        "Mine recent journal tool failures into reviewable rule/Skill candidates. Writes a Markdown report under .anya/candidates/; does not auto-install anything."
+        "Mine recent journal tool failures into reviewable rule/Skill candidates. Writes a Markdown report in the application data directory; does not auto-install anything."
     }
     fn parameters_schema(&self) -> Value {
         json!({

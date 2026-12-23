@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Sync external document skills into src-tauri/prompts/skills/vendor/
- * for runtime materialization (.anya/docx, built-in pandoc playbook).
+ * for runtime materialization (document tools and built-in pandoc playbook).
  *
  * Override sources with env:
  *   DOCX_SKILL_SRC  — anthropics docx skill directory

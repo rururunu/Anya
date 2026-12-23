@@ -7,7 +7,6 @@ import { computed, ref } from "vue";
 import { ChevronDown, ChevronUp, File, FileDiff } from "@lucide/vue";
 import ArtifactRows, { type ArtifactRow } from "@/components/chat/ArtifactRows.vue";
 import { extractCodeChanges } from "@/services/chat/codeChanges";
-import { fileBasename } from "@/services/chat/toolDiff";
 import { tr } from "@/services/i18n";
 import { useSettingStore } from "@/stores/setting";
 import type { ChatMessage, SharedFileOffer } from "@/types/chat";
@@ -38,6 +37,7 @@ const changes = computed(() => extractCodeChanges([props.message]));
 const changedPaths = computed(() => new Set(changes.value.map((change) => change.path)));
 
 const sharedFiles = computed(() => {
+  if (props.message.status !== "done") return [];
   if (props.message.sharedFiles?.length) return props.message.sharedFiles;
   return filesFromActivities(props.message).filter((file) => !changedPaths.value.has(file.path));
 });
@@ -52,7 +52,7 @@ const rows = computed((): ArtifactRow[] => {
     items.push({
       key: `change-${change.id}`,
       icon: FileDiff,
-      label: fileBasename(change.path),
+      label: displayChangePath(change.path),
       title: change.path,
       stats: { added: change.added, removed: change.removed },
       actionLabel: tr(language, "reviewChanges"),

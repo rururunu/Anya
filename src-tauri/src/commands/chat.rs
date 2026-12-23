@@ -439,21 +439,7 @@ pub async fn delete_chat_session(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<(), String> {
-    let bound = state
-        .core
-        .chat()
-        .conversation()
-        .workspace_for_session(&session_id);
-    let workspace_root = bound.and_then(|id| {
-        state
-            .core
-            .workspaces()
-            .list()
-            .into_iter()
-            .find(|w| w.id == id)
-            .map(|w| w.root)
-    });
-    crate::core::remote::cleanup_session_uploads(&app, &session_id, workspace_root.as_deref());
+    crate::core::remote::cleanup_session_uploads(&app, &session_id);
     state.core.chat().delete_session(&session_id).await?;
     crate::core::remote::broadcast_session_snapshots(&app);
     Ok(())

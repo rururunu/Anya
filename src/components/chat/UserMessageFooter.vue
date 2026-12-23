@@ -3,7 +3,6 @@ import { computed, ref } from "vue";
 import { Bot, Paperclip, Paintbrush, Plus } from "@lucide/vue";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
 import ComposerThinkingPanel from "./input/ComposerThinkingPanel.vue";
-import FastModeButton from "./input/FastModeButton.vue";
 import ContextUsageRing from "@/components/chat/ContextUsageRing.vue";
 import ModelPicker from "@/components/chat/input/ModelPicker.vue";
 import OptionPicker from "@/components/chat/input/OptionPicker.vue";
@@ -176,7 +175,6 @@ function onModelOpen(open: boolean) {
           </PopoverContent>
         </PopoverPortal>
       </PopoverRoot>
-      <FastModeButton />
     </div>
 
     <div class="input-footer-actions">

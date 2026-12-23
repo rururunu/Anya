@@ -24,10 +24,40 @@ function readStoredScope(): DiffScope {
 }
 
 /** Agent-edit vs git working-tree source for the review diff pane. */
-export function useDiffScope(messages: () => ChatMessage[]) {
+export function useDiffScope(
+  messages: () => ChatMessage[],
+  workspaceRoot: () => string | undefined = () => undefined,
+) {
   const scope = ref<DiffScope>(readStoredScope());
   const uncommitted = ref<CodeChangeEntry[]>([]);
   const loading = ref(false);
+  const showUntracked = ref(false);
+  const untrackedIds = ref(new Set<string>());
+  const sessionPaths = computed(() => {
+    const root = (workspaceRoot() ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+    return [
+      ...new Set(
+        extractCodeChanges(messages()).map((change) => {
+          const path = change.path.replace(/\\/g, "/").replace(/^\.\//, "");
+          const prefix = root + "/";
+          const inside = /^[a-z]:/i.test(root)
+            ? path.toLowerCase().startsWith(prefix.toLowerCase())
+            : path.startsWith(prefix);
+          return root && inside ? path.slice(prefix.length) : path;
+        }),
+      ),
+    ];
+  });
+  function toggleUntracked() {
+    showUntracked.value = !showUntracked.value;
+    if (!showUntracked.value) uncommitted.value = [];
+    void refreshUncommitted();
+  }
+  watch([workspaceRoot, () => messages()[0]?.sessionId], () => {
+    showUntracked.value = false;
+    uncommitted.value = [];
+    if (scope.value === "uncommitted") void refreshUncommitted();
+  });
 
   function setScope(next: DiffScope) {
     if (scope.value === next) return;
@@ -35,14 +65,26 @@ export function useDiffScope(messages: () => ChatMessage[]) {
     localStorage.setItem(STORAGE_KEY, next);
   }
 
+  let revision = 0;
   async function refreshUncommitted() {
+    const request = ++revision;
     loading.value = true;
     try {
-      uncommitted.value = codeChangesFromUnifiedDiff(await workingTreeDiff());
+      const [tracked, untracked] = await workingTreeDiff(
+        showUntracked.value ? undefined : sessionPaths.value,
+      );
+      if (request !== revision) return;
+      const regular = codeChangesFromUnifiedDiff(tracked);
+      const extra = codeChangesFromUnifiedDiff(untracked).map((entry) => ({
+        ...entry,
+        id: "untracked:" + entry.id,
+      }));
+      untrackedIds.value = new Set(extra.map((entry) => entry.id));
+      uncommitted.value = [...regular, ...extra];
     } catch {
-      uncommitted.value = [];
+      if (request === revision) uncommitted.value = [];
     } finally {
-      loading.value = false;
+      if (request === revision) loading.value = false;
     }
   }
 
@@ -56,14 +98,28 @@ export function useDiffScope(messages: () => ChatMessage[]) {
     }, REFRESH_DEBOUNCE_MS);
   }
 
+  // Git excludes may change externally without a chat activity.
+  function onFocus() {
+    if (scope.value === "uncommitted") scheduleRefresh();
+  }
+  window.addEventListener("focus", onFocus);
   onScopeDispose(() => {
+    revision++;
+    window.removeEventListener("focus", onFocus);
     if (refreshTimer) clearTimeout(refreshTimer);
   });
 
   watch(
     scope,
     (value) => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      showUntracked.value = false;
       if (value === "uncommitted") void refreshUncommitted();
+      else {
+        revision++;
+        loading.value = false;
+        uncommitted.value = [];
+      }
     },
     { immediate: true },
   );
@@ -94,5 +150,5 @@ export function useDiffScope(messages: () => ChatMessage[]) {
     return [...entries].reverse();
   });
 
-  return { scope, setScope, changes, loading };
+  return { scope, setScope, changes, loading, showUntracked, toggleUntracked, untrackedIds };
 }

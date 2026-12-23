@@ -623,12 +623,23 @@ impl Tool for ReadOfficeFileTool {
         "read_office_file"
     }
     fn description(&self) -> &str {
-        "Read saved DOCX/XLSX/XLSM/PPTX files as structured paragraphs, tables, addressed cells/formulas or ordered slides. Uses bundled JavaScript; no Office/COM. Paginate by 1-based record offset; use sheet/slide filters. Load documents/spreadsheets/presentations before editing or generating."
+        "Read saved DOCX/XLSX/XLSM/PPTX files as structured paragraphs, tables, addressed cells/formulas or ordered slides. Prefer windows for multiple slices of one file in a single call. Paginate by 1-based record offset; use sheet/slide filters. Load documents/spreadsheets/presentations before editing or generating."
     }
     fn parameters_schema(&self) -> Value {
-        json!({"type":"object", "properties":{
-        "path":{"type":"string"}, "offset":{"type":"integer", "minimum":1}, "limit":{"type":"integer", "minimum":1, "maximum":500}, "sheet":{"type":"string"}, "slide":{"type":"integer", "minimum":1}
-    }, "required":["path"]})
+        let window = json!({
+            "offset":{"type":"integer","minimum":1},
+            "limit":{"type":"integer","minimum":1,"maximum":500},
+            "sheet":{"type":"string"},
+            "slide":{"type":"integer","minimum":1}
+        });
+        let mut properties = window.clone();
+        properties["path"] = json!({"type":"string"});
+        properties["windows"] = json!({
+            "type":"array","minItems":1,"maxItems":64,
+            "description":"Read multiple windows of the same saved document in order, replacing top-level pagination.",
+            "items":{"type":"object","properties":window}
+        });
+        json!({"type":"object","properties":properties,"required":["path"]})
     }
     fn read_only(&self) -> bool {
         true

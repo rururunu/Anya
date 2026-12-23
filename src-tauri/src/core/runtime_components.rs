@@ -207,7 +207,7 @@ impl Component {
     }
 }
 
-fn local_data() -> Result<PathBuf, ToolError> {
+pub(crate) fn local_data() -> Result<PathBuf, ToolError> {
     let id = if cfg!(debug_assertions) {
         "ai.anya.desktop.debug"
     } else {

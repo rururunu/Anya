@@ -725,45 +725,26 @@
                 @changed="refreshSessions"
                 @edit="openScheduleEditor(activeSessionId, $event)"
               />
-              <header v-if="!activeSchedule" class="review-header">
-                <TooltipProvider :delay-duration="220">
-                  <div class="review-tabs" role="tablist" :aria-label="labels.views">
-                    <Tooltip v-for="view in reviewViews" :key="view.id">
-                      <TooltipTrigger as-child>
-                        <button
-                          type="button"
-                          :class="{
-                            active: reviewView === view.id,
-                            'agents-tab': view.id === 'subagents',
-                          }"
-                          :aria-label="view.label"
-                          @click="selectReviewView(view.id)"
-                        >
-                          <component :is="view.icon" :size="view.id === 'subagents' ? 17 : 14" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" :side-offset="6">
-                        {{ view.label }}
-                      </TooltipContent>
-                    </Tooltip>
-                    <Tooltip v-for="tab in pluginViewTabs" :key="tab.id">
-                      <TooltipTrigger as-child>
-                        <button
-                          type="button"
-                          :class="{ active: reviewView === tab.id }"
-                          :aria-label="tab.title"
-                          @click="selectReviewView(tab.id)"
-                        >
-                          <PluginSidebarIcon :name="tab.icon" :size="14" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" :side-offset="6">
-                        {{ tab.title }}
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-                </TooltipProvider>
-              </header>
+              <ReviewTabs
+                v-if="!activeSchedule"
+                :session="activeSessionId"
+                :visible="reviewOpen"
+                :current="reviewView"
+                :views="reviewViews"
+                :files="diffFiles"
+                @close-file="closeDiffFile"
+                :terminals="
+                  nativeTerminal?.currentChat === activeSessionId ? nativeTerminal.tabs : []
+                "
+                :active-terminal="nativeTerminal?.activeKey"
+                @add-terminal="nativeTerminal?.addTab()"
+                @select-terminal="nativeTerminal?.selectTab($event)"
+                @close-terminal="nativeTerminal?.closeTab($event)"
+                :plugins="pluginViewTabs"
+                :language="settingStore.language"
+                @select="selectReviewView"
+                @hide="closeLastReviewTab"
+              />
               <SubagentRuns
                 v-if="!activeSchedule && reviewOpen && reviewView === 'subagents'"
                 :key="activeSessionId"
@@ -773,7 +754,19 @@
                 @review="selectReviewView('diff')"
                 @preview-image="previewImage"
               />
+              <DiffFileTab
+                :workspace-root="diffRoot"
+                v-for="item in diffFiles"
+                :key="item.id"
+                v-show="!activeSchedule && reviewView === item.id"
+                :file="item.file"
+                :scope="item.scope"
+                :messages="messages"
+                :zh="settingStore.language === 'zh-CN'"
+              />
               <CodeDiffSidebar
+                :workspace-root="diffRoot"
+                @open-tab="openDiffFile"
                 v-show="!activeSchedule && reviewView === 'diff'"
                 embedded
                 :active="!activeSchedule && reviewOpen && reviewView === 'diff'"
@@ -986,6 +979,10 @@ import {
 import AppErrorBoundary from "@/components/AppErrorBoundary.vue";
 import AgentDebugPanel from "@/components/chat/AgentDebugPanel.vue";
 import ChatInputBar from "@/components/chat/ChatInputBar.vue";
+import ReviewTabs from "@/components/workbench/ReviewTabs.vue";
+import DiffFileTab from "@/components/chat/DiffFileTab.vue";
+import type { CodeChangeEntry as ReviewFile } from "@/services/chat/codeChanges";
+import type { DiffScope as ReviewScope } from "@/composables/chat/useDiffScope";
 import CodeDiffSidebar from "@/components/chat/CodeDiffSidebar.vue";
 import ImageLightbox from "@/components/chat/ImageLightbox.vue";
 import MessageList from "@/components/chat/MessageList.vue";
@@ -1119,6 +1116,12 @@ let extensionTrigger: HTMLElement | null = null;
 const remoteGatewayRunning = ref(false);
 let remoteGatewayUnlisten: UnlistenFn | null = null;
 const nativeTerminal = ref<{
+  currentChat: string;
+  tabs: { key: number; title: string; exited: boolean }[];
+  activeKey: number;
+  addTab(): void;
+  selectTab(key: number): void;
+  closeTab(key: number): void;
   snapshot(chatId: string, id: string | null, lines: number): unknown;
 } | null>(null);
 let terminalSnapshotUnlisten: UnlistenFn | undefined;
@@ -1633,6 +1636,30 @@ function restoreExtensionFocus(event: Event) {
   extensionTrigger = null;
 }
 
+const diffRoot = computed(
+  () => workspaces.value.find((w) => w.id === activeSessionWorkspaceId.value)?.root,
+);
+const diffFiles = ref<{ id: string; path: string; file: ReviewFile; scope: ReviewScope }[]>([]);
+watch(activeSessionId, () => {
+  diffFiles.value = [];
+});
+function openDiffFile(file: ReviewFile, scope: ReviewScope) {
+  const path = file.path.split("\\").join("/");
+  const id = "diff-file:" + path;
+  const item = { id, path, file, scope };
+  const index = diffFiles.value.findIndex((t) => t.id === id);
+  if (index < 0) diffFiles.value.push(item);
+  else diffFiles.value[index] = item;
+  selectReviewView(id);
+}
+function closeDiffFile(id: string) {
+  diffFiles.value = diffFiles.value.filter((t) => t.id !== id);
+}
+function closeLastReviewTab() {
+  reviewOpen.value = false;
+  reviewView.value = "new";
+  pluginsStore.activeSidebarTabId = null;
+}
 function selectReviewView(id: string) {
   reviewView.value = id;
   const isPlugin = pluginsStore.sidebarTabs.some((tab) => tab.id === id);
@@ -2053,8 +2080,7 @@ watch(
 watch(activeSessionId, () => {
   codePreview.clear();
   if (reviewView.value === "code") {
-    reviewView.value = "diff";
-    reviewOpen.value = false;
+    reviewView.value = "new";
   }
 });
 </script>
@@ -3536,47 +3562,6 @@ button {
   flex-direction: column;
   overflow: hidden;
   container: workspace-sidebar / inline-size;
-}
-.review-header {
-  flex: none;
-  height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 8px;
-}
-.review-tabs {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.review-tabs :deep([data-slot="tooltip"]) {
-  display: contents;
-}
-.review-tabs button {
-  height: var(--peek-control-icon);
-  width: var(--peek-control-icon);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-radius: var(--peek-radius-sm);
-  background: transparent;
-  color: var(--peek-muted);
-  font-size: var(--peek-font-xs);
-}
-.review-tabs button:hover {
-  color: var(--peek-text);
-  background: var(--peek-hover-bg);
-}
-.review-tabs button.agents-tab.active {
-  color: var(--peek-accent);
-  background: color-mix(in srgb, var(--peek-accent) 12%, transparent);
-}
-.review-tabs button.active {
-  color: var(--peek-active-fg);
-  background: color-mix(in srgb, var(--peek-accent) 13%, transparent);
 }
 .review-pane > :deep(aside) {
   flex: 1;

@@ -1,12 +1,37 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { getAppSettings } from "./commands";
+import { chat, getAppSettings } from "./commands";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 afterEach(() => {
   vi.useRealTimers();
   vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it("reads the latest desktop profile at dispatch without copying unrelated settings", async () => {
+  const getItem = vi.fn();
+  vi.stubGlobal("localStorage", { getItem });
+  getItem.mockReturnValueOnce(JSON.stringify({ displayName: "小鱼", handle: "fish", avatar: "x" }));
+  await chat({ message: "我叫什么" });
+  expect(invoke).toHaveBeenLastCalledWith("chat", {
+    request: { message: "我叫什么", localProfile: { displayName: "小鱼", handle: "fish" } },
+  });
+  getItem.mockReturnValueOnce(JSON.stringify({ displayName: "小李" }));
+  await chat({ message: "我的昵称" });
+  expect(invoke).toHaveBeenLastCalledWith("chat", {
+    request: { message: "我的昵称", localProfile: { displayName: "小李", handle: "local" } },
+  });
+  await chat({ message: "清空后" });
+  expect(invoke).toHaveBeenLastCalledWith("chat", {
+    request: { message: "清空后", localProfile: { displayName: "", handle: "local" } },
+  });
+  await chat({ message: "hello", stagedPhoneId: "p" });
+  expect(getItem).toHaveBeenCalledTimes(3);
+  expect(invoke).toHaveBeenLastCalledWith("chat", {
+    request: { message: "hello", stagedPhoneId: "p" },
+  });
 });
 
 describe("settings startup readiness", () => {

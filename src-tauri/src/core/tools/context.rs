@@ -19,6 +19,10 @@ pub trait Tool: Send + Sync {
     fn read_only(&self) -> bool {
         false
     }
+    /// In-process memory providers use MCP naming without an external server.
+    fn local_memory_provider(&self) -> bool {
+        false
+    }
     /// Native tools may opt into concurrent preparation of disjoint file writes.
     /// This never grants access or changes the read-only classification.
     fn single_write_path_key(&self) -> Option<&'static str> {

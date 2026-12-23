@@ -322,8 +322,10 @@ fn build_title(tool_name: &str, args: &Value) -> String {
         }
         "git_commit" => "Git commit".into(),
 
-        "save_memory" => "Save memory".into(),
-        "search_memory" => {
+        "save_memory" | "mcp__anya_memory__save_memory" => "Save memory".into(),
+        "get_user_profile" => "Read local profile".into(),
+        "get_token_usage" => "Read token usage".into(),
+        "search_memory" | "mcp__anya_memory__search_memory" => {
             let q = truncate(args["query"].as_str().unwrap_or(""), 60);
             if q.is_empty() {
                 "Search memory".into()
@@ -331,7 +333,7 @@ fn build_title(tool_name: &str, args: &Value) -> String {
                 format!("Search memory {q}")
             }
         }
-        "delete_memory" => "Delete memory".into(),
+        "delete_memory" | "mcp__anya_memory__delete_memory" => "Delete memory".into(),
         "search_past_chats" => {
             let q = truncate(args["query"].as_str().unwrap_or(""), 60);
             if q.is_empty() {

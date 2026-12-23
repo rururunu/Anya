@@ -6,9 +6,17 @@ DeepSeek models use the dsh tool registry and prompts by default. With a DeepSee
 
 Schemas, descriptions, tool guidance, section ordering and the default identity come from the local `deepseek-harness` revision recorded in [SOURCE.json](../src-tauri/prompts/dsh/SOURCE.json). Snapshots and the MIT license live in `src-tauri/prompts/dsh/`; native executors live in `src-tauri/src/core/tools/dsh/`.
 
+## Directory instructions and memory
+
+Anya reads `$DSH_HOME/AGENTS.md` and `$DSH_AGENTS_HOME/AGENTS.md` (defaults `~/.dsh` and `~/.agents`). Project rules run from the nearest `.git` marker to the working directory, falling back to that directory outside Git. Each directory contributes `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md` in order. Each chain has its own 65,536-byte budget. Successful file reads, writes and edits and resumed sessions refresh applicable directories by replacing the rules block. Anya also supports same-root file imports and legacy `agent.md`.
+
+DSH delegates memory tools to providers. Anya implements the provider in process using MCP-style names. On request the model can call `mcp__anya_memory__save_memory` with `personal` or `project` scope. `mcp__anya_memory__search_memory` searches personal and current project entries by default. `mcp__anya_memory__delete_memory` only removes visible local records. Project keys use canonical checkout paths, so worktrees are independent. Settings show the file path and can reveal it in the file manager. Clearing personal memories preserves project records, profile settings and Mem0 data.
+
+The local file is `%APPDATA%\Anya\memory\facts.jsonl` (`Anya Debug` for development), with one JSON record per line. The old `memories.json` file is ignored. Conversation history, profile and usage have separate sources. Only explicit searches that miss locally can query a configured Mem0 service. Project-only, local-only, profile matches and sensitive keyword queries stay local. Remote failures start a one-minute cooldown. All mutations stay local.
+
 ## Tools and modes
 
-The mapped profile also includes 13 host-backed tools. `apply_patch` uses Anya’s patch preview and checkpoints. `enter_worktree` and `exit_worktree` switch the working directory for one session and retain the checkout on exit. `office_convert`, `office_recalculate` and `office_render` use the installed Office component. `list_session`, `list_workspace` and `session_send_message` use the desktop session registry. `user_terminal_list` and `user_terminal_read` inspect the user terminal opened for the active chat. In ordinary conversations, `schedule_view` and `schedule_edit` support inspection, timing, title or prompt edits, pause, resume and deletion. Create and list tasks with the existing `manage_schedule` tool. Each task has a dedicated conversation and appears under Scheduled tasks in the sidebar. Archiving or deleting the task conversation removes the schedule. Its source conversation can be archived or deleted independently.
+The mapped profile also includes 13 host-backed tools. `apply_patch` uses Anya’s patch preview and checkpoints. `enter_worktree` and `exit_worktree` switch the working directory for one session and retain the checkout on exit. `document_convert`, `document_recalculate` and `document_render` use the installed Office component. `list_session`, `list_workspace` and `session_send_message` use the desktop session registry. `user_terminal_list` and `user_terminal_read` inspect the user terminal opened for the active chat. In ordinary conversations, `schedule_view` and `schedule_edit` support inspection, timing, title or prompt edits, pause, resume and deletion. Create and list tasks with the existing `manage_schedule` tool. Each task has a dedicated conversation and appears under Scheduled tasks in the sidebar. Archiving or deleting the task conversation removes the schedule. Its source conversation can be archived or deleted independently.
 
 The core profile contains `read`, `read_image`, `write`, `edit`, `glob`, `grep`, `pwsh` on Windows or `bash`, `job_output`, `job_list`, `job_kill`, `todo_write`, `ask_user_question`, `skill`, `web_search`, `web_fetch`, `subagent`, and `present`. Tools without a corresponding host capability are omitted. Enabled Anya plugin tools (`plugin_*`), MCP tools (`mcp__*`), and `manage_plugin` retain their own schemas and executors in the DeepSeek tool list; disabled or unavailable tools remain hidden.
 
@@ -55,11 +63,9 @@ The native dsh tools use Anya’s shared permission policy, one-shot approval UI
 
 Successful `read` output uses the same code cards and highlighted sidebar as native `read_file`. The sidebar uses the recorded read activity, with snapshot fallback for changed or unavailable files. See [permissions and code preview](./permissions-and-preview.md).
 
-## Parallel calls and fast mode
+## Parallel calls
 
 Turning dsh off switches tools and prompts. Both paths assemble streamed calls by index and return results in order with their original `tool_call_id`. For example, given `read A`, `read B`, `edit C`, and `read D`, the runner reads A and B together, waits for the edit to finish, then reads D. Groups contain at most four calls per agent. Independent `write` and `edit` calls can overlap while version checks and locks protect file commits. Shell commands and `apply_patch` run separately.
-
-[Fast mode](./fast-mode.md) is a separate setting. It encourages batching independent calls. The model decides how many calls to return.
 
 ## Requests and diagnostics
 

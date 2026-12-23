@@ -246,7 +246,6 @@ export interface AppSettings {
   fontLatin: string;
   /** Code / monospace font family. Empty = Cascadia Code stack. */
   fontMono: string;
-  fastMode: boolean;
   deepseekDshEnabled: boolean;
   multiModelCollaboration: boolean;
   collaborationModels: string[];
@@ -323,7 +322,6 @@ export interface AppSettingsPatch {
   fontCjk?: string;
   fontLatin?: string;
   fontMono?: string;
-  fastMode?: boolean;
   deepseekDshEnabled?: boolean;
   multiModelCollaboration?: boolean;
   collaborationModels?: string[];

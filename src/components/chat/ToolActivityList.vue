@@ -33,7 +33,7 @@
           :hunk="hunk"
           :kind="item.activity.kind"
           :status="item.activity.status"
-          :start-collapsed="true"
+          :start-collapsed="cardsCollapsed || hunk.lines.length > 36 || index > 0"
         />
       </div>
 

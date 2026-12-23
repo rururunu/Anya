@@ -30,7 +30,7 @@ pub use state::{
     gateway_status, list_paired_devices, remote_state, restore_gateway_if_enabled, revoke_device,
     stop_gateway, GatewayStatus, PairedDevice, PairingSessionInfo, TunnelPrefs,
 };
-pub(crate) use upload::inbox_dir;
+pub(crate) use upload::{inbox_dir, session_asset_dir};
 pub use upload::{cleanup_session_uploads, inbox_root_if_exists, MAX_UPLOAD_BYTES};
 
 pub fn get_session_compose(session_id: &str) -> SessionCompose {

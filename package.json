@@ -1,7 +1,7 @@
 {
   "name": "Anya",
   "private": true,
-  "version": "0.3.9",
+  "version": "0.3.10",
   "license": "MIT",
   "description": "Hand your work & questions to Anya anytime.",
   "type": "module",
@@ -79,9 +79,9 @@
     "@vueuse/core": "^14.3.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "d3-scale": "^4.0.2",
     "dompurify": "^3.4.11",
     "driver.js": "^1.14.0",
-    "d3-scale": "^4.0.2",
     "echarts": "^6.1.0",
     "echarts-gl": "^2.1.0",
     "gsap": "^3.15.0",
@@ -100,8 +100,8 @@
     "vue-router": "^5.1.0"
   },
   "devDependencies": {
-    "@deepseek-ai/libreoffice-kit": "0.2.3",
-    "@deepseek-ai/libreoffice-kit-win32-x64": "0.2.3",
+    "@deepseek-ai/libreoffice-kit": "0.2.5",
+    "@deepseek-ai/libreoffice-kit-win32-x64": "0.2.4",
     "@eslint/js": "^9.22.0",
     "@tauri-apps/cli": "^2",
     "@types/d3-scale": "^4.0.9",

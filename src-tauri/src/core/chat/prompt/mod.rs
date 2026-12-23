@@ -80,6 +80,7 @@ pub struct PromptBuilder;
 impl PromptBuilder {
     /// DeepSeek receives the dsh tool guidance rather than Anya's legacy tool instructions.
     pub fn build_dsh(input: PromptBuildInput<'_>) -> ChatRequest {
+        let agent = input.preferences.image_mode.is_none();
         let mut request = Self::build_inner(input, true);
         let session = request.session_id.clone();
         request.messages.retain(|m| {
@@ -107,7 +108,12 @@ impl PromptBuilder {
             .iter()
             .position(|m| m.id == format!("dsh-identity-{session}"))
         {
-            let identity = request.messages.remove(index);
+            let mut identity = request.messages.remove(index);
+            if agent {
+                identity.content.push_str("\n\n");
+                identity.content.push_str(include_str!("engineering.md").trim());
+                identity.estimated_tokens = None;
+            }
             request.messages.insert(0, identity);
         }
         request
@@ -144,6 +150,13 @@ impl PromptBuilder {
         inject_context(&mut messages, session_id, context);
         inject_system_block(&mut messages, session_id, "rules", project_rules);
 
+        if !dsh && preferences.image_mode.is_none() {
+            if let Some(system) = messages.iter_mut().find(|m| m.id == format!("system-{session_id}")) {
+                system.content.push_str("\n\n");
+                system.content.push_str(include_str!("engineering.md").trim());
+                system.estimated_tokens = None;
+            }
+        }
         // [3] Optional policy suffix — toggles only hang here.
         if !dsh {
             inject_optional_policy_suffix(

@@ -373,8 +373,7 @@ async fn execute_child(
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let event_bus = Arc::clone(&child.event_bus);
-    let workspace = child.workspace_root.clone();
-    let session_id = child.session_id.clone();
+    let session_id = child.root_session_id().to_owned();
     event_bus.emit(BusEvent::SubagentStarted {
         subagent_id: subagent_id.clone(),
         parent_subagent_id,
@@ -441,7 +440,7 @@ async fn execute_child(
 
     match result {
         Ok(answer) if dsh_parent => Ok(answer),
-        Ok(answer) => Ok(format_subagent_return(&workspace, &session_id, &subagent_id, &answer)),
+        Ok(answer) => Ok(format_subagent_return(&session_id, &answer)),
         Err(error) => Err(ToolError::new(format!(
             "subagent failed: {error}\n\n### Conclusion\nFailed.\n\n### Evidence\n- See error above."
         ))),
@@ -474,27 +473,18 @@ fn is_unservable_model_error(error: &ToolError) -> bool {
         || (text.contains("400") && text.contains("model"))
 }
 
-fn format_subagent_return(
-    workspace: &std::path::Path,
-    session_id: &str,
-    subagent_id: &str,
-    answer: &str,
-) -> String {
+fn format_subagent_return(session_id: &str, answer: &str) -> String {
     let body = normalize_subagent_markdown(answer);
 
     if body.chars().count() <= SUBAGENT_RETURN_MAX_CHARS {
         return body;
     }
 
-    let dir = workspace.join(".anya").join("subagent");
-    let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join(format!("{session_id}-{subagent_id}.md"));
-    let _ = std::fs::write(&path, &body);
     let preview: String = body.chars().take(SUBAGENT_RETURN_MAX_CHARS).collect();
-    format!(
-        "{preview}…\n\n[subagent full result spilled to {}]",
-        path.display()
-    )
+    match super::artifacts::save(session_id, "subagents", "md", &body) {
+        Ok(path) => format!("{preview}…\n\n[subagent full result spilled to {}]", path.display()),
+        Err(_) => format!("{preview}…\n\n[Could not save the full subagent result.]"),
+    }
 }
 
 fn build_subagent_prompt(

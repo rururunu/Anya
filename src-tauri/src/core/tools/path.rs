@@ -59,7 +59,14 @@ pub fn resolve_tool_path(
     tool_name: &str,
 ) -> Result<PathBuf, ToolError> {
     ctx.ensure_not_cancelled()?;
-    let normalized = resolve_path_candidate(&ctx.workspace_root, raw)?;
+    let normalized = match access {
+        PathAccess::Read if raw.starts_with("anya:") => {
+            super::artifacts::tool_result(ctx.root_session_id(), raw)
+                .filter(|path| super::artifacts::readable(ctx, path))
+                .ok_or_else(|| ToolError::new("Unknown tool result in this session"))?
+        }
+        _ => resolve_path_candidate(&ctx.workspace_root, raw)?,
+    };
     let workspace = normalize_path(&ctx.workspace_root);
     let approval_mode =
         super::tool_approval::shared_tool_approval_store().mode_for_session(ctx.root_session_id());
@@ -90,6 +97,9 @@ pub fn resolve_tool_path(
         return Ok(normalized);
     }
 
+    if access == PathAccess::Read && super::artifacts::readable(ctx, &normalized) {
+        return Ok(normalized);
+    }
     deny_user_plugin_hunt(&normalized)?;
 
     let pass_all = approval_mode == ToolApprovalMode::AlwaysAllow;

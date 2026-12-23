@@ -12,7 +12,7 @@ to locate code paths and reason about change impact.
 |             |                                                    |
 | ----------- | -------------------------------------------------- |
 | **Product** | Anya — Hand your work & questions to Anya anytime. |
-| **Version** | v0.3.9                                             |
+| **Version** | v0.3.10                                            |
 | **Runtime** | Tauri 2 (WebView2 + Rust)                          |
 | **UI**      | Vue 3 · Vite · Pinia · TypeScript                  |
 | **Domain**  | Rust (`src-tauri/src`)                             |
@@ -69,7 +69,7 @@ flowchart LR
 | Microsoft Office         | Saved-file skills + bundled Deno/JavaScript document runtime; can be disabled in Settings → Components |
 | Model providers          | Authenticated HTTPS SSE; Chat Completions, Responses, or Anthropic Messages                            |
 | MCP / search / mem0      | Optional; enabled explicitly in settings                                                               |
-| Local disk               | Chat DB, settings, `.anya/index`, updater pubkey, checkpoints                                          |
+| Local disk               | Chat DB, settings, `{app-local-data}/workspaces/{hash}/index`, updater pubkey, checkpoints             |
 
 ---
 
@@ -295,8 +295,7 @@ Phone-side diagrams: [Companion architecture](https://github.com/rururunu/AnyaAn
 
 Anya records the source of each turn, so a request sent from a phone receives file offers and a completion notice on that device even in a chat shared with the desktop. Tapping the Android notification opens the reply. [File delivery](./file-delivery.md)
 
-Workspace chats land under `{workspace}/.anya/uploads/{sessionId}/`. Unbound Ask
-chats land in `{config}/companion-inbox/{sessionId}/`.
+All session uploads are stored in `{config}/companion-inbox/{sessionId}/uploads/`.
 
 ```mermaid
 sequenceDiagram
@@ -343,7 +342,7 @@ sequenceDiagram
 | Images API          | `core/ai/image_gen.rs`                      | `POST /v1/images/generations` / `edits` via Settings → Image (`image_providers`)                                                                                                                                 |
 | Image markdown      | `core/ai/image_markdown.rs`                 | Extract / strip `![edit-region]` refs shared by chat, vision, and Images                                                                                                                                         |
 | Tools               | `core/tools/`                               | Registry, approval, image mode, files, shell, skills, agent tools                                                                                                                                                |
-| Workspace index     | `core/tools/workspace_index.rs`             | Chunked keyword index under `.anya/index` (incremental JSONL); skips `.anya` via `fs_skip`                                                                                                                       |
+| Workspace index     | `core/tools/workspace_index.rs`             | Chunked keyword index under `{app-local-data}/workspaces/{hash}/index` (incremental JSONL); skips `.anya` via `fs_skip`                                                                                          |
 | Image mode          | `core/tools/image_mode.rs`                  | Per-session toolbar options for `generate_image`; tool whitelist + challenge                                                                                                                                     |
 | Context             | `core/context/`                             | IDE, selection, clipboard, environment                                                                                                                                                                           |
 | Checkpoint          | `core/checkpoint/`                          | Undo / review of applied file changes                                                                                                                                                                            |
@@ -526,11 +525,9 @@ Tool schemas for the turn are **frozen on the first provider step** (`AgentRunne
 keeps the initial `focused_schemas` `Arc`). Rebuilding `tools` mid-turn would
 invalidate provider prefix caches (especially DeepSeek disk cache).
 
-### Fast mode and tool execution
+### Tool execution
 
-The main runner reads the global setting at startup. Before each provider call or retry, `agent_loop::fast::prepare` edits only the outgoing copy. It keeps the first full tool result and replaces subsequent identical results of at least 512 bytes with numbered references. Conversation history, call IDs, and result order stay intact. Switching modes changes the system prompt and can reduce prefix reuse.
-
-Both tool paths use `ToolExecutor::execute_batch`. Each group contains up to four consecutive reads or independent native single-file writes. The runner resolves the worktree again for each group and keeps authorization checks and commit locks. See [Fast mode](./fast-mode.md).
+Both tool paths use `ToolExecutor::execute_batch`. Each group contains up to four consecutive reads or independent native single-file writes. The runner resolves the worktree again for each group and keeps authorization checks and commit locks.
 
 ### Agent and the image tag
 
@@ -655,14 +652,15 @@ leading unit across steps and turns.
 ```text
 [0] SYSTEM_PROMPT
 [1] stable workspace / IDE identity
-[2] project rules (agent.md / AGENTS.md)
-[3] recalled memories
-[4] optional policy suffix (collab / minimal-coding / image mode / …)
-[5] plugin prompt suffix (blocks sorted for determinism)
-[6..] history + current user
+[2] project rules (AGENTS.md / CLAUDE.md chain)
+[3] optional policy suffix (collab / minimal-coding / image mode / …)
+[4] plugin prompt suffix (blocks sorted for determinism)
+[5..] history + current-turn profile or usage hint + current user
        └─ preferred #skill / #mcp chips + live IDE/git/clipboard
           appended to the **current user** text (never mid-prefix system slots)
 ```
+
+Durable memories are not auto-injected. The model searches them with memory tools when needed. A desktop Agent turn may attach the current local profile or a usage hint after history when the question asks for those facts.
 
 ```mermaid
 flowchart LR
@@ -772,7 +770,7 @@ models are rejected before any network request.
 
 ### 11.2 Workspace index
 
-`search_codebase` refreshes the workspace keyword index, ranks keyword matches, and returns the requested number of results. The index covers overlapping content chunks, symbols, file paths, and decision documents (AGENTS.md / ADR). JSONL records are stored under `{workspace}/.anya/index/`, with incremental updates for changed files.
+`search_codebase` refreshes the workspace keyword index, ranks keyword matches, and returns the requested number of results. The index covers overlapping content chunks, symbols, file paths, and decision documents (AGENTS.md / ADR). JSONL records are stored under `{app-local-data}/workspaces/{hash}/index/`, with incremental updates for changed files.
 
 Implementation: `core/tools/workspace_index.rs`; tool entry point: `core/tools/builtin/misc.rs`.
 
@@ -781,6 +779,12 @@ Implementation: `core/tools/workspace_index.rs`; tool entry point: `core/tools/b
 [Computer use](./computer-use.md) is built into Anya on Windows (`core/computer/`). The model tool is `cua`. The first call in a turn starts the vendored DeepSeek Windows helper over a private named pipe. Anya asks before each application. The HUD appears only while a call raises a window, launches an app, or uses the real mouse and keyboard. One chat turn owns the desktop. Learned procedures are stored by `core/computer/playbook/`. The ids `computer-use` and `terminal` cannot be loaded as plugins.
 
 The workbench terminal is `commands/terminal.rs` and `PtyHub::open_native`. It starts PowerShell in the session workspace when one exists and inherits the Windows user environment. It does not prepend plugin `bin/` directories. Plugin-owned PTY sessions still do. Agent shell commands stay on `run_shell` and the chat approval policy.
+
+### 11.4 Local memory
+
+Local memories live in `%APPDATA%\Anya\memory\facts.jsonl` (`Anya Debug` in development), one JSON record per line. Personal and project records are separate; project keys use the canonical Git checkout, so worktrees stay isolated. Settings show the file path and can reveal it. Clearing personal memories keeps project records, the local profile, and Mem0 data. The old `memories.json` file is ignored. Mem0 is a read-only fallback after an explicit local search misses, and project-only, local-only, profile, or sensitive queries stay local.
+
+Implementation: `core/tools/memory.rs`, `core/tools/builtin/memory_tools.rs`, `core/rules/instructions.rs`.
 
 ---
 
@@ -880,7 +884,7 @@ The resolved model determines whether `core/tools/dsh/` is selected, rather than
 
 `core/tools/present.rs` validates path permissions and regular files and returns versioned metadata. `agent_loop/tools.rs` and `db/tool_activity.rs` preserve successful structured delivery results. On the frontend, `presentedFiles.ts` derives cards from completed main-task tool activities, `PresentedFiles.vue` renders interactions and `DeliveryFileIcon.vue` uses local SVGs. No separate delivery table or final-response scanning is introduced. See [file delivery](./file-delivery.md).
 
-`core/tools/skills/office_runtime.rs` hosts saved-file workflows; `scripts/build-office-runtime.mjs` produces bundled resources. Office rendering is a skill capability; delivery cards currently have no built-in Office/PDF preview sidebar.
+`core/tools/skills/office_runtime.rs` hosts saved-file workflows; `scripts/build-office-runtime.mjs` produces bundled resources. Script entry points live under `{app-local-data}/runtimes/office/v1/`. Review file tabs can page saved Office content; delivery cards still have no built-in Office/PDF preview.
 
 Call diagnostics go to configuration-directory JSONL files; `scripts/deepseek-metrics-report.mjs` aggregates usage, latency and independently judged outcomes. Reasoning/tool pairing, request-copy trimming and model-phase retries preserve completed tool boundaries. After an unexpected exit, the workbench resumes eligible ordinary chats; scheduled chats, subagent chats, and turns the user stopped are excluded. Proposed journal queue reliability, lifecycle cleanup and further virtualization are not new capabilities of this release.
 
@@ -896,7 +900,7 @@ Call diagnostics go to configuration-directory JSONL files; `scripts/deepseek-me
 
 ### 15.3 Built-in desktop, terminal, and workbench in v0.3.0
 
-Computer use registers in `core/computer/` on Windows. `session.rs` owns the DeepSeek helper process. HUD Stop cancels that turn. `commands/optional_components.rs` can disable the Office runtime from Settings → Components; the bundled engine is LibreOffice Kit 0.2.3.
+Computer use registers in `core/computer/` on Windows. `session.rs` owns the DeepSeek helper process. HUD Stop cancels that turn. `commands/optional_components.rs` can disable the Office runtime from Settings → Components; the bundled engine is LibreOffice Kit 0.2.5.
 
 `chatPageStyle` is `work`, `chat`, or `stream` (`ChatPageStyleSwitch.vue`, `layouts/Main.vue`). The default is `chat`. The first-run tour is driver.js in `services/onboarding/productTour.ts`. Settings → About can start it again. `ensure_bundled_plugins` copies `opencli` only.
 
@@ -934,4 +938,4 @@ Computer use registers in `core/computer/` on Windows. `session.rs` owns the Dee
 
 Successful text-file reads render as collapsible syntax-highlighted code cards. Clicking the file opens a read-only sidebar in either the workbench or popup and highlights the returned line range. The sidebar supports line wrapping; when the file changed, it retains the captured excerpt and can open the current file context. The preview command accepts a recorded successful read activity ID, resolves its original workspace, and loads up to 1 MiB of UTF-8 text. Unavailable files fall back to the captured read excerpt.
 
-The Diff sidebar stacks files in one continuous view; its file tree navigates and collapses automatically in narrow space. Diff bodies outside the viewport or in an inactive sidebar unmount while preserving measured placeholder heights. Streaming Markdown parses during idle time, and the live work timeline avoids repeated full-text reconciliation to reduce input latency. Companion receives current code through `session.readCodePreview`, archived workspace snapshots through `workspace.archived.snapshot`, and only allowlisted compose defaults through `settings.defaults`, not the full settings object or credentials.
+The review sidebar uses tabs (`ReviewTabs.vue`) for Diff, code, terminals, runtime, plugins, and opened files. Diff still stacks files in one continuous view; its file tree navigates and collapses automatically in narrow space. Opening a file adds a `DiffFileTab`. Office files page through saved content and can compare HEAD with the workspace. Diff bodies outside the viewport or in an inactive sidebar unmount while preserving measured placeholder heights. After a reply settles, repeated intermediate reports fold into process narration, and copying uses the final text. Streaming Markdown parses during idle time, and the live work timeline avoids repeated full-text reconciliation to reduce input latency. Companion receives current code through `session.readCodePreview`, archived workspace snapshots through `workspace.archived.snapshot`, and only allowlisted compose defaults through `settings.defaults`, not the full settings object or credentials.

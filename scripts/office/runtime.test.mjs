@@ -19,6 +19,7 @@ const {
   saveWorkbook,
   savePresentation,
   renderOffice,
+  fillOfficeTemplate,
   recalculateWorkbook,
 } = await import(pathToFileURL(runtimePath).href);
 async function workspace(run) {
@@ -139,6 +140,8 @@ test("Bundled native engine renders DOCX and PPTX and recalculates XLSX with no 
     const deck = new pptxgen();
     deck.addSlide().addText("内置幻灯片", { x: 1, y: 1, w: 6, h: 1, fontFace: "Microsoft YaHei" });
     const ppt = join(dir, "中文演示.pptx");
+    deck.addSlide().addText("Second", { x: 2, y: 2, w: 4, h: 1 });
+    deck.addSlide().addText("Third", { x: 3, y: 3, w: 4, h: 1 });
     await savePresentation(deck, ppt);
     const book = new ExcelJS.Workbook();
     const sheet = book.addWorksheet("数据");
@@ -155,6 +158,18 @@ test("Bundled native engine renders DOCX and PPTX and recalculates XLSX with no 
         assert.equal(preview.backend, "native");
         assert.ok((await readFile(preview.pdf)).subarray(0, 4).equals(Buffer.from("%PDF")));
         assert.ok(preview.pages.length > 0);
+        if (input === ppt) {
+          const options = { pages: [2], reuse: true };
+          const selected = await renderOffice(input, join(dir, "preview"), options);
+          assert.equal(
+            (await renderOffice(input, join(dir, "preview"), options)).pdf,
+            selected.pdf,
+          );
+          assert.equal(selected.pages.length, 1);
+          const image = await readFile(selected.pages[0]);
+          assert.ok(image.equals(await readFile(preview.pages[1])));
+          assert.ok(!image.equals(await readFile(preview.pages[0])));
+        }
         assert.ok(
           (await readFile(preview.pages[0]))
             .subarray(0, 8)
@@ -226,4 +241,54 @@ test("Installed bundle creates and reads all three formats with bundled Deno off
     assert.match(result.stdout, /离线文档/);
     assert.match(result.stdout, /离线表格/);
     assert.match(result.stdout, /离线幻灯片/);
+  }));
+
+test("batch windows cross sheets and never reuse results after a save", () =>
+  workspace(async (dir) => {
+    const book = new ExcelJS.Workbook();
+    const path = join(dir, "data.xlsx");
+    const a = book.addWorksheet("A");
+    a.addRows([["a"], ["b"]]);
+    book.addWorksheet("B").addRows([["c"], ["d"]]);
+    await book.xlsx.writeFile(path);
+    const { windows } = await readOffice(path, {
+      windows: [{ offset: 2, limit: 2 }, { sheet: "B", limit: 1 }, { offset: 8 }],
+    });
+    assert.deepEqual(
+      windows[0].records.map((c) => c.value),
+      ["b", "c"],
+    );
+    assert.equal(windows[0].total, 4);
+    assert.equal(windows[1].nextOffset, 2);
+    assert.deepEqual(windows[2].records, []);
+    a.getCell("A1").value = "updated";
+    await book.xlsx.writeFile(path);
+    assert.equal((await readOffice(path)).records[0].value, "updated");
+    await assert.rejects(readOffice(path, { windows: [] }), /64/);
+    const output = join(dir, "filled.xlsx");
+    await fillOfficeTemplate(path, output, { "A!A1": "001", "B!A2": 42 });
+    const filled = await readOffice(output);
+    assert.equal(filled.records[0].value, "001");
+    assert.equal(filled.records[3].value, "42");
+    await assert.rejects(fillOfficeTemplate(path, path, { "A!A1": 5 }), /EEXIST/);
+    assert.equal((await readOffice(path)).records[0].value, "updated");
+  }));
+
+test("Word and PowerPoint templates escape text and reject missing keys", () =>
+  workspace(async (dir) => {
+    const doc = join(dir, "template.docx");
+    await saveDocx(
+      new docx.Document({ sections: [{ children: [new docx.Paragraph("{{name}}")] }] }),
+      doc,
+    );
+    const deck = new pptxgen();
+    deck.addSlide().addText("{{name}}", { x: 1, y: 1, w: 4, h: 1 });
+    const ppt = join(dir, "template.pptx");
+    await savePresentation(deck, ppt);
+    for (const source of [doc, ppt]) {
+      const output = source.replace("template", "filled");
+      await assert.rejects(fillOfficeTemplate(source, output, { other: "text" }), /placeholder/);
+      await fillOfficeTemplate(source, output, { name: "甲 & <乙>" });
+      assert.match(JSON.stringify((await readOffice(output)).records), /甲 & <乙>/);
+    }
   }));

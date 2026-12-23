@@ -220,9 +220,6 @@ export const chatEn = {
   askSubmitFailed: "Failed to submit the answer: {error}. Please choose again.",
   toolApprovalTitle: "Tool approval",
   toolApprovalNoDiff: "No file preview for this tool.",
-  fastModeLabel: "Fast mode",
-  enableFastMode: "Enable fast mode",
-  disableFastMode: "Disable fast mode",
   dshModeLabel: "DeepSeek DSH mode",
   dshModeDescription:
     "When on, DeepSeek uses its dedicated tools and prompts. Turn it off to use Anya’s general tools and prompts.",
@@ -531,9 +528,6 @@ export const chatLocales: Record<AppLanguage, LocalePartial> = {
     findClose: "关闭查找",
     toolApprovalTitle: "工具审批",
     toolApprovalNoDiff: "此工具没有文件预览。",
-    fastModeLabel: "急速模式",
-    enableFastMode: "开启急速模式",
-    disableFastMode: "关闭急速模式",
     dshModeLabel: "DeepSeek DSH 模式",
     dshModeDescription:
       "开启后使用为 DeepSeek 适配的工具和提示词，关闭后使用 Anya 的通用工具和提示词。",

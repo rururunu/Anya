@@ -343,7 +343,7 @@ fn requires_approval(tool: &dyn Tool) -> bool {
             | "delete_go_symbol"
             | "edit_notebook_cell"
             | "run_shell"
-    ) || tool.name().starts_with("mcp__")
+    ) || (tool.name().starts_with("mcp__") && !tool.local_memory_provider())
 }
 
 pub fn shared_tool_approval_store() -> Arc<ToolApprovalStore> {

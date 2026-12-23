@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::core::chat::conversation_manager::ConversationManager;
 use crate::core::chat::telemetry::TurnSpan;
 use crate::core::event::EventBus;
-use crate::core::runtime::{MessageStatus, Role, WorkTimelineItem};
+use crate::core::runtime::{MessageStatus, WorkTimelineItem};
 
 pub(crate) fn finish_success(
     event_bus: &Arc<dyn EventBus>,
@@ -14,13 +14,6 @@ pub(crate) fn finish_success(
     reasoning: String,
     finish_reason: Option<String>,
 ) {
-    let current_user = conversation
-        .messages(session_id)
-        .into_iter()
-        .rev()
-        .find(|message| message.role == Role::User)
-        .map(|message| super::super::selection::visible_user_text(&message.content).to_string());
-
     // work_timeline is the interleaved source of truth across tool rounds.
     // Prefer it when richer than the flat accumulators (which used to be
     // overwritten by the last provider turn's TurnComplete).
@@ -38,16 +31,10 @@ pub(crate) fn finish_success(
     event_bus.emit(crate::core::event::BusEvent::ChatFinished {
         session_id: session_id.to_string(),
         message_id: message_id.to_string(),
-        content: content.clone(),
+        content,
         reasoning,
-        finish_reason: finish_reason.clone().or(Some("stop".to_string())),
+        finish_reason: finish_reason.or(Some("stop".to_string())),
     });
-    if let Some(user) = current_user.clone() {
-        let memory_session = session_id.to_string();
-        tauri::async_runtime::spawn_blocking(move || {
-            crate::core::bots::memory_for_session(&memory_session).remember_exchange(user, content);
-        });
-    }
 }
 
 pub(crate) fn enrich_from_work_timeline(

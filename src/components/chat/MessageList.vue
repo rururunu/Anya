@@ -320,7 +320,7 @@
                   :icon="activityIcon(item.message)"
                 />
                 <CodeChangesSummary
-                  v-if="item.message.status === 'done'"
+                  v-if="item.message.toolActivities?.length || item.message.sharedFiles?.length"
                   :message="item.message"
                   :can-undo="Boolean(checkpointForAssistant(item.message))"
                   :busy="rewindBusy"
@@ -573,6 +573,7 @@ import {
 } from "@/services/chat/selectionAttachment";
 import { extractAttachedFileChips, type AttachedFileChip } from "@/services/chat/attachFiles";
 import { isSoftInjectContent, stripSoftInjectMarker } from "@/services/chat/softInject";
+import { finalReplyText } from "@/services/chat/finalReply";
 import { withTimelineInject } from "@/stores/chatStream";
 import {
   isWaitingForAskUser,
@@ -1092,7 +1093,7 @@ function copyButtonClass(messageId: string) {
 }
 
 async function copyMessage(message: ChatMessage, kind: "user" | "assistant") {
-  const text = kind === "user" ? userContent(message).message.trim() : message.content;
+  const text = kind === "user" ? userContent(message).message.trim() : finalReplyText(message);
   if (!text) return;
   if (copyStatusTimer) window.clearTimeout(copyStatusTimer);
   try {

@@ -70,7 +70,7 @@ const copy = computed(() =>
         handle: "个人标识",
         save: "保存",
         cancel: "取消",
-        local: "资料仅保存在此设备",
+        local: "资料保存在本机。询问个人信息时，模型可读取昵称和个人标识。",
         estimated: "Token 统计包含估算值",
         tokens: "累计 Token 数",
         peak: "单日 Token 峰值",
@@ -107,7 +107,8 @@ const copy = computed(() =>
         handle: "Handle",
         save: "Save",
         cancel: "Cancel",
-        local: "Profile is saved on this device only",
+        local:
+          "Saved locally. The model can read your display name and handle for profile questions.",
         estimated: "Token totals include estimates",
         tokens: "Total tokens",
         peak: "Daily token peak",

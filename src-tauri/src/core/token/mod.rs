@@ -2,6 +2,7 @@
 
 mod accounting;
 mod registry;
+pub(crate) mod report;
 mod tokenizer;
 mod types;
 

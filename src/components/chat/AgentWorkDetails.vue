@@ -4,11 +4,12 @@
     class="agent-work"
     :class="{
       'has-running-subagent': hasRunningSubagent,
+      'live-timeline': liveTimeline,
       'has-duration': foldSegments.length && showDuration,
     }"
   >
     <!-- Live turn: keep chronological interleaving for follow-along. -->
-    <template v-if="streaming && !isCompact">
+    <template v-if="liveTimeline">
       <AgentWorkSegment
         v-for="segment in liveSegments"
         :key="segment.id"
@@ -106,6 +107,7 @@
 </template>
 
 <script setup lang="ts">
+import { replyIndexes } from "@/services/chat/finalReply";
 import { ChevronRight } from "@lucide/vue";
 import { useShellWaits } from "@/composables/chat/useShellWaits";
 import { computed, inject, reactive, ref, watch } from "vue";
@@ -177,6 +179,17 @@ const streaming = computed(
   () => props.message.status === "pending" || props.message.status === "streaming",
 );
 const isCompact = computed(() => props.displayMode === "compact");
+const liveTimeline = computed(
+  () =>
+    streaming.value &&
+    (!isCompact.value ||
+      (props.showExecutionProcess &&
+        (recordedActivities.value.length > 0 ||
+          !!props.message.content ||
+          !!props.message.workTimeline?.some(
+            (item) => item.type === "progress" || item.type === "content",
+          )))),
+);
 const waitingForAskUser = computed(
   () =>
     props.message.toolActivities?.some(
@@ -213,6 +226,7 @@ const hasRunningSubagent = computed(() =>
 function isInlineActivity(activity: ToolActivity): boolean {
   if (isImageGenActivity(activity)) return true;
   if (TASK_LIST_TOOLS.has(activity.toolName)) return true;
+  if (streaming.value && isFileChange(activity)) return true;
   if (!streaming.value || isCompact.value) return false;
   return SHOWCASE_KINDS.has(activity.kind);
 }
@@ -232,7 +246,7 @@ function canMergeActivities(last: ToolActivity, next: ToolActivity): boolean {
       (item) => TASK_LIST_TOOLS.has(item.toolName) || SUBAGENT_TOOLS.has(item.toolName),
     );
   }
-  return isFileChange(last) === isFileChange(next);
+  return last.kind === next.kind && isFileChange(last) === isFileChange(next);
 }
 
 function pushActivity(segments: TimelineSegment[], activity: ToolActivity) {
@@ -370,14 +384,19 @@ function endsWithReply(items: TimelineSegment[]) {
 
 function completedSegments(out: TimelineSegment[]): TimelineSegment[] {
   if (!endsWithReply(out)) return out;
-  let inFinalReply = true;
-  for (let i = out.length - 1; i >= 0; i--) {
+  const chunks: string[] = [];
+  const positions = new Map<number, number>();
+  out.forEach((segment, i) => {
+    if (segment.type !== "content") return;
+    if (out[i - 1]?.type === "content") chunks[chunks.length - 1] += segment.content;
+    else chunks.push(segment.content);
+    positions.set(i, chunks.length - 1);
+  });
+  const visible = replyIndexes(chunks);
+  for (const [i, index] of positions) {
     const segment = out[i];
-    if (segment.type !== "content") {
-      inFinalReply = false;
-    } else if (!inFinalReply) {
+    if (segment.type === "content" && !visible.has(index))
       out[i] = { ...segment, type: "narration" };
-    }
   }
   return out;
 }
@@ -440,7 +459,7 @@ const segments = computed<TimelineSegment[]>(() => {
   // Only a finished answer can supersede earlier prose. More tool calls may
   // follow any content chunk while streaming, including after a resume.
   const ordered = completedSegments(out);
-  return props.showExecutionProcess && !streaming.value ? groupWorkRuns(ordered) : ordered;
+  return props.showExecutionProcess ? groupWorkRuns(ordered, streaming.value) : ordered;
 });
 
 /** The image card already shows generate_image output. Keep the caption, drop the copy. */
@@ -496,9 +515,22 @@ function isQuietSegment(segment: TimelineSegment): boolean {
   return true;
 }
 
-const liveSegments = computed(() =>
-  props.showExecutionProcess ? segments.value : segments.value.filter(isQuietSegment),
-);
+const liveSegments = computed(() => {
+  const items = props.showExecutionProcess ? segments.value : segments.value.filter(isQuietSegment);
+  const lastTool = segments.value.reduce(
+    (index, segment, i) => (segment.type === "inline" || segment.type === "process" ? i : index),
+    -1,
+  );
+  const prior = new Set(segments.value.slice(0, lastTool + 1));
+  return items.map((segment) => {
+    if (segment.type !== "progress" && !(segment.type === "content" && prior.has(segment)))
+      return segment;
+    const text = segment.content.trim();
+    if (text.length <= 110) return segment;
+    const first = text.split(/(?<=[。！？.!?])(?:\s+|(?=[\u3000-\u9fff]))|\n/)[0];
+    return { ...segment, content: first.length > 110 ? first.slice(0, 107) + "…" : first };
+  });
+});
 const quietPreamble = computed(() =>
   props.showExecutionProcess
     ? []
@@ -567,10 +599,21 @@ function processSegmentCollapsible(segment: Extract<TimelineSegment, { type: "pr
 function processHeadline(segment: Extract<TimelineSegment, { type: "process" }>) {
   const language = props.language ?? "zh-CN";
   const summary = summarizeProcessActivities(segment.activities, language);
-  const thoughts = segment.parts?.filter((part) => part.type === "reasoning").length;
-  return thoughts
-    ? [summary, tr(language, "thinkingCount", { count: thoughts })].join(" · ")
+  const failures = segment.activities.filter(
+    (activity) =>
+      !activity.cancelled &&
+      (activity.status === "error" || (activity.status === "done" && !activity.success)),
+  ).length;
+  const result = failures
+    ? summary +
+      (language.startsWith("zh")
+        ? `，其中 ${failures} 条失败`
+        : ` · ${failures} ${tr(language, "failed")}`)
     : summary;
+  const thoughts = segment.parts?.filter((part) => part.type === "reasoning").length;
+  return thoughts && !streaming.value
+    ? [result, tr(language, "thinkingCount", { count: thoughts })].join(" · ")
+    : result;
 }
 
 function isProcessOpen(id: string) {
@@ -591,6 +634,7 @@ function handleFoldToggle(event: Event) {
 
 /** Collapsed by default; only expand while showcase work is actively running. */
 function shouldAutoExpandProcess(segment: Extract<TimelineSegment, { type: "process" }>) {
+  if (streaming.value && segment.parts) return false;
   if (waitingForAskUser.value) return true;
   if (streaming.value && segment.activities.some((a) => TASK_LIST_TOOLS.has(a.toolName)))
     return true;
@@ -689,6 +733,16 @@ watch(
 </script>
 
 <style scoped>
+.agent-work.live-timeline > :deep(.agent-work-details + :is(.agent-work-content, .agent-progress)),
+.agent-work.live-timeline > :deep(.tool-activity-list + :is(.agent-work-content, .agent-progress)) {
+  margin-top: 10px;
+}
+
+.agent-work.live-timeline > :deep(:is(.agent-work-content, .agent-progress) + .agent-work-details),
+.agent-work.live-timeline > :deep(:is(.agent-work-content, .agent-progress) + .tool-activity-list) {
+  margin-top: 10px;
+}
+
 .agent-work {
   display: flex;
   flex-direction: column;

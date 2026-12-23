@@ -91,6 +91,7 @@ pub(super) async fn handle_chat_send(
         crate::core::remote::compose::get(&sid)
     };
     let overrides = crate::models::chat::ChatSendOverrides {
+        local_profile: None,
         resume_message_id: None,
         scheduled: false,
         captured_context: None,

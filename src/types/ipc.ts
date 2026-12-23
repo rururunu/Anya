@@ -17,6 +17,7 @@ export const IPC_COMMANDS = {
   relaunchApp: "relaunch_app",
   buildCodeDiff: "build_code_diff",
   workingTreeDiff: "working_tree_diff",
+  previewOfficeChange: "preview_office_change",
   chat: "chat",
   chatCancel: "chat_cancel",
   agentDebugSnapshot: "agent_debug_snapshot",

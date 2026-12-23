@@ -97,13 +97,13 @@ function onSelect(id: string) {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 22px;
+  height: 26px;
   padding: 0 4px 0 8px;
   border: 0;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--peek-text) 6%, transparent);
+  border-radius: 14px;
+  background: transparent;
   color: var(--peek-text);
-  font: 600 11px/1 var(--peek-font-sans);
+  font: 500 13px/1 var(--peek-font-sans);
   white-space: nowrap;
   cursor: pointer;
 }

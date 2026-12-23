@@ -90,6 +90,9 @@ fn worktree_switch_routes_session_tools_and_restores_the_checkout() {
         )
         .unwrap();
     let target = worktree::context(&ctx).unwrap().workspace_root;
+    assert!(!target.starts_with(root));
+    assert!(!root.join(".anya").exists());
+    assert!(!root.join(".gitignore").exists());
     assert_eq!(
         std::fs::read_to_string(target.join("example.txt")).unwrap(),
         "tree edit"
@@ -110,6 +113,44 @@ fn worktree_switch_routes_session_tools_and_restores_the_checkout() {
 }
 
 #[test]
+fn local_memory_tools_cross_sessions_but_respect_project_and_approval() {
+    use crate::models::settings::ToolApprovalMode;
+    let temp = tempfile::tempdir().unwrap();
+    let mut registry = ToolRegistry::new();
+    let store = Arc::new(crate::core::tools::memory::MemoryStore::new(temp.path().join("facts.jsonl")));
+    crate::core::tools::builtin::memory_tools::register(&mut registry, Arc::new(move |_| store.clone()));
+    let tools = Arc::new(ToolManager::new(registry)).dsh_contract();
+    let save = "mcp__anya_memory__save_memory";
+    let search = "mcp__anya_memory__search_memory";
+    let delete = "mcp__anya_memory__delete_memory";
+    assert_eq!(tools.schemas().len(), 3);
+    let mut first = context();
+    let mut second = context();
+    let fact = json!({"title":"Drink","content":"lapsang-123","scope":"project"});
+    assert!(tools.dispatch(&first, save, fact.clone()).is_err());
+    let root = temp.path().join("checkout");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    first.workspace_root = root.clone();
+    first.request_context.set_workspace("Repo".into(), &root);
+    let saved = tools.dispatch(&first, save, fact).unwrap();
+    let id = saved.strip_prefix("saved id=").unwrap();
+    let query = json!({"query":"drink"});
+    second.request_context.set_workspace("Other".into(), &second.workspace_root);
+    assert!(!tools.dispatch(&second, search, query.clone()).unwrap().contains("lapsang"));
+    assert!(tools.dispatch(&second, delete, json!({"id":id})).is_err());
+    second.workspace_root = root.join("src");
+    second.request_context.set_workspace("Subdir".into(), &second.workspace_root);
+    let approval = crate::core::tools::tool_approval::shared_tool_approval_store();
+    approval.set_session_mode(&second.session_id, Some(ToolApprovalMode::Ask));
+    assert!(tools.dispatch(&second, search, query.clone()).unwrap().contains("lapsang-123"));
+    assert!(tools.dispatch(&second, delete, json!({"id":id})).is_err());
+    approval.set_session_mode(&second.session_id, Some(ToolApprovalMode::Auto));
+    tools.dispatch(&second, delete, json!({"id":id})).unwrap();
+    assert_eq!(tools.dispatch(&first, search, query).unwrap(), "No memories matched.");
+}
+
+#[test]
 fn added_contracts_follow_the_backing_registry_and_mode() {
     let ctx = context();
     let backing = Arc::new(ToolManager::new(crate::core::tools::default_registry(
@@ -123,6 +164,9 @@ fn added_contracts_follow_the_backing_registry_and_mode() {
     assert!(tool_prompt(&dsh.schemas()).contains("concurrency limit of all the subagents is 10"));
     assert!(schema["properties"]["tasks"]["items"]["properties"].get("subagent_type").is_none());
     for name in [
+        "mcp__anya_memory__search_memory",
+        "get_user_profile",
+        "get_token_usage",
         "list_session",
         "list_workspace",
         "user_terminal_list",
@@ -137,9 +181,11 @@ fn added_contracts_follow_the_backing_registry_and_mode() {
         "exit_worktree",
         "session_send_message",
         "schedule_edit",
-        "office_convert",
-        "office_render",
-        "office_recalculate",
+        "mcp__anya_memory__save_memory",
+        "mcp__anya_memory__delete_memory",
+        "document_convert",
+        "document_render",
+        "document_recalculate",
     ] {
         assert!(dsh.registry().get(name).is_some(), "{name}");
     }
@@ -529,6 +575,31 @@ fn glob_and_grep_keep_unicode_names_and_literal_windows_paths() {
 }
 
 #[test]
+fn search_spill_is_readable_only_in_the_originating_session() {
+    let ctx = context();
+    for i in 0..105 {
+        std::fs::write(ctx.workspace_root.join(format!("file-{i}.txt")), "data").unwrap();
+    }
+    let result = search::execute(&ctx, "glob", &json!({"pattern":"*.txt"})).unwrap();
+    let path = result.split_once("Full sorted result stored at: ").unwrap().1
+        .split_once(". Use read").unwrap().0;
+    let path = std::path::Path::new(path);
+    assert!(!path.starts_with(&ctx.workspace_root));
+    assert!(!ctx.workspace_root.join(".anya").exists());
+    assert!(crate::core::tools::artifacts::readable(&ctx, path));
+    assert!(!crate::core::tools::artifacts::readable(&context(), path));
+    let read = files::read(&ctx, &json!({"file_path":path})).unwrap();
+    assert!(read.contains("file-104.txt"));
+    let full = crate::core::tools::artifacts::save(ctx.root_session_id(), "tool-results", "txt", "full output").unwrap();
+    let alias = format!("anya:{}", full.file_stem().unwrap().to_string_lossy().replace('-', ""));
+    assert!(files::read(&ctx, &json!({"file_path":alias})).unwrap().contains("full output"));
+    assert!(files::read(&context(), &json!({"file_path":alias})).is_err());
+    clear_session(ctx.root_session_id());
+    assert!(!path.exists());
+    assert!(!full.exists());
+}
+
+#[test]
 fn read_image_scales_large_inputs_and_returns_actual_image_reference() {
     let ctx = context();
     let image = image::RgbImage::new(3000, 2);
@@ -542,7 +613,8 @@ fn read_image_scales_large_inputs_and_returns_actual_image_reference() {
         .nth(1)
         .unwrap()
         .trim_end_matches(')');
-    assert!(reference.contains("/.anya/dsh-images/"));
+    assert!(reference.contains("/images/"));
+    assert!(!ctx.workspace_root.join(".anya").exists());
     assert!(!reference.contains('\\'));
     let stored = image::open(reference).unwrap();
     assert_eq!(stored.width(), 2048);

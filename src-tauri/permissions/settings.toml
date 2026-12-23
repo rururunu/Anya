@@ -29,5 +29,5 @@ commands.allow = [
 
 [[permission]]
 identifier = "allow-local-memory-management"
-description = "Manage the shared local memories from settings."
-commands.allow = ["list_local_memories", "save_local_memory", "delete_local_memory"]
+description = "Reveal the local memory file and clear personal memories from settings."
+commands.allow = ["local_memory_path", "clear_personal_memories"]
