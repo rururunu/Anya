@@ -8,7 +8,7 @@ DeepSeek 模型默认使用独立的 dsh 工具注册表和提示词。选择 De
 
 ## 目录指令与跨会话记忆
 
-Anya 依次读取 `$DSH_HOME/AGENTS.md` 和 `$DSH_AGENTS_HOME/AGENTS.md`，默认目录为 `~/.dsh` 和 `~/.agents`。项目从最近的 `.git` 所在目录开始，没有 Git 时从工作目录开始。每级按 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md` 顺序加载。全局和项目分别最多 65,536 字节。文件读写或编辑成功后，以及恢复会话时，重新核对已访问目录。Anya 用更新后的规则替换本轮上下文里的规则块，并支持同一根目录内的文件引用和旧版 `agent.md`。
+Anya 依次读取 `$DSH_HOME/AGENTS.md` 和 `$DSH_AGENTS_HOME/AGENTS.md`，默认目录为 `~/.dsh` 和 `~/.agents`。项目从最近的 `.git` 所在目录开始，没有 Git 时从工作目录开始。每级按 `AGENTS.md`、`Anya.md`、`AGENTS.local.md`、`Anya.local.md` 顺序加载。全局和项目分别最多 65,536 字节。文件读写或编辑成功后，以及恢复会话时，重新核对已访问目录。Anya 用更新后的规则替换本轮上下文里的规则块，并支持同一根目录内的文件引用和旧版 `agent.md`。
 
 DSH 让记忆服务自行提供工具。Anya 内置本地实现，沿用 MCP 命名方式，无需安装外部服务。用户明确要求记住时，模型可调用 `mcp__anya_memory__save_memory`，选择 `personal` 或 `project`。`mcp__anya_memory__search_memory` 默认查个人和当前项目，`mcp__anya_memory__delete_memory` 只能删除可见的本地条目。项目按规范化的 Git 根目录区分，独立工作树各自隔离。设置页仅显示记忆文件路径，点击可在资源管理器中定位。清空个人记忆会保留项目记录、个人资料和 Mem0 数据。
 

@@ -652,7 +652,7 @@ leading unit across steps and turns.
 ```text
 [0] SYSTEM_PROMPT
 [1] stable workspace / IDE identity
-[2] project rules (AGENTS.md / CLAUDE.md chain)
+[2] project rules (AGENTS.md / Anya.md chain)
 [3] optional policy suffix (collab / minimal-coding / image mode / …)
 [4] plugin prompt suffix (blocks sorted for determinism)
 [5..] history + current-turn profile or usage hint + current user

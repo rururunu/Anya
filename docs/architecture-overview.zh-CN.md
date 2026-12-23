@@ -610,7 +610,7 @@ flowchart TB
 ```text
 [0] SYSTEM_PROMPT
 [1] 稳定工作区 / IDE 身份
-[2] 项目规则（AGENTS.md / CLAUDE.md 链）
+[2] 项目规则（AGENTS.md / Anya.md 链）
 [3] 可选策略后缀（协作 / minimal-coding / image mode / …）
 [4] 插件 prompt 后缀（块按序排序，保证确定性）
 [5..] 历史 + 本轮资料或用量提示 + 当前用户

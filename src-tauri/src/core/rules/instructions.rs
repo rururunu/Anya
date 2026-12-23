@@ -8,9 +8,9 @@ pub const CHAIN_BYTES: usize = 65_536;
 const SOURCE_BYTES: usize = 1_048_576;
 const CANDIDATES: [&str; 4] = [
     "AGENTS.md",
-    "CLAUDE.md",
+    "Anya.md",
     "AGENTS.local.md",
-    "CLAUDE.local.md",
+    "Anya.local.md",
 ];
 
 pub fn project_root(cwd: &Path) -> Option<PathBuf> {
@@ -273,13 +273,15 @@ mod tests {
         fs::create_dir(&other).unwrap();
         fs::write(root.join(".git"), "gitdir: test").unwrap();
         fs::write(root.join("AGENTS.md"), "root rule").unwrap();
-        fs::write(root.join("CLAUDE.md"), " root rule\n").unwrap();
+        fs::write(root.join("Anya.md"), " root rule\n").unwrap();
+        fs::write(cwd.join("Anya.md"), "anya rule").unwrap();
         fs::write(cwd.join("AGENTS.local.md"), "local rule").unwrap();
-        fs::write(cwd.join("CLAUDE.local.md"), "overlay").unwrap();
+        fs::write(cwd.join("Anya.local.md"), "overlay").unwrap();
         fs::write(nested.join("AGENTS.md"), "child rule").unwrap();
         let initial = render(&[], Some(&cwd), &Default::default()).unwrap();
         assert_eq!(initial.matches("root rule").count(), 1);
-        assert!(initial.find("root rule") < initial.find("local rule"));
+        assert!(initial.find("root rule").unwrap() < initial.find("anya rule").unwrap());
+        assert!(initial.find("anya rule").unwrap() < initial.find("local rule").unwrap());
         assert!(initial.find("local rule") < initial.find("overlay"));
         assert!(!initial.contains("child rule"));
         let args = json!({"file_path":"src/lib.rs"});
@@ -363,11 +365,11 @@ mod tests {
         fs::create_dir(root.join(".git")).unwrap();
         fs::write(root.join("AGENTS.md"), "broad").unwrap();
         fs::write(child.join("AGENTS.md"), "具体".repeat(20000)).unwrap();
-        fs::write(child.join("CLAUDE.md"), "x".repeat(SOURCE_BYTES + 1)).unwrap();
+        fs::write(child.join("Anya.md"), "x".repeat(SOURCE_BYTES + 1)).unwrap();
         let rules = render(&[a, b], Some(&child), &Default::default()).unwrap();
         assert_eq!(rules.matches("global").count(), 9000);
         assert!(rules.contains("具体") && !rules.contains("broad"));
         assert!(rules.len() > CHAIN_BYTES && rules.len() <= 2 * CHAIN_BYTES);
-        assert!(!rules.contains("CLAUDE.md"));
+        assert!(!rules.contains("Anya.md"));
     }
 }
